@@ -1,0 +1,7 @@
+{
+  "name": "cm6311-group-10",
+  "private": true,
+  "scripts": {
+    "dev": "sh dev.sh"
+  }
+}
