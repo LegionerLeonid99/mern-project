@@ -1,17 +1,19 @@
 @import "tailwindcss";
-:root {
-  --text: #b3b3b3;
-  --text-h: #ffffff;
-  --bg: #0f0f10;
-  --border: #2e2e2e;
-  --border-strong: #636366;
-  --code-bg: #080808;
-  --accent: #f5f5f7;
-  --accent-bg: rgba(109, 109, 120, 0.22);
-  --accent-border: #6e6e77;
-  --social-bg: rgba(255, 255, 255, 0.06);
+:root,
+:root[data-theme="light"] {
+  --text: #3d4f58;
+  --text-h: #001e2b;
+  --bg: #ffffff;
+  --border: #e8edeb;
+  --border-strong: #5c6c75;
+  --code-bg: #f9fbfa;
+  --accent: #00684a;
+  --accent-bright: #00ed64;
+  --accent-bg: rgba(0, 104, 74, 0.1);
+  --accent-border: #00684a;
+  --social-bg: rgba(0, 30, 43, 0.05);
   --shadow:
-    rgba(0, 0, 0, 0.5) 0 10px 15px -3px, rgba(0, 0, 0, 0.35) 0 4px 6px -2px;
+    rgba(0, 30, 43, 0.08) 0 10px 15px -3px, rgba(0, 30, 43, 0.04) 0 4px 6px -2px;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
@@ -19,7 +21,7 @@
 
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
-  color-scheme: dark;
+  color-scheme: light;
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
@@ -29,6 +31,42 @@
 
   @media (max-width: 1024px) {
     font-size: 16px;
+  }
+}
+
+:root[data-theme="dark"] {
+  --text: #b3b3b3;
+  --text-h: #ffffff;
+  --bg: #0f0f10;
+  --border: #2e2e2e;
+  --border-strong: #636366;
+  --code-bg: #080808;
+  --accent: #00ed64;
+  --accent-bright: #00ed64;
+  --accent-bg: rgba(0, 237, 100, 0.12);
+  --accent-border: #00a35c;
+  --social-bg: rgba(255, 255, 255, 0.06);
+  --shadow:
+    rgba(0, 0, 0, 0.5) 0 10px 15px -3px, rgba(0, 0, 0, 0.35) 0 4px 6px -2px;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --text: #b3b3b3;
+    --text-h: #ffffff;
+    --bg: #0f0f10;
+    --border: #2e2e2e;
+    --border-strong: #636366;
+    --code-bg: #080808;
+    --accent: #00ed64;
+    --accent-bright: #00ed64;
+    --accent-bg: rgba(0, 237, 100, 0.12);
+    --accent-border: #00a35c;
+    --social-bg: rgba(255, 255, 255, 0.06);
+    --shadow:
+      rgba(0, 0, 0, 0.5) 0 10px 15px -3px, rgba(0, 0, 0, 0.35) 0 4px 6px -2px;
+    color-scheme: dark;
   }
 }
 

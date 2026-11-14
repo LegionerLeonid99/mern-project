@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Menu from './components/Menu'
 import './App.css'
 import Footer from './components/Footer'
+import Header from './components/Header'
 import Login from './pages/Login'
 import Projects from './pages/Projects'
 import TasksDone from './pages/TasksDone'
@@ -35,7 +36,9 @@ function App() {
     <div className="flex min-h-svh w-full flex-1 flex-col text-left">
       <div className="flex min-h-0 w-full flex-1">
         <Menu />
-        <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-6 p-8">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Header page={page} />
+          <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-6 p-8">
           {Page ? (
             <Page />
           ) : (
@@ -54,7 +57,8 @@ function App() {
               </nav>
             </>
           )}
-        </main>
+          </main>
+        </div>
       </div>
       <Footer />
     </div>

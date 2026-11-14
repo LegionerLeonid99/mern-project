@@ -60,6 +60,16 @@ const projectNavItems = [
     { id: "calendar", label: "Calendar", icon: calendarIcon },
 ];
 
+function getInitialTheme() {
+    try {
+        const saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark") return saved;
+    } catch {
+        // ignore storage errors
+    }
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 function Menu() {
     const initialTab = () => (window.location.hash.slice(1).toLowerCase() === "projects" ? "projects" : "home");
     const [active, setActive] = useState(initialTab);
@@ -67,6 +77,16 @@ function Menu() {
     const [projectsOpen, setProjectsOpen] = useState(true);
     const [selectedProject, setSelectedProject] = useState(null);
     const [projectTab, setProjectTab] = useState("home");
+    const [theme, setTheme] = useState(getInitialTheme);
+
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+        try {
+            localStorage.setItem("theme", theme);
+        } catch {
+            // ignore storage errors
+        }
+    }, [theme]);
 
     useEffect(() => {
         const onHashChange = () => {
@@ -102,7 +122,7 @@ function Menu() {
             collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
         } ${
             isActive
-                ? "bg-[var(--accent-bg)] text-[var(--text-h)]"
+                ? "bg-[var(--accent-bg)] text-[var(--accent)]"
                 : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
         }`;
 
@@ -126,7 +146,7 @@ function Menu() {
                         collapsed ? "w-full justify-center" : "min-w-0 flex-1"
                     }`}
                 >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--text-h)] text-xs font-bold text-[var(--code-bg)]">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
                         G10
                     </span>
                     {!collapsed && (
@@ -319,7 +339,7 @@ function Menu() {
                             <div
                                 className={`flex items-center transition-colors ${
                                     active === "projects"
-                                        ? "bg-[var(--accent-bg)] text-[var(--text-h)]"
+                                        ? "bg-[var(--accent-bg)] text-[var(--accent)]"
                                         : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
                                 }`}
                             >
@@ -380,6 +400,31 @@ function Menu() {
             </nav>
 
             <div className="mt-auto border-t border-[var(--border)] py-2">
+                <button
+                    type="button"
+                    onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                    title={collapsed ? (theme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                    aria-label={collapsed ? (theme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                    className={rowClass(false)}
+                >
+                    {theme === "dark" ? (
+                        <svg {...iconProps} aria-hidden="true">
+                            <circle cx="12" cy="12" r="4" />
+                            <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                        </svg>
+                    ) : (
+                        <svg {...iconProps} aria-hidden="true">
+                            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                        </svg>
+                    )}
+                    {collapsed ? (
+                        <span className="sr-only">{theme === "dark" ? "Light theme" : "Dark theme"}</span>
+                    ) : theme === "dark" ? (
+                        "Light theme"
+                    ) : (
+                        "Dark theme"
+                    )}
+                </button>
                 <a
                     href="#"
                     title={collapsed ? "Log out" : undefined}
