@@ -4,23 +4,31 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 
 ## Stack
 
-- **React 19** (Vite)
-- **Express.js**
-- **MongoDB Atlas** + **Mongoose**
-- **Tailwind CSS v4**
+- [**React 19**](https://react.dev) ([Vite](https://vitejs.dev))
+- [**Express.js**](https://expressjs.com)
+- [**MongoDB Atlas**](https://www.mongodb.com/atlas) + [**Mongoose**](https://mongoosejs.com)
+- [**Tailwind CSS v4**](https://tailwindcss.com)
 - React's built-in state (useState/useReducer) — no external state management library needed
-- **GitLab** — version control, branch protection, CI/CD (pipeline not yet set up)
+- [**GitLab**](https://about.gitlab.com) — version control, branch protection, CI/CD (pipeline not yet set up)
+
+
 
 ---
+
+
 
 ## Prerequisites
 
 - Node.js 18+
 - npm
-- A MongoDB Atlas account with access to the project cluster
+- A [**MongoDB Atlas**](https://www.mongodb.com/atlas) account with access to the project cluster
 - Access to the GitLab repository (`cm6311-group-10`)
 
+
+
 ---
+
+
 
 ## Local setup
 
@@ -59,7 +67,11 @@ npm run dev
 
 Frontend runs on `http://localhost:5173`.
 
+
+
 ---
+
+
 
 ## Environment variables
 
@@ -76,7 +88,11 @@ MONGO_URI=mongodb+srv://<username>:<password>@<cluster-url>/<dbname>
 PORT=5000
 ```
 
+
+
 ---
+
+
 
 ## MongoDB Atlas setup
 
@@ -86,7 +102,11 @@ PORT=5000
 4. Go to **Connect → Drivers**, copy the connection string, and replace `<password>` with your database user's password.
 5. To add a teammate: go to **Project Access → Add New** and invite them by email with the appropriate role.
 
+
+
 ---
+
+
 
 ## Branching
 
