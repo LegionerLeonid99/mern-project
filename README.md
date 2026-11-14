@@ -11,12 +11,16 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 - React's built-in state (useState/useReducer) — no external state management library needed
 - **GitLab** — version control, branch protection, CI/CD (pipeline not yet set up)
 
+---
+
 ## Prerequisites
 
 - Node.js 18+
 - npm
 - A MongoDB Atlas account with access to the project cluster
 - Access to the GitLab repository (`cm6311-group-10`)
+
+---
 
 ## Local setup
 
@@ -55,6 +59,8 @@ npm run dev
 
 Frontend runs on `http://localhost:5173`.
 
+---
+
 ## Environment variables
 
 Create a `.env` file inside `server/`. Never commit this file — it's already in `.gitignore`.
@@ -70,6 +76,8 @@ MONGO_URI=mongodb+srv://<username>:<password>@<cluster-url>/<dbname>
 PORT=5000
 ```
 
+---
+
 ## MongoDB Atlas setup
 
 1. Create a free cluster at [mongodb.com/cloud/atlas](https://www.mongodb.com/cloud/atlas).
@@ -77,6 +85,8 @@ PORT=5000
 3. Go to **Network Access** and add an IP whitelist entry. For development, `0.0.0.0/0` (allow from anywhere) is easiest while the team works from different networks.
 4. Go to **Connect → Drivers**, copy the connection string, and replace `<password>` with your database user's password.
 5. To add a teammate: go to **Project Access → Add New** and invite them by email with the appropriate role.
+
+---
 
 ## Branching
 
