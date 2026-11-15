@@ -62,11 +62,11 @@ function Header({ page }) {
     const normalizedQuery = trimmedQuery.toLowerCase();
     const matches = normalizedQuery
         ? searchableItems.filter(
-            (item) =>
-                item.label.toLowerCase().includes(normalizedQuery) ||
-                item.category.toLowerCase().includes(normalizedQuery) ||
-                item.blurb.toLowerCase().includes(normalizedQuery)
-        )
+              (item) =>
+                  item.label.toLowerCase().includes(normalizedQuery) ||
+                  item.category.toLowerCase().includes(normalizedQuery) ||
+                  item.blurb.toLowerCase().includes(normalizedQuery)
+          )
         : [];
 
     const handleSearchSubmit = (e) => {
