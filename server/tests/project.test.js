@@ -1,0 +1,75 @@
+// server/tests/project.test.js
+// Unit tests for the Project model's rules. They need no database.
+// Run with: npm test (inside the server folder)
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Project = require('../models/Project');
+
+// Small helper to build a project in memory (it is never saved).
+function makeProject(fields) {
+  return new Project({
+    name: 'Test project',
+    members: [{ name: 'Owner', email: 'owner@test.com', role: 'owner' }],
+    ...fields,
+  });
+}
+
+test('getTaskStats: on track is total minus done minus overdue', () => {
+  const project = makeProject({ tasksTotal: 10, tasksDone: 3, tasksOverdue: 2 });
+  assert.deepEqual(project.getTaskStats(), { total: 10, onTrack: 5, overdue: 2 });
+});
+
+test('getTaskStats: on track is never negative', () => {
+  const project = makeProject({ tasksTotal: 2, tasksDone: 2, tasksOverdue: 1 });
+  assert.equal(project.getTaskStats().onTrack, 0);
+});
+
+test('canBeDeleted: true when there are no tasks', () => {
+  assert.equal(makeProject({}).canBeDeleted(), true);
+});
+
+test('canBeDeleted: true when all tasks are finished', () => {
+  const project = makeProject({
+    tasksTotal: 4,
+    tasksDone: 4,
+    members: [
+      { name: 'A', email: 'a@test.com' },
+      { name: 'B', email: 'b@test.com' },
+    ],
+  });
+  assert.equal(project.canBeDeleted(), true);
+});
+
+test('canBeDeleted: true when unfinished tasks but only one member', () => {
+  assert.equal(makeProject({ tasksTotal: 4, tasksDone: 1 }).canBeDeleted(), true);
+});
+
+test('canBeDeleted: false when unfinished tasks and other members', () => {
+  const project = makeProject({
+    tasksTotal: 4,
+    tasksDone: 1,
+    members: [
+      { name: 'A', email: 'a@test.com' },
+      { name: 'B', email: 'b@test.com' },
+    ],
+  });
+  assert.equal(project.canBeDeleted(), false);
+});
+
+test('validation: a one-letter name is rejected', async () => {
+  // validate() needs "await". It rejects with an error that lists what was wrong.
+  await assert.rejects(makeProject({ name: 'A' }).validate(), (error) => Boolean(error.errors.name));
+});
+
+test('getTaskStats and canBeDeleted: can use real counts passed in', () => {
+  const project = makeProject({
+    members: [
+      { name: 'A', email: 'a@test.com' },
+      { name: 'B', email: 'b@test.com' },
+    ],
+  });
+  const counts = { total: 6, done: 2, overdue: 1 };
+  assert.deepEqual(project.getTaskStats(counts), { total: 6, onTrack: 3, overdue: 1 });
+  assert.equal(project.canBeDeleted(counts), false);
+});
