@@ -31,6 +31,18 @@ function App() {
   }, [])
 
   const Page = pages[page]
+  // The login screen is a standalone full-viewport page: no sidebar, header, or footer.
+  const chromeHidden = page === 'login'
+
+  if (chromeHidden) {
+    return (
+      <div className="flex min-h-svh w-full flex-1 flex-col text-left">
+        <main className="flex min-w-0 flex-1 flex-col items-center justify-center p-4 sm:p-8">
+          <Page />
+        </main>
+      </div>
+    )
+  }
 
   return (
     <div className="flex min-h-svh w-full flex-1 flex-col text-left">

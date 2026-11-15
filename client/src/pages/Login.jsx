@@ -1,37 +1,423 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-// Placeholder page — real content will replace this block.
-// Served data endpoint: GET http://localhost:5001/Login
+// Sign-in screen combining a two-column split layout (left welcome & Kanban
+// overview panel inspired by the AnchorFlow desktop sign-in reference; right
+// slim sign-in column adapted from Dribbble "Sign in : Sign up" by Masud Rana,
+// https://dribbble.com/shots/17808725-Sign-in-Sign-up). Accounts are mocked
+// (GET /Login stays a stub).
+
+const iconProps = {
+    width: 16,
+    height: 16,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+};
+
+const welcomeFeatures = [
+    {
+        id: "context",
+        title: "Context saved with every task",
+        description: "Track cards, stages, and assignees across every Kanban board column.",
+        icon: (
+            <>
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M9 4v16M15 4v16M9 11h6" />
+            </>
+        ),
+    },
+    {
+        id: "handoff",
+        title: "Hand off without losing work",
+        description: "The next teammate picks up right where you stopped across Project A and Project B.",
+        icon: (
+            <>
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </>
+        ),
+    },
+    {
+        id: "deadlines",
+        title: "Stay ahead of every deadline",
+        description: "Keep completed items and upcoming due dates organised in one shared calendar.",
+        icon: (
+            <>
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <path d="M16 2v4M8 2v4M3 10h18" />
+            </>
+        ),
+    },
+];
+
+// Mock users for the "Recent logins" cards — display only, never clickable.
+const mockUsers = [
+    { id: "mock-rm", name: "Rhys Meredith", initials: "RM", email: "c23990001@cardiff.ac.uk", lastSeen: "Active now", active: true },
+    { id: "mock-cb", name: "Carys Bowen", initials: "CB", email: "c23990002@cardiff.ac.uk", lastSeen: "Signed in yesterday", active: false },
+    { id: "mock-dp", name: "Dylan Pritchard", initials: "DP", email: "c23990003@cardiff.ac.uk", lastSeen: "Signed in 3 days ago", active: false },
+];
+
+function getInitialTheme() {
+    try {
+        const saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark") return saved;
+    } catch {
+        // ignore storage errors
+    }
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 function Login() {
     const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
+    const [remember, setRemember] = useState(true);
+    const [status, setStatus] = useState("Mock screen — sign-in is not connected to a database yet.");
+    const [theme, setTheme] = useState(getInitialTheme);
+
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+        try {
+            localStorage.setItem("theme", theme);
+        } catch {
+            // ignore storage errors
+        }
+    }, [theme]);
+
+    const inputClass =
+        "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
+
+    const submitSignIn = (e) => {
+        e.preventDefault();
+        setStatus(`Demo sign-in for ${email} — no accounts are stored yet.`);
+    };
 
     return (
-        <section className="w-full max-w-2xl text-left">
-            <h1 className="text-3xl font-medium text-[var(--text-h)]">Login</h1>
-            <p className="mt-2 text-[var(--text)]">
-                Placeholder page for <code>client/src/pages/Login.jsx</code>.
-                The matching Express route is <code>GET /Login</code>.
-            </p>
-            <div className="mt-4 flex flex-col gap-2">
-                <label htmlFor="login-email" className="text-sm text-[var(--text-h)]">Cardiff email (test input)</label>
-                <input
-                    id="login-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@cardiff.ac.uk"
-                    autoComplete="email"
-                    className="min-h-9 w-full max-w-sm rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] px-3 text-sm text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                />
-            </div>
-            <p
-                role="status"
-                className="mt-3 inline-flex items-center gap-2 rounded-sm border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2 text-sm text-[var(--text-h)]"
+        <div className="mx-auto grid w-full max-w-5xl items-stretch gap-8 lg:grid-cols-[1fr_minmax(0,32rem)]">
+            {/* Left welcome & value-proposition panel (AnchorFlow reference). */}
+            <aside
+                aria-label="Workspace overview"
+                className="flex flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8"
             >
-                <span aria-hidden="true">✓</span>
-                {email ? `Typed: ${email} — paste and autofill work.` : "This page is a placeholder — no authentication yet."}
-            </p>
-        </section>
+                <a
+                    href="#home"
+                    className="flex min-h-9 w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
+                        G10
+                    </span>
+                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                </a>
+
+                <div className="my-auto py-2">
+                    <h2 className="!m-0 !text-2xl !leading-snug !font-semibold !tracking-tight text-[var(--text-h)] sm:!text-3xl">
+                        Organise every project.
+                        <br />
+                        Keep every task flowing.
+                    </h2>
+
+                    <ul className="m-0 mt-6 flex list-none flex-col gap-4 p-0">
+                        {welcomeFeatures.map((feature) => (
+                            <li key={feature.id} className="flex items-start gap-3.5">
+                                <span
+                                    aria-hidden="true"
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--accent)]"
+                                >
+                                    <svg {...iconProps} aria-hidden="true">
+                                        {feature.icon}
+                                    </svg>
+                                </span>
+                                <div>
+                                    <p className="text-sm font-semibold text-[var(--text-h)]">{feature.title}</p>
+                                    <p className="mt-0.5 text-xs leading-relaxed text-[var(--text)]">
+                                        {feature.description}
+                                    </p>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+
+                <p className="text-xs text-[var(--text)]">
+                    A Kanban tracker &amp; project task manager for CM6311 — Group 10.
+                </p>
+            </aside>
+
+            {/* Right column: normal slim sign-in flow. */}
+            <section
+                aria-labelledby="login-title"
+                className="mx-auto flex w-full max-w-md flex-col gap-4 text-left sm:max-w-lg"
+            >
+                {/* Top row: workspace identity (left) + utility theme control (right). */}
+                <div className="flex items-center justify-between gap-4">
+                    <a
+                        href="#home"
+                        className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
+                            G10
+                        </span>
+                        <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                    </a>
+                    <button
+                        type="button"
+                        onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
+                        {theme === "dark" ? (
+                            <svg {...iconProps} aria-hidden="true">
+                                <circle cx="12" cy="12" r="4" />
+                                <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                            </svg>
+                        ) : (
+                            <svg {...iconProps} aria-hidden="true">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                            </svg>
+                        )}
+                    </button>
+                </div>
+
+                {/* Compact greeting block. */}
+                <div>
+                    <h1
+                        id="login-title"
+                        className="!m-0 !text-2xl !font-medium !tracking-tight text-[var(--text-h)] sm:!text-3xl"
+                    >
+                        Welcome back
+                    </h1>
+                    <p className="mt-1 text-sm text-[var(--accent)]">
+                        Sign in to CM6311 — Group 10 Kanban workspace.
+                    </p>
+                </div>
+
+                {/* Separate standalone cards for recent logins. */}
+                <div>
+                    <h2 className="!m-0 !text-xs !font-semibold uppercase !tracking-wide text-[var(--text)]">
+                        Recent logins
+                    </h2>
+                    <ul
+                        className="m-0 mt-2.5 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-4"
+                        aria-label="Recent logins (mock accounts — display only)"
+                    >
+                        {mockUsers.map((user) => (
+                            <li
+                                key={user.id}
+                                className="flex select-none flex-col items-center rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 text-center shadow-[var(--shadow)]"
+                            >
+                                <span className="relative block h-10 w-10">
+                                    <span
+                                        className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-semibold text-[var(--accent)]"
+                                        aria-hidden="true"
+                                    >
+                                        {user.initials}
+                                    </span>
+                                    {user.active && (
+                                        <span
+                                            aria-hidden="true"
+                                            className="absolute -top-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--code-bg)] bg-[var(--accent)]"
+                                        />
+                                    )}
+                                </span>
+                                <p className="mt-2 w-full truncate text-[13px] font-medium text-[var(--text-h)]">
+                                    {user.name}
+                                </p>
+                                <p className="mt-0.5 w-full truncate text-[11px] text-[var(--text)]">{user.email}</p>
+                                <p className="mt-1 w-full truncate text-[11px] text-[var(--text)]">
+                                    {user.lastSeen}
+                                </p>
+                            </li>
+                        ))}
+                        <li
+                            aria-hidden="true"
+                            className="flex select-none flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--code-bg)] p-3 text-center text-[var(--text)] shadow-[var(--shadow)]"
+                        >
+                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)]">
+                                <svg {...iconProps} aria-hidden="true" width={18} height={18}>
+                                    <path d="M12 5v14M5 12h14" />
+                                </svg>
+                            </span>
+                            <p className="text-[13px] font-medium">Add account</p>
+                        </li>
+                    </ul>
+                    <p className="mt-2.5 text-xs text-[var(--text)]">
+                        <span className="font-semibold text-[var(--text-h)]">Sign up / Help:</span> Mock accounts only —
+                        real accounts will use <code className="!px-1 !py-0.5 !text-xs">GET /Login</code>.
+                    </p>
+                </div>
+
+                {/* Divider between recent-login cards and manual entry. */}
+                <div className="flex items-center gap-3" aria-hidden="true">
+                    <span className="h-px flex-1 bg-[var(--border-strong)]" />
+                    <span className="text-xs font-medium uppercase tracking-wide text-[var(--text)]">
+                        or sign in with email
+                    </span>
+                    <span className="h-px flex-1 bg-[var(--border-strong)]" />
+                </div>
+
+                {/* Separate slim sign-in form card. */}
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
+                    <h2 className="sr-only">Sign in with email</h2>
+                    <form onSubmit={submitSignIn} className="flex flex-col gap-3.5">
+                        <div>
+                            <label
+                                htmlFor="login-email"
+                                className="mb-1.5 block text-sm font-medium text-[var(--text-h)]"
+                            >
+                                Email or Cardiff username
+                            </label>
+                            <input
+                                id="login-email"
+                                type="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="you@cardiff.ac.uk"
+                                autoComplete="email"
+                                required
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="login-password"
+                                className="mb-1.5 block text-sm font-medium text-[var(--text-h)]"
+                            >
+                                Password
+                            </label>
+                            <div className="relative">
+                                <input
+                                    id="login-password"
+                                    type={showPassword ? "text" : "password"}
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    placeholder="Password"
+                                    autoComplete="current-password"
+                                    required
+                                    className={`${inputClass} pr-10`}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword((s) => !s)}
+                                    aria-label={showPassword ? "Hide password" : "Show password"}
+                                    aria-pressed={showPassword}
+                                    aria-controls="login-password"
+                                    className="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-sm text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    {showPassword ? (
+                                        <svg {...iconProps} aria-hidden="true">
+                                            <path d="M3 3l18 18" />
+                                            <path d="M10.6 5.2A9.8 9.8 0 0 1 12 5c5 0 9 4.5 9 7 0 .9-1.2 2.6-2.9 3.9M6.6 6.7C4.4 8.1 3 10.2 3 12c0 2.5 4 7 9 7a9.6 9.6 0 0 0 3.4-.6" />
+                                            <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+                                        </svg>
+                                    ) : (
+                                        <svg {...iconProps} aria-hidden="true">
+                                            <path d="M3 12c0-2.5 4-7 9-7s9 4.5 9 7-4 7-9 7-9-4.5-9-7Z" />
+                                            <circle cx="12" cy="12" r="3" />
+                                        </svg>
+                                    )}
+                                </button>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                                <input
+                                    id="login-remember"
+                                    type="checkbox"
+                                    checked={remember}
+                                    onChange={(e) => setRemember(e.target.checked)}
+                                    className="h-4 w-4 accent-[var(--accent)]"
+                                />
+                                <label htmlFor="login-remember" className="text-sm text-[var(--text)]">
+                                    Remember for 30 days
+                                </label>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setStatus("Password reset is not available yet — mock screen.")}
+                                className="inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                Forgot password?
+                            </button>
+                        </div>
+                        <div className="flex flex-col gap-2 pt-1">
+                            <button
+                                type="submit"
+                                className="min-h-10 rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                Sign in
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setStatus("Sign-up is not available yet — mock screen.")}
+                                className="min-h-10 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                Create new account
+                            </button>
+                        </div>
+                    </form>
+
+                    <div className="mt-4 flex items-center gap-3" aria-hidden="true">
+                        <span className="h-px flex-1 bg-[var(--border)]" />
+                        <span className="text-xs text-[var(--text)]">Or continue with</span>
+                        <span className="h-px flex-1 bg-[var(--border)]" />
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-center gap-3">
+                        {[
+                            {
+                                label: "Google",
+                                path: (
+                                    <path d="M12 11.2v2.6h4.1a4.2 4.2 0 0 1-4.1 3.2 5.2 5.2 0 1 1 0-10.4c1.3 0 2.5.5 3.4 1.3l1.7-1.7A7.2 7.2 0 1 0 12 19.2a6.6 6.6 0 0 0 6.9-6.6c0-.5 0-.9-.1-1.4Z" />
+                                ),
+                            },
+                            {
+                                label: "Facebook",
+                                path: (
+                                    <path d="M13.5 21v-7h2.4l.4-2.9h-2.8V9.3c0-.8.2-1.4 1.4-1.4h1.5V5.2c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.8v2.2H8v2.9h2.5v7Z" />
+                                ),
+                            },
+                            {
+                                label: "X",
+                                path: (
+                                    <path d="M4 4l7.1 9.3L4.4 20h2.5l5.3-5.6L16.5 20H20l-7.4-9.7L19.4 4h-2.5l-5 5.3L7.5 4Z" />
+                                ),
+                            },
+                        ].map((social) => (
+                            <button
+                                key={social.label}
+                                type="button"
+                                onClick={() => setStatus(`${social.label} sign-in is not connected yet — mock screen.`)}
+                                aria-label={`Continue with ${social.label}`}
+                                className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                <svg {...iconProps} aria-hidden="true" strokeWidth={1.4}>
+                                    {social.path}
+                                </svg>
+                            </button>
+                        ))}
+                    </div>
+
+                    <p
+                        role="status"
+                        aria-live="polite"
+                        className="mt-4 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-center text-sm text-[var(--text-h)]"
+                    >
+                        {status}
+                    </p>
+                </div>
+
+                {/* Fine print (reference: legal line at the bottom). */}
+                <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
+                    Demo screen — credentials are shown only in this browser and are never sent or stored. No accounts,
+                    boards, or data are affected.
+                </p>
+            </section>
+        </div>
     );
 }
 

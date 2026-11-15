@@ -118,22 +118,19 @@ function Menu() {
     };
 
     const rowClass = (isActive) =>
-        `flex min-h-9 w-full items-center text-sm font-[450] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
-            collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
-        } ${
-            isActive
-                ? "bg-[var(--accent-bg)] text-[var(--accent)]"
-                : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
+        `flex min-h-9 w-full items-center text-sm font-[450] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
+        } ${isActive
+            ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+            : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
         }`;
 
     return (
         <aside
             aria-label="Sidebar"
-            className={`sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left transition-[width] duration-200 ${
-                collapsed ? "w-14" : "w-64"
-            }`}
+            className={`sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left transition-[width] duration-200 ${collapsed ? "w-14" : "w-64"
+                }`}
         >
-            <div className={collapsed ? "flex flex-col items-center gap-1 px-2 pt-3" : "flex items-center justify-between gap-2 px-3 pt-3"}>
+            <div className={collapsed ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3" : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"}>
                 <a
                     href="#home"
                     onClick={() => {
@@ -142,9 +139,8 @@ function Menu() {
                     }}
                     aria-label={collapsed ? "CM6311 Home" : undefined}
                     title={collapsed ? "CM6311" : undefined}
-                    className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                        collapsed ? "w-full justify-center" : "min-w-0 flex-1"
-                    }`}
+                    className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${collapsed ? "w-full justify-center" : "min-w-0 flex-1"
+                        }`}
                 >
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
                         G10
@@ -159,9 +155,8 @@ function Menu() {
                     aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
                     aria-expanded={!collapsed}
                     title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                    className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                        collapsed ? "w-full" : "w-9"
-                    }`}
+                    className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${collapsed ? "w-full" : "w-9"
+                        }`}
                 >
                     {collapsed ? (
                         <svg {...iconProps} aria-hidden="true">
@@ -173,28 +168,6 @@ function Menu() {
                             <rect x="3" y="3" width="18" height="18" rx="2" />
                             <path d="M9 3v18M14 9l-3 3 3 3" />
                         </svg>
-                    )}
-                </button>
-            </div>
-
-            <div className={collapsed ? "px-0 pt-1 pb-2" : "px-2 pt-1 pb-2"}>
-                <button
-                    type="button"
-                    aria-label={collapsed ? "Search (⌘K)" : undefined}
-                    title={collapsed ? "Search (⌘K)" : undefined}
-                    className={`flex min-h-9 w-full items-center rounded-[2px] text-sm font-[450] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                        collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
-                    }`}
-                >
-                    <svg {...iconProps} aria-hidden="true">
-                        <circle cx="11" cy="11" r="7" />
-                        <path d="m20 20-3.5-3.5" />
-                    </svg>
-                    {!collapsed && (
-                        <>
-                            <span className="flex-1 text-left whitespace-nowrap">Search</span>
-                            <kbd className="rounded-sm border border-[var(--border)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--text)]">⌘K</kbd>
-                        </>
                     )}
                 </button>
             </div>
@@ -337,11 +310,10 @@ function Menu() {
 
                         <div>
                             <div
-                                className={`flex items-center transition-colors ${
-                                    active === "projects"
+                                className={`flex items-center transition-colors ${active === "projects"
                                         ? "bg-[var(--accent-bg)] text-[var(--accent)]"
                                         : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
-                                }`}
+                                    }`}
                             >
                                 <button
                                     type="button"
@@ -426,7 +398,7 @@ function Menu() {
                     )}
                 </button>
                 <a
-                    href="#"
+                    href="#login"
                     title={collapsed ? "Log out" : undefined}
                     aria-label={collapsed ? "Log out" : undefined}
                     className={rowClass(false)}
