@@ -18,18 +18,59 @@ test('deadline states compare calendar dates and exclude completed tasks from ov
 
 test('filters combine without changing the source array', () => {
   const tasks = [
-    { id: '1', title: 'Fix login', type: 'bug', status: 'todo', assigneeUserId: 'a', dueDate: '2026-11-15' },
-    { id: '2', title: 'Fix layout', type: 'bug', status: 'done', assigneeUserId: 'a', dueDate: '2026-11-14' },
-    { id: '3', title: 'Create board', type: 'feature', status: 'todo', assigneeUserId: null, dueDate: null },
+    {
+      id: '1',
+      title: 'Fix login',
+      type: 'bug',
+      status: 'todo',
+      assigneeUserId: 'a',
+      dueDate: '2026-11-15',
+    },
+    {
+      id: '2',
+      title: 'Fix layout',
+      type: 'bug',
+      status: 'done',
+      assigneeUserId: 'a',
+      dueDate: '2026-11-14',
+    },
+    {
+      id: '3',
+      title: 'Create board',
+      type: 'feature',
+      status: 'todo',
+      assigneeUserId: null,
+      dueDate: null,
+    },
   ];
   const now = new Date(2026, 10, 16);
-  assert.deepEqual(filterTasks(tasks, { search: ' FIX ', assignee: 'a', type: 'bug', overdue: true }, now).map((item) => item.id), ['1']);
-  assert.deepEqual(filterTasks(tasks, { assignee: '' }, now).map((item) => item.id), ['3']);
-  assert.deepEqual(filterTasks(tasks, {}, now).map((item) => item.id), ['2', '1', '3']);
-  assert.deepEqual(tasks.map((item) => item.id), ['1', '2', '3']);
+  assert.deepEqual(
+    filterTasks(tasks, { search: ' FIX ', assignee: 'a', type: 'bug', overdue: true }, now).map(
+      (item) => item.id,
+    ),
+    ['1'],
+  );
+  assert.deepEqual(
+    filterTasks(tasks, { assignee: '' }, now).map((item) => item.id),
+    ['3'],
+  );
+  assert.deepEqual(
+    filterTasks(tasks, {}, now).map((item) => item.id),
+    ['2', '1', '3'],
+  );
+  assert.deepEqual(
+    tasks.map((item) => item.id),
+    ['1', '2', '3'],
+  );
 });
 
 test('Markdown preserves multiline prompts and results from the current draft', () => {
-  assert.equal(taskMarkdown({ title: ' Task ', description: 'First\nSecond', context: 'Prompt\n```js\ncode()\n```\nResult' }),
-    '# Task\n\n## Description\n\nFirst\nSecond\n\n## Context\n\nPrompt\n```js\ncode()\n```\nResult');
+  assert.equal(
+    taskMarkdown({
+      title: ' Task ',
+      description: 'First\nSecond',
+      context: 'Prompt\n```js\ncode()\n```\nResult',
+    }),
+    '# Task\n\n## Description\n\nFirst\nSecond\n\n## Context\n\nPrompt\n```js\ncode()\n```\nResult',
+  );
 });

@@ -1,18 +1,29 @@
 export const STAGES = [
-  { id: 'todo', label: 'To Do' }, { id: 'in-progress', label: 'In Progress' },
-  { id: 'review', label: 'Review' }, { id: 'done', label: 'Done' },
+  { id: 'todo', label: 'To Do' },
+  { id: 'in-progress', label: 'In Progress' },
+  { id: 'review', label: 'Review' },
+  { id: 'done', label: 'Done' },
 ];
-export const CONTEXT_TEMPLATE = '## Background\n\n## Constraints\n\n## Tried so far\n\n## Pick up\n';
+export const CONTEXT_TEMPLATE =
+  '## Background\n\n## Constraints\n\n## Tried so far\n\n## Pick up\n';
 export const DELIVERABLES = [
-  { id: 'presentation', label: 'Presentation' }, { id: 'demo', label: 'Demo' },
-  { id: 'report', label: 'Report' }, { id: 'documentation', label: 'Documentation' },
+  { id: 'presentation', label: 'Presentation' },
+  { id: 'demo', label: 'Demo' },
+  { id: 'report', label: 'Report' },
+  { id: 'documentation', label: 'Documentation' },
 ];
-export const EMPTY_FILTERS = { search: "", assignee: "*", type: "all", overdue: false };
+export const EMPTY_FILTERS = { search: '', assignee: '*', type: 'all', overdue: false };
 export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 export function initials(name) {
-  return name.trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase();
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
 }
 export function emptyLinks(projectId) {
   return DELIVERABLES.map((item) => ({ ...item, projectId, type: item.id, links: [] }));
@@ -20,42 +31,85 @@ export function emptyLinks(projectId) {
 export function saveTaskRecord(fields, previous, projectId, id, now = new Date()) {
   const context = fields.context ?? '';
   const contextTool = fields.contextTool || null;
-  const changed = context !== (previous?.context ?? '') || contextTool !== (previous?.contextTool ?? null);
-  return { ...previous, ...fields, id: previous?.id ?? id, projectId,
-    assigneeUserId: fields.assigneeUserId || null, dueDate: fields.dueDate || null,
-    createdDate: previous?.createdDate ?? localDate(now), context, contextTool,
-    contextUpdatedAt: changed ? now.toISOString() : previous?.contextUpdatedAt ?? null };
+  const changed =
+    context !== (previous?.context ?? '') || contextTool !== (previous?.contextTool ?? null);
+  return {
+    ...previous,
+    ...fields,
+    id: previous?.id ?? id,
+    projectId,
+    assigneeUserId: fields.assigneeUserId || null,
+    dueDate: fields.dueDate || null,
+    createdDate: previous?.createdDate ?? localDate(now),
+    context,
+    contextTool,
+    contextUpdatedAt: changed ? now.toISOString() : (previous?.contextUpdatedAt ?? null),
+  };
 }
 export function taskMarkdown(task) {
   return `# ${task.title.trim()}\n\n## Description\n\n${task.description || ''}\n\n## Context\n\n${task.context || ''}`;
 }
 export function isWebUrl(value) {
-  try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) && !!url.hostname; }
-  catch { return false; }
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !!url.hostname;
+  } catch {
+    return false;
+  }
 }
 export function saveDeliverableLink(group, fields, id) {
   const url = fields.url.trim();
   if (!isWebUrl(url)) throw new Error('Enter a complete http:// or https:// URL.');
-  const link = { id: fields.id || id, projectId: group.projectId, type: group.type, title: fields.title?.trim() || new URL(url).hostname, url };
-  return { ...group, links: fields.id ? group.links.map((item) => item.id === fields.id ? link : item) : [...group.links, link] };
+  const link = {
+    id: fields.id || id,
+    projectId: group.projectId,
+    type: group.type,
+    title: fields.title?.trim() || url,
+    url,
+  };
+  return {
+    ...group,
+    links: fields.id
+      ? group.links.map((item) => (item.id === fields.id ? link : item))
+      : [...group.links, link],
+  };
 }
 export function removeDeliverableLink(group, id) {
   return { ...group, links: group.links.filter((link) => link.id !== id) };
 }
 export const LIVE_DEMO_URL = 'https://coursework-one-vibecoding-project-t.vercel.app/';
 export function demoLinks(projectId) {
-  return emptyLinks(projectId).map((group) => ({ ...group, links: ['report', 'documentation'].includes(group.type) ? [] : [{ id: `seed-live-demo:${projectId}:${group.type}`, projectId, type: group.type, title: group.type === 'demo' ? 'Live prototype' : `${group.label} example`, url: LIVE_DEMO_URL }] }));
+  return emptyLinks(projectId).map((group) => ({
+    ...group,
+    links: ['report', 'documentation'].includes(group.type)
+      ? []
+      : [
+          {
+            id: `seed-live-demo:${projectId}:${group.type}`,
+            projectId,
+            type: group.type,
+            title: group.type === 'demo' ? 'Live prototype' : `${group.label} example`,
+            url: LIVE_DEMO_URL,
+          },
+        ],
+  }));
 }
 export function sampleContext(task) {
   return `## Background\n\nWe are working on "${task.title}" for the coursework project tracker.\n\n## Constraints\n\n- Use the existing React components and design tokens.\n- Keep data in localStorage and make the interaction keyboard accessible.\n\n## Tried so far\n\nPrompt: "Suggest a simple approach for ${task.title.toLowerCase()}."\nResult: Keep the change small, reuse the current UI, and check both the normal and empty states.\n\n## Pick up\n\n${task.status === 'done' ? 'The example is complete. Review the result when related work changes.' : 'Continue from the suggested approach, then verify the interaction and record the outcome here.'}\n`;
 }
 
 export function demoMembers() {
- return ["Amy Anderson", "Ben Baker", "Daniel Davis", "Frank Foster", "Grace Green"].map((name, index) => ({ id: ["demo-1", "demo-2", "demo-4", "demo-6", "demo-7"][index], name }));
+  return ['Amy Anderson', 'Ben Baker', 'Daniel Davis', 'Frank Foster', 'Grace Green'].map(
+    (name, index) => ({ id: ['demo-1', 'demo-2', 'demo-4', 'demo-6', 'demo-7'][index], name }),
+  );
 }
 export function demoProject(now = new Date()) {
   const projectId = 'demo-project';
-  const date = (offset) => { const day = new Date(now); day.setDate(day.getDate() + offset); return localDate(day); };
+  const date = (offset) => {
+    const day = new Date(now);
+    day.setDate(day.getDate() + offset);
+    return localDate(day);
+  };
   const definitions = [
     ['Design task cards', 'feature', 'todo', 'demo-1', 2],
     ['Fix calendar date labels', 'bug', 'in-progress', 'demo-2', -1],
@@ -68,15 +122,54 @@ export function demoProject(now = new Date()) {
     ['Review calendar accessibility', 'feature', 'review', 'demo-7', 2],
     ['Fix long task title wrapping', 'bug', 'todo', 'demo-6', 5],
   ];
-  return { id: projectId, name: 'Coursework Project', memberUserIds: ['demo-1', 'demo-2', 'demo-4', 'demo-6', 'demo-7'],
+  return {
+    id: projectId,
+    name: 'Coursework Project',
+    memberUserIds: ['demo-1', 'demo-2', 'demo-4', 'demo-6', 'demo-7'],
     tasks: definitions.map(([title, type, status, assigneeUserId, offset], index) => ({
-      id: `demo-task-${index + 1}`, projectId, title, type, status, assigneeUserId: assigneeUserId === 'demo-3' ? 'demo-1' : assigneeUserId,
-      description: 'A sample task for exploring the project tracker.', dueDate: offset === null ? null : date(offset),
-      createdDate: date(-3), context: sampleContext({ title, status }), contextTool: 'ChatGPT', contextUpdatedAt: now.toISOString(),
+      id: `demo-task-${index + 1}`,
+      projectId,
+      title,
+      type,
+      status,
+      assigneeUserId: assigneeUserId === 'demo-3' ? 'demo-1' : assigneeUserId,
+      description: 'A sample task for exploring the project tracker.',
+      dueDate: offset === null ? null : date(offset),
+      createdDate: date(-3),
+      context: sampleContext({ title, status }),
+      contextTool: 'ChatGPT',
+      contextUpdatedAt: now.toISOString(),
     })),
-    milestones: [{ id: 'demo-milestone-1', projectId, title: 'Prototype review', description: 'Review the task board and keyboard navigation before presenting the prototype.', taskIds: ['demo-task-1', 'demo-task-3'], targetDate: date(7), completed: false },
-      { id: 'demo-milestone-2', projectId, title: 'Workspace ready', description: 'Agree the initial project structure.', taskIds: ['demo-task-4'], targetDate: date(-2), completed: true },
-      { id: 'demo-milestone-3', projectId, title: 'Presentation ready', description: 'Prepare the final walkthrough.', taskIds: ['demo-task-7'], targetDate: date(10), completed: false }],
+    milestones: [
+      {
+        id: 'demo-milestone-1',
+        projectId,
+        title: 'Prototype review',
+        description:
+          'Review the task board and keyboard navigation before presenting the prototype.',
+        taskIds: ['demo-task-1', 'demo-task-3'],
+        targetDate: date(7),
+        completed: false,
+      },
+      {
+        id: 'demo-milestone-2',
+        projectId,
+        title: 'Workspace ready',
+        description: 'Agree the initial project structure.',
+        taskIds: ['demo-task-4'],
+        targetDate: date(-2),
+        completed: true,
+      },
+      {
+        id: 'demo-milestone-3',
+        projectId,
+        title: 'Presentation ready',
+        description: 'Prepare the final walkthrough.',
+        taskIds: ['demo-task-7'],
+        targetDate: date(10),
+        completed: false,
+      },
+    ],
     anchors: demoLinks(projectId),
   };
 }

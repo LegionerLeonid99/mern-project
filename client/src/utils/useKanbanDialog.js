@@ -14,7 +14,10 @@ export default function useDialog() {
       if (previous?.isConnected) previous.focus();
       else {
         const parent = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
-        const target = parent?.querySelector('button, input, select, textarea, [tabindex]') || parent || document.getElementById('main-content');
+        const target =
+          parent?.querySelector('button, input, select, textarea, [tabindex]') ||
+          parent ||
+          document.getElementById('main-content');
         target?.focus();
       }
     };

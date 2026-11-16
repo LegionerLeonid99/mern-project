@@ -6,15 +6,26 @@ async function request(projectId, path, { signal, method = 'GET', body } = {}) {
   let response;
   try {
     response = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(projectId)}${path}`, {
-      method, signal,
-      ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      method,
+      signal,
+      ...(body !== undefined && {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
     });
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('Cannot reach the server. Check that the backend is running.', { cause: error });
+    if (error.name === 'AbortError')
+      throw new Error('Cannot reach the server. Check that the backend is running.', {
+        cause: error,
+      });
   }
   if (response.status === 204) return null;
   let data;
-  try { data = await response.json(); } catch { throw new Error('The server returned an unexpected response.'); }
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('The server returned an unexpected response.');
+  }
   if (!response.ok) throw new Error(data.error || 'The request failed. Please try again.');
   return data;
 }
@@ -25,7 +36,8 @@ function taskFromApi(task) {
 
 export async function loadBoard(projectId, signal) {
   const [tasks, deliverables] = await Promise.all([
-    request(projectId, '/tasks', { signal }), request(projectId, '/deliverables', { signal }),
+    request(projectId, '/tasks', { signal }),
+    request(projectId, '/deliverables', { signal }),
   ]);
   return { tasks: tasks.map(taskFromApi), deliverables };
 }
@@ -35,7 +47,9 @@ export async function createTask(projectId, fields) {
 }
 
 export async function updateTask(projectId, id, fields) {
-  return taskFromApi(await request(projectId, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: fields }));
+  return taskFromApi(
+    await request(projectId, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: fields }),
+  );
 }
 
 export function deleteTask(projectId, id) {
@@ -43,5 +57,8 @@ export function deleteTask(projectId, id) {
 }
 
 export function saveDeliverable(projectId, type, links) {
-  return request(projectId, `/deliverables/${encodeURIComponent(type)}`, { method: 'PUT', body: { links } });
+  return request(projectId, `/deliverables/${encodeURIComponent(type)}`, {
+    method: 'PUT',
+    body: { links },
+  });
 }

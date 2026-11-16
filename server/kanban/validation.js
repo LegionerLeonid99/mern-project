@@ -10,7 +10,9 @@ function invalid(message) {
 
 function text(value, name, limit, required = false) {
   if (typeof value !== 'string' || value.length > limit || (required && !value.trim())) {
-    invalid(`${name} must be ${required ? 'non-empty text' : 'text'} of at most ${limit} characters.`);
+    invalid(
+      `${name} must be ${required ? 'non-empty text' : 'text'} of at most ${limit} characters.`,
+    );
   }
   return value;
 }
@@ -26,10 +28,19 @@ function taskFields(body, partial = false) {
   const result = {};
   const limits = { title: 200, description: 10000, context: 50000 };
   for (const [key, limit] of Object.entries(limits)) {
-    if (key in body || !partial) result[key] = text(body[key] ?? (key === 'title' ? undefined : ''), key, limit, key === 'title');
+    if (key in body || !partial)
+      result[key] = text(
+        body[key] ?? (key === 'title' ? undefined : ''),
+        key,
+        limit,
+        key === 'title',
+      );
   }
   if ('title' in result) result.title = result.title.trim();
-  for (const [key, allowed, fallback] of [['status', STAGES, 'todo'], ['type', ['feature', 'bug'], 'feature']]) {
+  for (const [key, allowed, fallback] of [
+    ['status', STAGES, 'todo'],
+    ['type', ['feature', 'bug'], 'feature'],
+  ]) {
     if (key in body || !partial) {
       const value = body[key] ?? fallback;
       if (!allowed.includes(value)) invalid(`Invalid ${key}.`);
@@ -37,10 +48,13 @@ function taskFields(body, partial = false) {
     }
   }
   if ('assigneeUserId' in body || !partial) {
-    result.assigneeUserId = body.assigneeUserId ? text(body.assigneeUserId, 'Assignee ID', 200, true) : null;
+    result.assigneeUserId = body.assigneeUserId
+      ? text(body.assigneeUserId, 'Assignee ID', 200, true)
+      : null;
   }
   if ('dueDate' in body || !partial) {
-    if (body.dueDate != null && body.dueDate !== '' && !validDate(body.dueDate)) invalid('Enter a valid due date (YYYY-MM-DD).');
+    if (body.dueDate != null && body.dueDate !== '' && !validDate(body.dueDate))
+      invalid('Enter a valid due date (YYYY-MM-DD).');
     result.dueDate = body.dueDate || null;
   }
   if ('contextTool' in body || !partial) {
@@ -52,12 +66,22 @@ function taskFields(body, partial = false) {
 }
 
 function deliverableLinks(body) {
-  if (!Array.isArray(body?.links) || body.links.length > 30) invalid('Supply at most 30 deliverable links.');
+  if (!Array.isArray(body?.links) || body.links.length > 30)
+    invalid('Supply at most 30 deliverable links.');
   return body.links.map((link) => {
     const url = text(link?.url, 'URL', 2048, true).trim();
     let parsed;
-    try { parsed = new URL(url); } catch { invalid('Enter a complete http:// or https:// URL.'); }
-    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+    try {
+      parsed = new URL(url);
+    } catch {
+      invalid('Enter a complete http:// or https:// URL.');
+    }
+    if (
+      !['http:', 'https:'].includes(parsed.protocol) ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password
+    ) {
       invalid('Enter a complete http:// or https:// URL without credentials.');
     }
     return { title: text(link.title ?? '', 'Link title', 120).trim() || parsed.hostname, url };
