@@ -63,12 +63,12 @@ export default function TaskModal({ task, stages, team, onSave, onDelete, onClos
       contextTool: draft.contextTool || null });
   }
 
-  const fieldClass = 'mt-1 w-full min-w-0 rounded-md border border-due-neutral bg-surface-card px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary';
-  const buttonClass = 'rounded-md border border-due-neutral px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary';
+  const fieldClass = 'mt-1 min-h-11 w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
+  const buttonClass = 'min-h-11 rounded-md border border-[var(--border)] px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 
   return (
     <dialog ref={dialogRef} aria-labelledby="task-modal-title" onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onClose(); }}
-      className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-surface-card p-5 font-sans text-text-primary shadow-xl backdrop:bg-black/50 sm:p-6">
+      className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 font-sans text-[var(--text-h)] shadow-xl backdrop:bg-black/50 sm:p-6">
       <form noValidate onSubmit={submit}>
         <div className="mb-5 flex items-center justify-between gap-4">
           <h2 id="task-modal-title" className="text-lg font-semibold">{task ? 'Edit Task' : 'Add Task'}</h2>
@@ -115,13 +115,13 @@ export default function TaskModal({ task, stages, team, onSave, onDelete, onClos
               className={`${buttonClass} min-h-11 disabled:cursor-not-allowed disabled:opacity-50`}>
               Copy as Markdown
             </button>
-            <p role="status" aria-live="polite" aria-atomic="true" className="text-xs leading-relaxed text-text-muted">
+            <p role="status" aria-live="polite" aria-atomic="true" className="text-xs leading-relaxed text-[var(--text)]">
               {copyStatus === 'success' && 'Copied!'}
               {copyStatus === 'copying' && 'Copying…'}
               {copyStatus === 'error' && 'Could not copy. Check clipboard permissions, then try again.'}
             </p>
           </div>
-          <p id="task-context-help" className="text-xs leading-relaxed text-text-muted">
+          <p id="task-context-help" className="text-xs leading-relaxed text-[var(--text)]">
             Keep useful prompts, results, decisions and next steps here. Copy as Markdown includes the title, description and context.
           </p>
           <label className="block" htmlFor="task-context-tool">AI Tool (optional)
@@ -132,17 +132,17 @@ export default function TaskModal({ task, stages, team, onSave, onDelete, onClos
               ))}
             </select>
           </label>
-          {task?.contextUpdatedAt && <p className="text-xs text-text-muted">
+          {task?.contextUpdatedAt && <p className="text-xs text-[var(--text)]">
             Context last saved: <time dateTime={task.contextUpdatedAt}>{readableDate(task.contextUpdatedAt)}</time>
           </p>}
-          {task && <p className="text-xs text-text-muted">Created: <time dateTime={task.createdDate}>{readableDate(task.createdDate)}</time></p>}
+          {task && <p className="text-xs text-[var(--text)]">Created: <time dateTime={task.createdDate}>{readableDate(task.createdDate)}</time></p>}
         </div>
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           {task && <button type="button" className={`${buttonClass} mr-auto`} onClick={() => {
             if (window.confirm('Delete this task? This cannot be undone.')) onDelete(task.id);
           }}>Delete task</button>}
           <button type="button" onClick={onClose} className={buttonClass}>Cancel</button>
-          <button type="submit" className={`${buttonClass} border-brand-primary bg-brand-primary text-white`}>
+          <button type="submit" className={`kanban-primary ${buttonClass} border-[var(--accent)] bg-[var(--accent)] text-[var(--bg)]`}>
             {task ? 'Save changes' : 'Create task'}
           </button>
         </div>

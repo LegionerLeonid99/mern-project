@@ -1,6 +1,7 @@
+import '../components/kanban/kanban.css';
 import { useEffect, useState } from 'react';
 import KanbanBoard from '../components/kanban/KanbanBoard.jsx';
-import TaskModel from '../components/kanban/TaskModel.jsx';
+import TaskModal from '../components/kanban/TaskModal.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import { EMPTY_FILTERS, STAGES, emptyLinks, saveTaskRecord } from '../utils/kanban.js';
@@ -50,19 +51,19 @@ function ProjectKanban({ projectId, projectName, members, initialTasks, initialA
   const visibleTasks = filterTasks(board.tasks, filters, now);
   const hasFilters = !!(filters.search || filters.assignee !== '*' || filters.type !== 'all' || filters.overdue);
   return <section className="prototype-kanban" aria-label={`${projectName} Kanban`}>
-    <a href="#kanban-main" className="sr-only focus:not-sr-only">Skip to content</a>
-    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><h1 className="text-2xl font-semibold">Project Tracker</h1><span className="text-sm text-text-muted">{projectName}</span></header>
-    {storageError && <p role="alert" className="mb-4 rounded-lg border border-due-neutral bg-surface-card p-4 text-sm">{storageError}</p>}
+    <a href="#kanban-main" className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-[var(--accent)] focus:px-4 focus:py-3 focus:text-[var(--bg)]">Skip to content</a>
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><h2 className="kanban-page-title text-2xl font-semibold">Project Tracker</h2><span className="text-sm text-[var(--text)]">{projectName}</span></header>
+    {storageError && <p role="alert" className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-4 text-sm">{storageError}</p>}
     <div role="group" aria-label="Project views" className="mb-4 flex flex-wrap items-center gap-2">
-      <button type="button" aria-label="Add task" title="Add task" disabled={view !== 'board'} onClick={() => edit(null)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-brand-primary text-white disabled:opacity-40"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-      <span aria-hidden="true" className="mx-2 text-due-neutral">|</span>
-      {['board', 'deliverables'].map((option) => <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)} className={`min-h-11 rounded-md border px-4 py-2 text-sm font-medium capitalize ${view === option ? 'border-brand-primary bg-brand-primary text-white' : 'border-due-neutral bg-surface-card'}`}>{option}</button>)}
+      <button type="button" aria-label="Add task" title="Add task" disabled={view !== 'board'} onClick={() => edit(null)} className="kanban-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-[var(--bg)] disabled:opacity-40"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <span aria-hidden="true" className="mx-2 text-[var(--border)]">|</span>
+      {['board', 'deliverables'].map((option) => <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)} className={`min-h-11 rounded-md border px-4 py-2 text-sm font-medium capitalize ${view === option ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--bg)]' : 'border-[var(--border)] bg-[var(--code-bg)]'}`}>{option}</button>)}
     </div>
     {view === 'board' && <TaskFilters filters={filters} members={members} onChange={setFilters}/>}
-    <p role="status" aria-live="polite" className="mb-4 text-sm text-text-muted">{feedback}</p>
-    <main id="kanban-main" tabIndex={-1} aria-label={view === 'board' ? 'Task board' : 'Deliverables'} className="min-w-0 overflow-x-auto">
+    <p role="status" aria-live="polite" className="mb-4 text-sm text-[var(--text)]">{feedback}</p>
+    <div id="kanban-main" tabIndex={-1} aria-label={view === 'board' ? 'Task board' : 'Deliverables'} className="min-w-0 overflow-x-auto">
       {view === 'board' ? <KanbanBoard tasks={visibleTasks} members={members} now={now} onEdit={edit} hasFilters={hasFilters}/> : <DeliverablesBoard anchors={board.anchors} onSave={(updated) => updateBoard({ ...board, anchors: board.anchors.map((anchor) => anchor.id === updated.id ? updated : anchor) })}/>}
-    </main>
-    {editing && <TaskModel task={editing.task} stages={STAGES} team={members} onSave={saveTask} onDelete={deleteTask} onClose={() => setEditing(null)}/>}
+    </div>
+    {editing && <TaskModal task={editing.task} stages={STAGES} team={members} onSave={saveTask} onDelete={deleteTask} onClose={() => setEditing(null)}/>}
   </section>;
 }
