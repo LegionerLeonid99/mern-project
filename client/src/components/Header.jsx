@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 // Context header for the content column (right of the sidebar).
 // Not a primary navigation bar: primary navigation lives in Menu.jsx. This bar
-// shows where the user is, what the page is for, a workspace search box (⌘K),
+// shows where the user is, what the page is for, a workspace search box (⌘K / Ctrl+K),
 // and today's date (task scheduling context).
 
 const pageMeta = {
@@ -26,6 +26,14 @@ const searchableItems = [
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
+const isMac =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad|iPod/i.test(
+        navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || ""
+    );
+const shortcutLabel = isMac ? "⌘K" : "Ctrl+K";
+const shortcutAria = isMac ? "Meta+K" : "Control+K";
+
 function Header({ page }) {
     const meta = pageMeta[page] || pageMeta.home;
     const [query, setQuery] = useState("");
@@ -35,7 +43,8 @@ function Header({ page }) {
 
     useEffect(() => {
         const onKeyDown = (e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+            const hasModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+            if (hasModifier && !e.altKey && e.key.toLowerCase() === "k") {
                 e.preventDefault();
                 inputRef.current?.focus();
                 setOpen(true);
@@ -123,6 +132,7 @@ function Header({ page }) {
                             id="header-search-input"
                             ref={inputRef}
                             type="search"
+                            aria-keyshortcuts={shortcutAria}
                             value={query}
                             onChange={(e) => {
                                 setQuery(e.target.value);
@@ -130,7 +140,7 @@ function Header({ page }) {
                             }}
                             onFocus={() => setOpen(true)}
                             placeholder="Search tasks, projects…"
-                            className="min-h-9 w-48 rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pr-12 pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] [&::-webkit-search-cancel-button]:hidden sm:w-64 md:w-72"
+                            className="min-h-9 w-48 rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pr-14 pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] [&::-webkit-search-cancel-button]:hidden sm:w-64 md:w-72"
                         />
                         {query ? (
                             <button
@@ -162,7 +172,7 @@ function Header({ page }) {
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--text)]"
                             >
-                                ⌘K
+                                {shortcutLabel}
                             </kbd>
                         )}
                     </form>
