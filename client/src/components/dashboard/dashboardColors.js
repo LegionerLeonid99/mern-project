@@ -8,4 +8,9 @@ export const DASHBOARD_COLORS = {
   textPrimary: '#001E2B',
   textMuted: '#5C6C75',
   accentGreen: '#00684A',
+  // Used only for the project progress bars, to tell the three projects
+  // apart at a glance — not meant to signal status (good/bad) like the
+  // overdue colour choice above does.
+  accentBlue: '#5B8DEF',
+  accentPurple: '#A78BFA',
 };
