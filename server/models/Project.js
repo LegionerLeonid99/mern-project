@@ -36,6 +36,10 @@ const projectSchema = new mongoose.Schema(
   { timestamps: true } // adds createdAt and updatedAt for us
 );
 
+// Every query looks for projects by member email (and archived / order),
+// so this index makes those lookups quick.
+projectSchema.index({ 'members.email': 1, archived: 1, order: 1 });
+
 // The placeholder task numbers saved on the project itself (used until a Task model exists).
 projectSchema.methods.getPlaceholderCounts = function () {
   return { total: this.tasksTotal, done: this.tasksDone, overdue: this.tasksOverdue };
