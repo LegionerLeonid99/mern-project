@@ -7,6 +7,10 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+const createKanbanRouter = require('./kanban/router');
+const kanbanModels = require('./kanban/models');
+app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
+
 app.get('/', (req, res) => {
   res.send('Server is running');
 });

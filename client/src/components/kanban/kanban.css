@@ -1,0 +1,28 @@
+@theme {
+  --color-feature: #28C840;
+  --color-bug: #FF5F57;
+  --color-brand-primary: #1D1D1F;
+  --color-brand-accent: #F5772D;
+  --color-surface-page: #F5F5F7;
+  --color-surface-card: #FFFFFF;
+  --color-text-primary: #1D1D1F;
+  --color-text-muted: #52525B;
+  --color-type-feature: #28C840;
+  --color-type-bug: #FF5F57;
+  --color-due-safe: #28C840;
+  --color-due-warning: #FEBC2E;
+  --color-due-overdue: #FF5F57;
+  --color-due-neutral: #E5E5EA;
+}
+
+.prototype-kanban { min-height: 100vh; background: #F5F5F7; color: #1D1D1F; padding: 24px; text-align: left; font: 16px/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: normal; }
+.prototype-kanban *, .prototype-dialog * { box-sizing: border-box; }
+
+
+
+.prototype-kanban button, .prototype-dialog button { cursor: pointer; }
+.prototype-kanban [role="alert"], .prototype-dialog [role="alert"] { color: #b91c1c; }
+.prototype-kanban :focus-visible, .prototype-dialog :focus-visible { outline: 2px solid #1D1D1F; outline-offset: 3px; }
+.task-filters { display: grid; grid-template-columns: minmax(0,1fr); align-items: end; gap: .75rem; }
+@media(min-width:640px) { .task-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(min-width:1024px) { .task-filters { grid-template-columns: minmax(0,1fr) 12rem 9rem 8rem 8rem; } }
