@@ -67,6 +67,7 @@ export default function Projects() {
   const [message, setMessage] = useState(''); // read out by screen readers
   const [managing, setManaging] = useState(false); // true while "Manage Projects" is on
   const [selectedId, setSelectedId] = useState(null); // project shown in the popup
+  const [search, setSearch] = useState(''); // what is typed in the search box
 
   // Create form
   const [showCreate, setShowCreate] = useState(false);
@@ -206,77 +207,109 @@ export default function Projects() {
     setProjects(projects.map((p) => (p.id === id ? updated : p)));
   };
 
+  // The projects that match the search. While managing, the search is empty so this is every project.
+  const visibleProjects = projects.filter((project) =>
+    project.name.toLowerCase().includes(search.trim().toLowerCase())
+  );
+
   return (
     <main className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
       <h1>Projects</h1>
 
-      <div className="mt-5 flex flex-col items-start gap-1">
-        {/* The create button hides while managing, like the plus buttons */}
-        {!managing && (
-          <div className="flex items-center gap-2 text-base text-[var(--text-h)]">
-            <span>Create a New Project</span>
-            {/* Only the + is clickable. aria-label gives it a name for screen readers. */}
+      {/* Toolbar: search on the left, Manage and Create on the right */}
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {/* Left side: the search box, or a short hint while managing */}
+        {managing ? (
+          <p className="text-xs text-[var(--text-dim)]">
+            Drag the dots or use Up / Down to reorder. Click a name to rename.
+          </p>
+        ) : (
+          <>
+            {/* Search box (hidden while managing, because reordering needs the full list) */}
+            {projects.length > 0 && (
+              <div>
+                <label htmlFor="project-search" className="sr-only">Search projects by name</label>
+                <input
+                  id="project-search"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search projects"
+                  className={`min-h-9 w-64 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Right side: the two buttons. ml-auto keeps them on the right even when the search is missing. */}
+        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              setManaging(!managing);
+              setEditingId(null);
+              setSelectedId(null);
+              setSearch(''); // manage mode always shows every project, so the search is cleared
+            }}
+            aria-pressed={managing}
+            className={`min-h-9 whitespace-nowrap hover:text-[var(--text)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
+          >
+            {managing ? 'Done Managing' : 'Manage Projects'}
+          </button>
+
+          {/* The create button hides while managing, like the plus buttons */}
+          {!managing && (
+            /* The words and the + are one button, so the whole thing can be clicked.
+               The icon is hidden from screen readers, so the words give the button its name. */
             <button
               type="button"
               onClick={() => setShowCreate(!showCreate)}
-              aria-label="Create a New Project"
               aria-expanded={showCreate}
-              className={`flex min-h-9 min-w-9 items-center justify-center rounded-md hover:text-[var(--text)] ${focusRing}`}
+              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md border border-[var(--border-strong)] px-3 text-[var(--text-h)] hover:text-[var(--text)] ${focusRing}`}
             >
+              Create a New Project
               <PlusIcon />
             </button>
-          </div>
-        )}
-
-        {showCreate && !managing && (
-          <form onSubmit={handleCreate} noValidate className="flex w-full max-w-md flex-col gap-3">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="new-name">Project name</label>
-              <input
-                id="new-name"
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-                maxLength={60}
-                aria-invalid={Boolean(createError)}
-                aria-describedby={createError ? 'create-error' : undefined}
-                className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="new-description">Description (optional)</label>
-              <input
-                id="new-description"
-                value={newDescription}
-                onChange={(event) => setNewDescription(event.target.value)}
-                maxLength={280}
-                className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-              />
-            </div>
-            {createError && (
-              <p id="create-error" role="alert" className="m-0 text-xs text-[var(--danger)]">
-                {createError}
-              </p>
-            )}
-            <div className="flex gap-4">
-              <button type="submit" className={textButton}>Create</button>
-              <button type="button" onClick={() => setShowCreate(false)} className={textButton}>Cancel</button>
-            </div>
-          </form>
-        )}
-
-        <button
-          type="button"
-          onClick={() => {
-            setManaging(!managing);
-            setEditingId(null);
-            setSelectedId(null);
-          }}
-          aria-pressed={managing}
-          className={`min-h-9 hover:text-[var(--text)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
-        >
-          {managing ? 'Done Managing' : 'Manage Projects'}
-        </button>
+          )}
+        </div>
       </div>
+
+      {showCreate && !managing && (
+        <form onSubmit={handleCreate} noValidate className="mt-4 flex w-full max-w-md flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="new-name">Project name</label>
+            <input
+              id="new-name"
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              maxLength={60}
+              aria-invalid={Boolean(createError)}
+              aria-describedby={createError ? 'create-error' : undefined}
+              className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="new-description">Description (optional)</label>
+            <input
+              id="new-description"
+              value={newDescription}
+              onChange={(event) => setNewDescription(event.target.value)}
+              maxLength={280}
+              className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+            />
+          </div>
+          {createError && (
+            <p id="create-error" role="alert" className="m-0 text-xs text-[var(--danger)]">
+              {createError}
+            </p>
+          )}
+          <div className="flex gap-4">
+            <button type="submit" className={textButton}>Create</button>
+            <button type="button" onClick={() => setShowCreate(false)} className={textButton}>Cancel</button>
+          </div>
+        </form>
+      )}
 
       {/* role="status" and role="alert" make screen readers announce changes */}
       <p role="status" className="sr-only">{message}</p>
@@ -287,8 +320,12 @@ export default function Projects() {
         <p className="page-note">You have no projects yet. Use "Create a New Project" to add one.</p>
       )}
 
+      {!loading && projects.length > 0 && visibleProjects.length === 0 && (
+        <p role="status" className="page-note">No projects match "{search}".</p>
+      )}
+
       <ul aria-label="Your projects" className="m-0 mt-6 list-none p-0">
-        {projects.map((project, index) => (
+        {visibleProjects.map((project, index) => (
           <li
             key={project.id}
             onDragOver={(event) => {
