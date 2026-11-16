@@ -21,8 +21,8 @@
   --popup-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.7), 0 4px 12px rgba(0, 0, 0, 0.4);
   --danger: #fca5a5; /* red text (errors, Delete) */
   --success: #6ee7b7; /* green text (invite saved) */
-  --enter-bg: #065f46; /* green Enter button */
-  --enter-hover: #047857;
+  --primary-bg: #065f46; /* green main buttons (Enter in the popup and Create) */
+  --primary-hover: #047857;
 
   font-size: 0.875rem; /* the page text is a little smaller than the default (rem sizes still grow with browser zoom) */
   line-height: 1.5;
@@ -77,6 +77,25 @@
 }
 .projects-page button:disabled {
   cursor: not-allowed;
+}
+
+/* A short highlight on the project that was just moved. It fades out by itself. */
+.projects-page .moved-flash {
+  animation: moved-flash 1s ease-out;
+}
+@keyframes moved-flash {
+  from {
+    background: rgba(255, 255, 255, 0.12);
+  }
+  to {
+    background: transparent;
+  }
+}
+/* People who turned animations off in their system settings do not get the fade. */
+@media (prefers-reduced-motion: reduce) {
+  .projects-page .moved-flash {
+    animation: none;
+  }
 }
 
 /* The dots handle shows an open hand, and a closed hand while it is being dragged. */

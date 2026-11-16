@@ -149,7 +149,7 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
         <button
           type="button"
           onClick={() => onEnter(project.id)}
-          className={`min-h-11 min-w-32 rounded-md bg-[var(--enter-bg)] px-6 text-white hover:bg-[var(--enter-hover)] ${focusRing}`}
+          className={`min-h-11 min-w-32 rounded-md bg-[var(--primary-bg)] px-6 text-white hover:bg-[var(--primary-hover)] ${focusRing}`}
         >
           Enter
         </button>

@@ -75,9 +75,10 @@ export default function Projects() {
   const [newDescription, setNewDescription] = useState('');
   const [createError, setCreateError] = useState('');
 
-  // Drag and drop (manage mode): which project is being dragged and which one it is over
+  // Drag and drop (manage mode): which project is being dragged and where it would land
   const [draggingId, setDraggingId] = useState(null);
-  const [overId, setOverId] = useState(null);
+  const [dropTarget, setDropTarget] = useState(null); // { id, position }: lands "before" or "after" that project
+  const [movedId, setMovedId] = useState(null); // the project that was just moved, it gets a short highlight
 
   // Rename (only one project at a time)
   const [editingId, setEditingId] = useState(null);
@@ -159,29 +160,40 @@ export default function Projects() {
     }, successMessage);
   };
 
+  // Highlights a project for one second after it was moved, so it is easy to see where it went.
+  const showMoved = (id) => {
+    setMovedId(id);
+    setTimeout(() => setMovedId(null), 1000);
+  };
+
   // Up / Down buttons: direction is -1 (up) or 1 (down). They swap two neighbours.
   // These are also the keyboard way to reorder, since dragging needs a mouse.
   const handleMove = (index, direction) => {
     const reordered = [...projects];
     [reordered[index], reordered[index + direction]] = [reordered[index + direction], reordered[index]];
     saveOrder(reordered, 'Project moved.');
+    showMoved(reordered[index + direction].id);
   };
 
-  // Drag and drop: the dragged project is taken out and put where the target project is.
+  // Drag and drop: the dragged project is taken out and put just before or after the target project.
+  // Which one depends on the half of the target the mouse was over (the white line shows the same place).
   const handleDrop = (event, targetId) => {
     event.preventDefault(); // without this the browser does not allow the drop
     const draggedId = draggingId;
+    const position = dropTarget ? dropTarget.position : 'before';
     setDraggingId(null);
-    setOverId(null);
+    setDropTarget(null);
     if (!draggedId || draggedId === targetId) return;
 
     const without = projects.filter((p) => p.id !== draggedId);
     const targetIndex = without.findIndex((p) => p.id === targetId);
     const dragged = projects.find((p) => p.id === draggedId);
-    const movedDown = projects.findIndex((p) => p.id === draggedId) < projects.findIndex((p) => p.id === targetId);
-    // Dropping on a lower project puts it below that one, dropping on a higher one puts it above.
-    without.splice(movedDown ? targetIndex + 1 : targetIndex, 0, dragged);
+    without.splice(position === 'before' ? targetIndex : targetIndex + 1, 0, dragged);
+
+    // Nothing to save if the project was dropped back where it already was.
+    if (without.every((p, i) => p.id === projects[i].id)) return;
     saveOrder(without, 'Project moved.');
+    showMoved(draggedId);
   };
 
   // Archive: hides the project from this list but keeps it in the database.
@@ -211,6 +223,14 @@ export default function Projects() {
   const visibleProjects = projects.filter((project) =>
     project.name.toLowerCase().includes(search.trim().toLowerCase())
   );
+
+  // The white line that shows where the dragged project will land (above or below this row).
+  const dropLine = (id) => {
+    if (!draggingId || draggingId === id || !dropTarget || dropTarget.id !== id) return '';
+    return dropTarget.position === 'before'
+      ? '[box-shadow:0_-3px_0_0_var(--accent)]'
+      : '[box-shadow:0_3px_0_0_var(--accent)]';
+  };
 
   return (
     <main className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
@@ -266,7 +286,7 @@ export default function Projects() {
               type="button"
               onClick={() => setShowCreate(!showCreate)}
               aria-expanded={showCreate}
-              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md border border-[var(--border-strong)] px-3 text-[var(--text-h)] hover:text-[var(--text)] ${focusRing}`}
+              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--primary-bg)] px-4 text-white hover:bg-[var(--primary-hover)] ${focusRing}`}
             >
               Create a New Project
               <PlusIcon />
@@ -331,15 +351,18 @@ export default function Projects() {
             onDragOver={(event) => {
               if (managing && draggingId) {
                 event.preventDefault(); // marks this row as a place where a drop is allowed
-                setOverId(project.id);
+                // Top half of the row means "before it", bottom half means "after it".
+                const box = event.currentTarget.getBoundingClientRect();
+                const position = event.clientY < box.top + box.height / 2 ? 'before' : 'after';
+                if (!dropTarget || dropTarget.id !== project.id || dropTarget.position !== position) {
+                  setDropTarget({ id: project.id, position });
+                }
               }
             }}
             onDrop={(event) => managing && handleDrop(event, project.id)}
-            className={`mb-5 ${draggingId === project.id ? 'opacity-40' : ''} ${
-              overId === project.id && draggingId && draggingId !== project.id
-                ? '[box-shadow:0_-3px_0_0_var(--accent)]'
-                : ''
-            }`}
+            className={`pb-5 ${draggingId === project.id ? 'opacity-40' : ''} ${
+              movedId === project.id ? 'moved-flash' : ''
+            } ${dropLine(project.id)}`}
           >
             {/* Name on the left, + on the right, and a line underneath */}
             <div className="flex items-center justify-between gap-4 border-b border-[var(--border-strong)] pb-1">
@@ -357,7 +380,7 @@ export default function Projects() {
                     }}
                     onDragEnd={() => {
                       setDraggingId(null);
-                      setOverId(null);
+                      setDropTarget(null);
                     }}
                     className="drag-handle flex min-h-9 min-w-6 items-center justify-center text-[var(--text)]"
                   >
