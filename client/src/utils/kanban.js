@@ -124,7 +124,7 @@ export function demoProject(now = new Date()) {
   ];
   return {
     id: projectId,
-    name: 'Coursework Project',
+    name: 'Demo Projects',
     memberUserIds: ['demo-1', 'demo-2', 'demo-4', 'demo-6', 'demo-7'],
     tasks: definitions.map(([title, type, status, assigneeUserId, offset], index) => ({
       id: `demo-task-${index + 1}`,
