@@ -1,5 +1,5 @@
 /* Feature-local semantic colours; workspace surfaces come from the team shell.
-   Text contrast is checked against both team surfaces and deadline tints. */
+   Status accents use the same layout in light and dark themes. */
 .prototype-kanban,
 .prototype-dialog {
   --kanban-feature: #166534;
@@ -10,21 +10,27 @@
 }
 
 :root[data-theme='dark'] :is(.prototype-kanban, .prototype-dialog) {
-  --kanban-feature: #86efac;
-  --kanban-bug: #fca5a5;
-  --kanban-due-safe: #86efac;
+  --kanban-card-surface: #1c1c1e;
+  --kanban-card-hover: #262628;
+  --kanban-card-border: #3a3a3c;
+  --kanban-feature: #00ed64;
+  --kanban-bug: #ff5f57;
+  --kanban-due-safe: #00ed64;
   --kanban-due-warning: #fde047;
-  --kanban-due-overdue: #fca5a5;
+  --kanban-due-overdue: #ff5f57;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark'])
     :is(.prototype-kanban, .prototype-dialog) {
-    --kanban-feature: #86efac;
-    --kanban-bug: #fca5a5;
-    --kanban-due-safe: #86efac;
+    --kanban-card-surface: #1c1c1e;
+    --kanban-card-hover: #262628;
+    --kanban-card-border: #3a3a3c;
+    --kanban-feature: #00ed64;
+    --kanban-bug: #ff5f57;
+    --kanban-due-safe: #00ed64;
     --kanban-due-warning: #fde047;
-    --kanban-due-overdue: #fca5a5;
+    --kanban-due-overdue: #ff5f57;
   }
 }
 
@@ -97,13 +103,14 @@
 
 .prototype-kanban article {
   background: var(--code-bg);
+  border-color: var(--border);
   color: var(--text-h);
 }
-.prototype-kanban .kanban-deadline-overdue {
-  background: color-mix(in srgb, var(--kanban-due-overdue) 10%, var(--code-bg));
+.prototype-kanban article.kanban-deadline-overdue {
+  box-shadow: inset 4px 0 0 var(--kanban-due-overdue);
 }
-.prototype-kanban :is(.kanban-deadline-today, .kanban-deadline-soon) {
-  background: color-mix(in srgb, var(--kanban-due-warning) 10%, var(--code-bg));
+.prototype-kanban article:is(.kanban-deadline-today, .kanban-deadline-soon) {
+  box-shadow: inset 4px 0 0 var(--kanban-due-warning);
 }
 .prototype-kanban .kanban-deadline-done .kanban-deadline-label {
   color: var(--kanban-due-safe);
@@ -138,4 +145,22 @@
 .prototype-kanban .task-filters :is(input:not([type='checkbox']), select) {
   width: 100%;
   min-width: 0;
+}
+
+/* Dark cards keep a neutral surface; deadline accents above apply in both themes. */
+:root[data-theme='dark'] .prototype-kanban article {
+  background: var(--kanban-card-surface);
+  border-color: var(--kanban-card-border);
+}
+:root[data-theme='dark'] .prototype-kanban article:hover {
+  background: var(--kanban-card-hover);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) .prototype-kanban article {
+    background: var(--kanban-card-surface);
+    border-color: var(--kanban-card-border);
+  }
+  :root:not([data-theme='light']):not([data-theme='dark']) .prototype-kanban article:hover {
+    background: var(--kanban-card-hover);
+  }
 }

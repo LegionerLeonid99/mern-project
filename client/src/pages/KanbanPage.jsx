@@ -152,7 +152,7 @@ function ProjectKanban({ projectId, projectName, members }) {
         aria-label={`${projectName} Kanban`}
         aria-busy={!loadError}
       >
-        <h2 className="kanban-page-title">Project Tracker</h2>
+        <h2 className="kanban-page-title">Kanban Board</h2>
         {loadError ? (
           <div>
             <p role="alert" className="my-3 text-sm">
@@ -192,7 +192,7 @@ function ProjectKanban({ projectId, projectName, members }) {
         Skip to content
       </a>
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <h2 className="kanban-page-title text-2xl font-semibold">Project Tracker</h2>
+        <h2 className="kanban-page-title text-2xl font-semibold">Kanban Board</h2>
         <span className="text-sm text-[var(--text)]">{projectName}</span>
       </header>
       <DeliverablesBoard anchors={board.anchors} onSave={saveDeliverable} busy={saving} />
