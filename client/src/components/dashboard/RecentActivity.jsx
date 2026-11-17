@@ -51,10 +51,10 @@ export default function RecentActivity({ onSeeAllClick }) {
           <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>What's happening across your projects</p>
         </div>
         <select
-          aria-label="Filter activity by who"
-          value={scope}
-          onChange={(e) => setScope(e.target.value)}
-          style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted, background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 7, padding: '6px 10px' }}
+            aria-label="Filter activity by who"
+            value={scope}
+            onChange={(e) => setScope(e.target.value)}
+            style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'rgba(0,104,74,0.1)', border: '1px solid rgba(0,104,74,0.2)', borderRadius: 7, padding: '6px 10px' }}
         >
           <option value="everyone">Everyone</option>
           <option value="me">Just me</option>
