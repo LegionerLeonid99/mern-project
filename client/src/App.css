@@ -4,12 +4,12 @@
   border-radius: 5px;
   color: var(--accent);
   background: var(--accent-bg);
-  border: 2px solid transparent;
+  border: 1px solid var(--accent-border);
   transition: border-color 0.3s;
   margin-bottom: 24px;
 
   &:hover {
-    border-color: var(--accent-border);
+    border-color: var(--accent);
   }
   &:focus-visible {
     outline: 2px solid var(--accent);
