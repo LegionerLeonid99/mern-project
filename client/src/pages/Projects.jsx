@@ -1,6 +1,6 @@
 // client/src/pages/Projects.jsx
 // The Projects page: lists the logged-in user's projects, lets them create one,
-// and has a "Manage Projects" mode (rename, reorder, archive, delete).
+// and has a "Manage Projects" mode (edit, reorder, archive, delete).
 
 import { useEffect, useState } from 'react';
 import ProjectPopup from '../components/ProjectPopup';
@@ -60,6 +60,15 @@ function GripIcon() {
   );
 }
 
+// A small arrow for the Up and Down buttons. direction is "up" or "down".
+function ArrowIcon({ direction }) {
+  return (
+    <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      {direction === 'up' ? <path d="M12 19V5M5 12l7-7 7 7" /> : <path d="M12 5v14M19 12l-7 7-7-7" />}
+    </svg>
+  );
+}
+
 export default function Projects() {
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -80,9 +89,11 @@ export default function Projects() {
   const [dropTarget, setDropTarget] = useState(null); // { id, position }: lands "before" or "after" that project
   const [movedId, setMovedId] = useState(null); // the project that was just moved, it gets a short highlight
 
-  // Rename (only one project at a time)
+  // Edit name and description (only one project at a time)
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editField, setEditField] = useState('name'); // which box gets the cursor first: 'name' or 'description'
 
   // Load the projects once when the page opens.
   useEffect(() => {
@@ -136,14 +147,22 @@ export default function Projects() {
     }
   };
 
-  // Rename (manage mode): saves the new name that was typed in the box.
-  const handleRename = (event, id) => {
+  // Opens the edit boxes for a project. field says which box gets the cursor first.
+  const startEditing = (project, field) => {
+    setEditingId(project.id);
+    setEditName(project.name);
+    setEditDescription(project.description);
+    setEditField(field);
+  };
+
+  // Edit (manage mode): saves the new name and description that were typed in the boxes.
+  const handleEdit = (event, id) => {
     event.preventDefault();
     run(async () => {
-      const updated = await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ name: editName }) });
+      const updated = await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ name: editName, description: editDescription }) });
       setProjects(projects.map((p) => (p.id === id ? updated : p)));
       setEditingId(null);
-    }, 'Project renamed.');
+    }, 'Project updated.');
   };
 
   // Shows a new order straight away, then saves it. If the server refuses, the old order comes back.
@@ -240,9 +259,10 @@ export default function Projects() {
       <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {/* Left side: the search box, or a short hint while managing */}
         {managing ? (
-          <p className="text-xs text-[var(--text-dim)]">
-            Drag the dots or use Up / Down to reorder. Click a name to rename.
-          </p>
+          <div className="text-xs text-[var(--text-dim)]">
+            <p>Drag the dots or use Up / Down to reorder.</p>
+            <p>Click a name or description to edit it.</p>
+          </div>
         ) : (
           <>
             {/* Search box (hidden while managing, because reordering needs the full list) */}
@@ -366,7 +386,7 @@ export default function Projects() {
           >
             {/* Name on the left, + on the right, and a line underneath */}
             <div className="flex items-center justify-between gap-4 border-b border-[var(--border-strong)] pb-1">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 {/* The dots handle: hold it and drag the project to a new place (manage mode only) */}
                 {managing && (
                   <span
@@ -388,7 +408,7 @@ export default function Projects() {
                   </span>
                 )}
                 {managing && editingId === project.id ? (
-                  <form onSubmit={(event) => handleRename(event, project.id)} className="flex flex-wrap items-center gap-3">
+                  <form onSubmit={(event) => handleEdit(event, project.id)} className="flex w-full max-w-2xl flex-wrap items-center gap-3">
                     <label htmlFor={`rename-${project.id}`} className="sr-only">New name for {project.name}</label>
                     <input
                       id={`rename-${project.id}`}
@@ -396,8 +416,20 @@ export default function Projects() {
                       onChange={(event) => setEditName(event.target.value)}
                       onKeyDown={(event) => event.key === 'Escape' && setEditingId(null)}
                       maxLength={60}
-                      autoFocus
+                      autoFocus={editField === 'name'}
                       className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+                    />
+                    {/* w-full makes the description box take its own line under the name */}
+                    <label htmlFor={`edit-description-${project.id}`} className="sr-only">New description for {project.name}</label>
+                    <input
+                      id={`edit-description-${project.id}`}
+                      value={editDescription}
+                      onChange={(event) => setEditDescription(event.target.value)}
+                      onKeyDown={(event) => event.key === 'Escape' && setEditingId(null)}
+                      maxLength={280}
+                      placeholder="Description (optional)"
+                      autoFocus={editField === 'description'}
+                      className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
                     />
                     <button type="submit" className={textButton}>Save</button>
                     <button type="button" onClick={() => setEditingId(null)} className={textButton}>Cancel</button>
@@ -407,13 +439,12 @@ export default function Projects() {
                     type="button"
                     onClick={() => {
                       if (managing) {
-                        setEditingId(project.id); // while managing, clicking the name renames it
-                        setEditName(project.name);
+                        startEditing(project, 'name'); // while managing, clicking the name opens the edit boxes
                       } else {
                         enterProject(project.id); // otherwise it opens the project's board
                       }
                     }}
-                    aria-label={managing ? `Rename ${project.name}` : `Open ${project.name}`}
+                    aria-label={managing ? `Edit ${project.name}` : `Open ${project.name}`}
                     className={`${textButton} text-left text-base`}
                   >
                     {project.name}
@@ -451,16 +482,32 @@ export default function Projects() {
 
             {/* You only see projects you are in, so you are always a member. Then the date and team size. */}
             <p className="project-meta">
-              Member · Created {formatDate(project.createdAt)} · {project.members.length}{' '}
-              {project.members.length === 1 ? 'member' : 'members'}
+              Member · Created <time dateTime={project.createdAt}>{formatDate(project.createdAt)}</time> ·{' '}
+              {project.members.length} {project.members.length === 1 ? 'member' : 'members'}
             </p>
-            <p className="project-description">{project.description || 'No description yet.'}</p>
+            {/* While managing, the description is a button that opens the same edit boxes.
+                While this project is being edited, the description box above replaces it. */}
+            {managing && editingId !== project.id && (
+              <button
+                type="button"
+                onClick={() => startEditing(project, 'description')}
+                aria-label={`Edit description of ${project.name}`}
+                className={`project-description block min-h-6 max-w-full text-left hover:text-[var(--text-h)] ${focusRing}`}
+              >
+                {project.description || 'No description yet.'}
+              </button>
+            )}
+            {!managing && <p className="project-description">{project.description || 'No description yet.'}</p>}
 
             {/* Manage buttons sit under the project */}
             {managing && (
               <div className="mt-1 flex flex-wrap gap-4">
-                <button type="button" disabled={index === 0} onClick={() => handleMove(index, -1)} aria-label={`Move ${project.name} up`} className={`${textButton} disabled:opacity-40`}>Up</button>
-                <button type="button" disabled={index === projects.length - 1} onClick={() => handleMove(index, 1)} aria-label={`Move ${project.name} down`} className={`${textButton} disabled:opacity-40`}>Down</button>
+                <button type="button" disabled={index === 0} onClick={() => handleMove(index, -1)} aria-label={`Move ${project.name} up`} className={`${textButton} flex items-center gap-1 disabled:opacity-40`}>
+                  Up <ArrowIcon direction="up" />
+                </button>
+                <button type="button" disabled={index === projects.length - 1} onClick={() => handleMove(index, 1)} aria-label={`Move ${project.name} down`} className={`${textButton} flex items-center gap-1 disabled:opacity-40`}>
+                  Down <ArrowIcon direction="down" />
+                </button>
                 <button type="button" onClick={() => handleArchive(project.id)} aria-label={`Archive ${project.name}`} className={textButton}>Archive</button>
                 <button
                   type="button"

@@ -130,17 +130,17 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
             </button>
           )}
 
-          <p className="m-0">
+          <p className="m-0 flex flex-col items-start">
             <button
               type="button"
               disabled={!project.canDelete}
               aria-describedby={`delete-rule-${project.id}`}
               onClick={() => onDelete(project.id)}
-              className={`min-h-9 text-[var(--danger)] disabled:opacity-70 ${focusRing}`}
+              className={`min-h-7 text-[var(--danger)] disabled:opacity-70 ${focusRing}`}
             >
               Delete
-            </button>{' '}
-            <span id={`delete-rule-${project.id}`} className="text-xs text-[var(--text)]">
+            </button>
+            <span id={`delete-rule-${project.id}`} className="text-xs leading-snug text-[var(--text)]">
               (all tasks must be finished or no team members present)
             </span>
           </p>
