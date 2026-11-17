@@ -1,0 +1,38 @@
+import { DASHBOARD_COLORS } from './dashboardColors';
+
+/**
+ * A single summary metric on the dashboard (e.g. "My tasks: 5").
+ *
+ * All four stat cards use the same green icon-chip and pill styling in
+ * the wireframe — including the "Overdue" card's warning icon and
+ * "Needs attention" pill. Only the Overdue number itself is passed a
+ * different valueColor (still green, not red — the team decided red
+ * reads as more alarming than a single overdue task warrants at this
+ * stage), so this component doesn't need separate colour props for the
+ * icon/pill; they're baked in here and shared across every card.
+ *
+ * Rendered as a <button> rather than the wireframe's <a href="#">, for
+ * the same accessibility reason as InvitationsBar — there's no real
+ * destination to link to yet.
+ */
+export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel }) {
+  return (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      style={{ display: 'block', width: '100%', textAlign: 'left', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '22px 24px', cursor: 'pointer' }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+        <span style={{ width: 28, height: 28, borderRadius: 7, background: 'rgba(0,104,74,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          {icon}
+        </span>
+        <span style={{ fontSize: 10.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'rgba(0,104,74,0.1)', borderRadius: 5, padding: '3px 7px' }}>
+          {pillLabel}
+        </span>
+      </div>
+      <p style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted }}>{label}</p>
+      <p style={{ margin: '4px 0 0', fontSize: 28, fontWeight: 700, color: valueColor, lineHeight: 1 }}>{value}</p>
+      <p style={{ margin: '8px 0 0', fontSize: 12, color: DASHBOARD_COLORS.textFaint }}>{subtitle}</p>
+    </button>
+  );
+}
