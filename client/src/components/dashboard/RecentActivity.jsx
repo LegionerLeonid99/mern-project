@@ -151,7 +151,7 @@ export default function RecentActivity({ onSeeAllClick }) {
       </div>
 
       <a
-        href="#"
+        href="#tasksitems"
         aria-label="See all activity"
         onClick={onSeeAllClick}
         style={{ display: 'block', marginTop: 20, fontSize: 12.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen }}

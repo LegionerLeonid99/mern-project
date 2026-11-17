@@ -5,6 +5,7 @@ import ForYouSection from './ForYouSection';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
+import { getSessionIdentity } from '../../utils/preferences';
 
 /**
  * The full "main content" area of the user dashboard — everything that
@@ -25,18 +26,28 @@ import RecentActivity from './RecentActivity';
  * no backend routes exist yet for users, invitations, projects or tasks.
  */
 export default function MainContent() {
+  // Greet the signed-in account (or the locally saved profile name).
+  // "Amira" was a wireframe placeholder — showing it after login made the
+  // dashboard identity disagree with the header/menu, which was confusing.
+  const identity = getSessionIdentity();
+  const greetingName = (identity?.name || 'there').trim().split(/\s+/)[0];
+
   return (
-    <main style={{ flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ flex: '1 1 auto', width: '100%', display: 'flex', flexDirection: 'column', paddingBottom: 32 }}>
       <WelcomeStrip
-        userName="Amira"
+        userName={greetingName}
         statusLine="Here's an overview of your work and what needs attention."
-        onNewTaskClick={() => console.log('New task clicked')}
+        onNewTaskClick={() => {
+          window.location.hash = '#kanban';
+        }}
       />
 
       <InvitationsBar
         invitationCount={2}
         projectNames={['Design Systems Guild', 'Marketing Site Revamp']}
-        onReviewClick={() => console.log('Review clicked')}
+        onReviewClick={() => {
+          window.location.hash = '#projects';
+        }}
       />
 
       <div style={{ margin: '0 clamp(20px, 4vw, 56px) 0', display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -54,18 +65,24 @@ export default function MainContent() {
                 eventTitle="Portfolio review"
                 eventTime="10:30 AM"
                 eventProject="Portfolio Site"
-                onViewCalendarClick={() => console.log('View calendar clicked')}
+                onViewCalendarClick={() => {
+                  window.location.hash = '#tasksdue';
+                }}
               />
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
-            <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
+            <RecentActivity
+              onSeeAllClick={() => {
+                window.location.hash = '#tasksitems';
+              }}
+            />
             <div aria-hidden="true" style={{ flex: '1 1 220px', minWidth: 220, maxWidth: 280 }} />
           </div>
           
         </div>
       </div>
-    </main>
+    </div>
   );
 }

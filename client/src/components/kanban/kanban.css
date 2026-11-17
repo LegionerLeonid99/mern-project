@@ -47,6 +47,13 @@
   padding: 24px;
   text-align: left;
 }
+:root[data-layout-width="fixed"] .prototype-kanban {
+  max-width: 72rem;
+  margin-inline: auto;
+}
+:root[data-layout-width="fluid"] .prototype-kanban {
+  max-width: 100%;
+}
 .prototype-kanban *,
 .prototype-dialog * {
   box-sizing: border-box;

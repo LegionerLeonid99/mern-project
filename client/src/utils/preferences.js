@@ -1,0 +1,261 @@
+import { useCallback, useEffect, useState } from 'react';
+import { getSession } from '../api/auth';
+
+export const PREFERENCES_KEY = 'cm6311_preferences';
+export const PROFILE_KEY = 'cm6311_user_profile';
+
+export const DEFAULT_PREFERENCES = {
+  theme: 'system',
+  contrastTheme: 'standard',
+  reduceMotion: false,
+  allowShortcuts: true,
+  confirmBeforeDelete: true,
+  defaultLandingPage: 'home',
+  layoutWidth: 'fixed',
+  cardDensity: 'comfortable',
+  showDeliverablesBanner: true,
+  showWipLimits: true,
+  showDeadlineBadges: true,
+};
+
+export const DEFAULT_PROFILE = {
+  name: 'Daniil Osadcenco',
+  handle: 'c24059454',
+  statusEmoji: '',
+  statusText: '',
+};
+
+const VALID_THEMES = new Set(['light', 'dark', 'system']);
+const VALID_CONTRAST = new Set(['standard', 'high-contrast', 'colorblind-safe']);
+const VALID_LANDING = new Set(['home', 'kanban', 'projects', 'tasksitems']);
+const VALID_WIDTH = new Set(['fixed', 'fluid']);
+const VALID_DENSITY = new Set(['comfortable', 'compact']);
+
+export function resolveEffectiveTheme(themePref) {
+  if (themePref === 'light' || themePref === 'dark') return themePref;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
+function sanitizePreferences(raw) {
+  const base = { ...DEFAULT_PREFERENCES };
+  if (!raw || typeof raw !== 'object') return base;
+
+  if (VALID_THEMES.has(raw.theme)) base.theme = raw.theme;
+  if (VALID_CONTRAST.has(raw.contrastTheme)) base.contrastTheme = raw.contrastTheme;
+  if (typeof raw.reduceMotion === 'boolean') base.reduceMotion = raw.reduceMotion;
+  if (typeof raw.allowShortcuts === 'boolean') base.allowShortcuts = raw.allowShortcuts;
+  if (typeof raw.confirmBeforeDelete === 'boolean') base.confirmBeforeDelete = raw.confirmBeforeDelete;
+  if (VALID_LANDING.has(raw.defaultLandingPage)) base.defaultLandingPage = raw.defaultLandingPage;
+  if (VALID_WIDTH.has(raw.layoutWidth)) base.layoutWidth = raw.layoutWidth;
+  if (VALID_DENSITY.has(raw.cardDensity)) base.cardDensity = raw.cardDensity;
+  if (typeof raw.showDeliverablesBanner === 'boolean') base.showDeliverablesBanner = raw.showDeliverablesBanner;
+  if (typeof raw.showWipLimits === 'boolean') base.showWipLimits = raw.showWipLimits;
+  if (typeof raw.showDeadlineBadges === 'boolean') base.showDeadlineBadges = raw.showDeadlineBadges;
+
+  return base;
+}
+
+export function getPreferences() {
+  if (typeof window === 'undefined') return { ...DEFAULT_PREFERENCES };
+  try {
+    const raw = localStorage.getItem(PREFERENCES_KEY);
+    if (raw) {
+      return sanitizePreferences(JSON.parse(raw));
+    }
+    const savedTheme = localStorage.getItem('theme');
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      return { ...DEFAULT_PREFERENCES, theme: savedTheme };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_PREFERENCES };
+}
+
+export function applyPreferencesToDom(prefs) {
+  if (typeof document === 'undefined') return;
+  const resolvedTheme = resolveEffectiveTheme(prefs.theme);
+  const root = document.documentElement;
+  root.dataset.theme = resolvedTheme;
+  root.dataset.contrast = prefs.contrastTheme || 'standard';
+  root.dataset.layoutWidth = prefs.layoutWidth || 'fixed';
+  root.dataset.cardDensity = prefs.cardDensity || 'comfortable';
+  root.dataset.reduceMotion = String(Boolean(prefs.reduceMotion));
+
+  try {
+    localStorage.setItem('theme', resolvedTheme);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function savePreferences(partial) {
+  const next = sanitizePreferences({ ...getPreferences(), ...partial });
+  try {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  applyPreferencesToDom(next);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('preferenceschange', { detail: next }));
+  }
+  return next;
+}
+
+export function resetPreferences() {
+  const next = { ...DEFAULT_PREFERENCES };
+  try {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  applyPreferencesToDom(next);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('preferenceschange', { detail: next }));
+  }
+  return next;
+}
+
+export function getSessionIdentity() {
+  // Identity of the signed-in account from the JWT session store (g10.session).
+  // Returns null when nobody is signed in.
+  try {
+    const user = getSession()?.user;
+    if (!user || typeof user.name !== 'string' || !user.name.trim()) return null;
+    const handle = typeof user.email === 'string' ? user.email.split('@')[0].trim() : '';
+    return { name: user.name.trim(), handle: handle || DEFAULT_PROFILE.handle };
+  } catch {
+    return null;
+  }
+}
+
+export function getUserProfile() {
+  // Signed-in users take their name/handle from the auth session (g10.session).
+  // Personal edits saved with saveUserProfile still win over the session values.
+  const identity = getSessionIdentity() || DEFAULT_PROFILE;
+  if (typeof window === 'undefined') return { ...identity, statusEmoji: '', statusText: '' };
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : identity.name,
+          handle:
+            typeof parsed.handle === 'string' && parsed.handle.trim()
+              ? parsed.handle.replace(/^@/, '')
+              : identity.handle,
+          statusEmoji: typeof parsed.statusEmoji === 'string' ? parsed.statusEmoji : '',
+          statusText: typeof parsed.statusText === 'string' ? parsed.statusText : '',
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...identity, statusEmoji: '', statusText: '' };
+}
+
+export function saveUserProfile(partial) {
+  const current = getUserProfile();
+  const merged = { ...current, ...partial };
+  const next = {
+    name: typeof merged.name === 'string' && merged.name.trim() ? merged.name.trim() : DEFAULT_PROFILE.name,
+    handle:
+      typeof merged.handle === 'string' && merged.handle.trim()
+        ? merged.handle.trim().replace(/^@/, '')
+        : DEFAULT_PROFILE.handle,
+    statusEmoji: typeof merged.statusEmoji === 'string' ? merged.statusEmoji : '',
+    statusText: typeof merged.statusText === 'string' ? merged.statusText.trim() : '',
+  };
+
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('profilechange', { detail: next }));
+  }
+  return next;
+}
+
+export function usePreferences() {
+  const [prefs, setPrefs] = useState(() => getPreferences());
+
+  useEffect(() => {
+    applyPreferencesToDom(prefs);
+  }, [prefs]);
+
+  useEffect(() => {
+    const sync = () => setPrefs(getPreferences());
+    const onStorage = (event) => {
+      if (!event.key || event.key === PREFERENCES_KEY || event.key === 'theme') {
+        sync();
+      }
+    };
+    window.addEventListener('preferenceschange', sync);
+    window.addEventListener('storage', onStorage);
+
+    const media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const onMediaChange = () => {
+      const current = getPreferences();
+      if (current.theme === 'system') {
+        applyPreferencesToDom(current);
+        setPrefs(current);
+      }
+    };
+    media?.addEventListener?.('change', onMediaChange);
+
+    return () => {
+      window.removeEventListener('preferenceschange', sync);
+      window.removeEventListener('storage', onStorage);
+      media?.removeEventListener?.('change', onMediaChange);
+    };
+  }, []);
+
+  const updatePrefs = useCallback((partial) => {
+    const next = savePreferences(partial);
+    setPrefs(next);
+    return next;
+  }, []);
+
+  const reset = useCallback(() => {
+    const next = resetPreferences();
+    setPrefs(next);
+    return next;
+  }, []);
+
+  return [prefs, updatePrefs, reset];
+}
+
+export function useUserProfile() {
+  const [profile, setProfile] = useState(() => getUserProfile());
+
+  useEffect(() => {
+    const sync = () => setProfile(getUserProfile());
+    const onStorage = (event) => {
+      if (!event.key || event.key === PROFILE_KEY) {
+        sync();
+      }
+    };
+    window.addEventListener('profilechange', sync);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('profilechange', sync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const updateProfile = useCallback((partial) => {
+    const next = saveUserProfile(partial);
+    setProfile(next);
+    return next;
+  }, []);
+
+  return [profile, updateProfile];
+}

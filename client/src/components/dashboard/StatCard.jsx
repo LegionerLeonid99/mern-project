@@ -15,10 +15,11 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * the same accessibility reason as InvitationsBar — there's no real
  * destination to link to yet.
  */
-export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel }) {
+export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel, onClick }) {
   return (
     <button
       type="button"
+      onClick={onClick}
       aria-label={ariaLabel}
       style={{ display: 'block', width: '100%', textAlign: 'left', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '22px 24px', cursor: 'pointer' }}
     >

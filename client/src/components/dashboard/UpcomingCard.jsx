@@ -22,7 +22,7 @@ export default function UpcomingCard({ eventDay, eventMonth, eventTitle, eventTi
       <p style={{ margin: '0 0 14px', fontSize: 12, color: DASHBOARD_COLORS.textFaint }}>Your next deadline</p>
 
       <a
-        href="#"
+        href="#tasksdue"
         aria-label={`${eventTitle}, ${eventDay} ${eventMonth}, ${eventTime}, ${eventProject}`}
         style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0,104,74,0.04)', border: '1px solid rgba(0,104,74,0.15)', borderRadius: 8, padding: '10px 12px', marginBottom: 14 }}
       >

@@ -3,26 +3,18 @@
    so nothing here can change another teammate's page. */
 
 .projects-page {
-  /* The dark colours this page uses (same values as the team's index.css).
-     When the team adds light mode, delete these 5 lines so the page follows the theme. */
-  --bg: #0f0f10;
-  --border-strong: #636366;
-  --text: #b3b3b3;
-  --text-h: #ffffff;
-  --accent: #f5f5f7;
-  --text-dim: #8e8e93; /* quieter grey for small details */
+  --text-dim: #5c6c75;
 
-  /* Extra colours for the popup and status text. For light mode or high contrast later,
-     override these variables, e.g. [data-theme='light'] .projects-page { --popup-bg: ... } */
-  --popup-bg: rgba(58, 58, 60, 0.14); /* almost clear glass. Raise the last number for a more solid popup */
-  --popup-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); /* keeps the words readable over whatever is behind */
-  --popup-text: #ffffff;
-  --popup-border: rgba(255, 255, 255, 0.12);
-  --popup-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.7), 0 4px 12px rgba(0, 0, 0, 0.4);
-  --danger: #fca5a5; /* red text (errors, Delete) */
-  --success: #6ee7b7; /* green text (invite saved) */
-  --primary-bg: #065f46; /* green main buttons (Enter in the popup and Create) */
-  --primary-hover: #047857;
+  /* Light mode defaults for the popup and status text; dark mode overrides below. */
+  --popup-bg: rgba(255, 255, 255, 0.96);
+  --popup-text-shadow: none;
+  --popup-text: #001e2b;
+  --popup-border: #d0dbd6;
+  --popup-shadow: 0 18px 40px -8px rgba(0, 30, 43, 0.16), 0 4px 12px rgba(0, 30, 43, 0.08);
+  --danger: #b91c1c;
+  --success: #00684a;
+  --primary-bg: #00684a;
+  --primary-hover: #005239;
 
   font-size: 0.875rem; /* the page text is a little smaller than the default (rem sizes still grow with browser zoom) */
   line-height: 1.5;
@@ -32,13 +24,39 @@
   text-align: left; /* index.css centres text for the whole app */
 }
 
+:root[data-theme="dark"] .projects-page {
+  --text-dim: #8e8e93;
+  --popup-bg: rgba(28, 28, 30, 0.94);
+  --popup-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  --popup-text: #ffffff;
+  --popup-border: rgba(255, 255, 255, 0.12);
+  --popup-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.7), 0 4px 12px rgba(0, 0, 0, 0.4);
+  --danger: #fca5a5;
+  --success: #6ee7b7;
+  --primary-bg: #065f46;
+  --primary-hover: #047857;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .projects-page {
+    --text-dim: #8e8e93;
+    --popup-bg: rgba(28, 28, 30, 0.94);
+    --popup-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    --popup-text: #ffffff;
+    --popup-border: rgba(255, 255, 255, 0.12);
+    --popup-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.7), 0 4px 12px rgba(0, 0, 0, 0.4);
+    --danger: #fca5a5;
+    --success: #6ee7b7;
+    --primary-bg: #065f46;
+    --primary-hover: #047857;
+  }
+}
+
 /* The starter index.css (and any app shell) wraps everything in a 1126px box with side lines,
-   a lighter background and a bigger root font size. While this page is on screen we undo that,
-   so the page looks the same whichever index.css is in use. :has() means these rules only apply
-   when the Projects page is showing, so other pages are not touched. */
+   a lighter background and a bigger root font size. While this page is on screen we adjust the
+   base font size so rem units match this page's design. */
 :root:has(.projects-page) {
-  --bg: #0f0f10; /* the page colour also fills the space around the page */
-  font-size: 16px; /* the starter uses 18px, which makes every rem size bigger */
+  font-size: 16px;
 }
 #root:has(.projects-page) {
   width: 100%;
@@ -85,7 +103,7 @@
 }
 @keyframes moved-flash {
   from {
-    background: rgba(255, 255, 255, 0.12);
+    background: var(--accent-bg);
   }
   to {
     background: transparent;

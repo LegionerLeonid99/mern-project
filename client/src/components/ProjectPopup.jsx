@@ -156,10 +156,11 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
       </div>
 
       {/* Links to the other pages of this project (built by teammates) */}
-      <nav aria-label="Project pages" className="mt-5 flex gap-4 border-t border-[var(--popup-border)] pt-3 text-xs">
+      <nav aria-label="Project pages" className="mt-5 flex flex-wrap gap-4 border-t border-[var(--popup-border)] pt-3 text-xs">
+        <a href="#kanban" onClick={() => onEnter(project.id, false)} className={focusRing}>Board</a>
         <a href="#members" onClick={() => onEnter(project.id, false)} className={focusRing}>Members</a>
-        <a href="#archive" onClick={() => onEnter(project.id, false)} className={focusRing}>Archive</a>
-        <a href="#prompts" onClick={() => onEnter(project.id, false)} className={focusRing}>Prompt Library</a>
+        <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Items</a>
+        <a href="#tasksdone" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Done</a>
       </nav>
     </div>
   );

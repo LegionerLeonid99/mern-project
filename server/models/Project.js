@@ -14,6 +14,9 @@ const projectSchema = new mongoose.Schema(
     // Position in the list (0 is the top). Changed by dragging or by the Up / Down buttons.
     order: { type: Number, default: 0 },
 
+    // Most recent time a user opened this project (used to sort recent projects in the sidebar).
+    lastVisitedAt: { type: Date, default: null },
+
     // The people in the project. The creator is saved as the "owner".
     members: [
       {

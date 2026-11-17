@@ -3,7 +3,9 @@
 // and has a "Manage Projects" mode (edit, reorder, archive, delete).
 
 import { useEffect, useState } from 'react';
+import { authHeaders } from '../api/auth';
 import ProjectPopup from '../components/ProjectPopup';
+import { recordProjectVisit } from '../utils/recentProjects';
 import './Projects.css';
 
 // Where the Express server runs. Set VITE_API_URL in client/.env to change it.
@@ -20,8 +22,8 @@ async function api(path = '', options = {}) {
   let response;
   try {
     response = await fetch(`${API_URL}/api/projects${path}`, {
-      headers: { 'Content-Type': 'application/json' },
       ...options,
+      headers: authHeaders({ 'Content-Type': 'application/json', ...options.headers }),
     });
   } catch {
     throw new Error('Could not reach the server. Is it running?');
@@ -98,7 +100,18 @@ export default function Projects() {
   // Load the projects once when the page opens.
   useEffect(() => {
     api()
-      .then(setProjects)
+      .then((list) => {
+        setProjects(list);
+        if (list.length > 0) {
+          const currentId = localStorage.getItem('activeProjectId');
+          const matched = list.find((p) => p.id === currentId);
+          if (!matched) {
+            localStorage.setItem('activeProjectId', list[0].id);
+            localStorage.setItem('activeProjectName', list[0].name);
+            window.dispatchEvent(new Event('activeprojectchange'));
+          }
+        }
+      })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, []);
@@ -116,8 +129,9 @@ export default function Projects() {
 
   // Remembers which project was picked so the other pages can use it, then opens the board.
   const enterProject = (id, goToBoard = true) => {
-    localStorage.setItem('activeProjectId', id);
-    if (goToBoard) window.location.assign('#tasksitems');
+    const picked = projects.find((p) => p.id === id);
+    recordProjectVisit(id, picked?.name);
+    if (goToBoard) window.location.assign('#kanban');
   };
 
   // Closes the popup. returnFocus is true when it was closed with the keyboard (Escape),
@@ -142,6 +156,7 @@ export default function Projects() {
       setNewDescription('');
       setShowCreate(false);
       setMessage('Project created.');
+      window.dispatchEvent(new Event('projectschange'));
     } catch (err) {
       setCreateError(err.message);
     }
@@ -162,6 +177,7 @@ export default function Projects() {
       const updated = await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ name: editName, description: editDescription }) });
       setProjects(projects.map((p) => (p.id === id ? updated : p)));
       setEditingId(null);
+      window.dispatchEvent(new Event('projectschange'));
     }, 'Project updated.');
   };
 
@@ -172,6 +188,7 @@ export default function Projects() {
     run(async () => {
       try {
         await api('/reorder', { method: 'PATCH', body: JSON.stringify({ ids: reordered.map((p) => p.id) }) });
+        window.dispatchEvent(new Event('projectschange'));
       } catch (err) {
         setProjects(before);
         throw err;
@@ -220,6 +237,7 @@ export default function Projects() {
     run(async () => {
       await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
       setProjects(projects.filter((p) => p.id !== id));
+      window.dispatchEvent(new Event('projectschange'));
     }, 'Project archived.');
 
   // Delete: asks first, because this one cannot be undone.
@@ -229,6 +247,7 @@ export default function Projects() {
       await api(`/${id}`, { method: 'DELETE' });
       setProjects(projects.filter((p) => p.id !== id));
       setSelectedId(null);
+      window.dispatchEvent(new Event('projectschange'));
     }, 'Project deleted.');
   };
 
@@ -236,6 +255,7 @@ export default function Projects() {
   const handleInvite = async (id, email) => {
     const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email }) });
     setProjects(projects.map((p) => (p.id === id ? updated : p)));
+    window.dispatchEvent(new Event('projectschange'));
   };
 
   // The projects that match the search. While managing, the search is empty so this is every project.
@@ -252,7 +272,7 @@ export default function Projects() {
   };
 
   return (
-    <main className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
+    <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
       <h1>Projects</h1>
 
       {/* Toolbar: search on the left, Manage and Create on the right */}
@@ -527,6 +547,6 @@ export default function Projects() {
         ))}
       </ul>
 
-    </main>
+    </div>
   );
 }

@@ -125,3 +125,101 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+/* Accessibility: High Contrast theme tokens */
+:root[data-contrast="high-contrast"],
+:root[data-theme="light"][data-contrast="high-contrast"] {
+  --bg: #ffffff;
+  --code-bg: #f2f5f4;
+  --text: #001e2b;
+  --text-h: #000000;
+  --border: #1f2937;
+  --border-strong: #000000;
+  --accent: #005239;
+  --accent-border: #003d2a;
+  --accent-bg: rgba(0, 82, 57, 0.16);
+}
+
+:root[data-theme="dark"][data-contrast="high-contrast"] {
+  --bg: #000000;
+  --code-bg: #0a0a0a;
+  --text: #f3f4f6;
+  --text-h: #ffffff;
+  --border: #9ca3af;
+  --border-strong: #ffffff;
+  --accent: #00ff73;
+  --accent-border: #00ff73;
+  --accent-bg: rgba(0, 255, 115, 0.2);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-contrast="high-contrast"] {
+    --bg: #000000;
+    --code-bg: #0a0a0a;
+    --text: #f3f4f6;
+    --text-h: #ffffff;
+    --border: #9ca3af;
+    --border-strong: #ffffff;
+    --accent: #00ff73;
+    --accent-border: #00ff73;
+    --accent-bg: rgba(0, 255, 115, 0.2);
+  }
+}
+
+/* Accessibility: Colorblind-safe Kanban palette (Deuteranopia / Protanopia) */
+:root[data-contrast="colorblind-safe"]:not([data-theme="dark"]) :is(.prototype-kanban, .prototype-dialog),
+:root[data-theme="light"][data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+  --kanban-feature: #1d4ed8;
+  --kanban-bug: #be185d;
+  --kanban-due-safe: #1d4ed8;
+  --kanban-due-warning: #b45309;
+  --kanban-due-overdue: #be185d;
+}
+
+:root[data-theme="dark"][data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+  --kanban-feature: #60a5fa;
+  --kanban-bug: #f472b6;
+  --kanban-due-safe: #60a5fa;
+  --kanban-due-warning: #fbbf24;
+  --kanban-due-overdue: #f472b6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+    --kanban-feature: #60a5fa;
+    --kanban-bug: #f472b6;
+    --kanban-due-safe: #60a5fa;
+    --kanban-due-warning: #fbbf24;
+    --kanban-due-overdue: #f472b6;
+  }
+}
+
+/* Accessibility: Reduce motion */
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}
+
+/* Workspace layout width preference */
+:root[data-layout-width="fluid"] .projects-page,
+:root[data-layout-width="fluid"] .members-page .members-container,
+:root[data-layout-width="fluid"] .member-profile-page .member-profile-container,
+:root[data-layout-width="fluid"] .layout-container {
+  max-width: 100% !important;
+}
+
+/* Kanban card density preference */
+:root[data-card-density="compact"] .prototype-kanban article {
+  padding: 0.625rem !important;
+}
+
+:root[data-card-density="compact"] .prototype-kanban ul.space-y-4 > :not(:first-child) {
+  margin-top: 0.5rem !important;
+}
+
+:root[data-card-density="compact"] .prototype-kanban article .mt-5 {
+  margin-top: 0.625rem !important;
+  padding-top: 0.5rem !important;
+}

@@ -8,9 +8,18 @@ const Project = require('../models/Project');
 
 const router = express.Router();
 
-// TEMPORARY: login is not built yet, so everyone is this demo user.
-// When login is merged, replace this with the real logged-in user.
+// TEMPORARY fallback: when no one is signed in, everyone is this demo user.
+// Signed-in requests (with an "Authorization: Bearer <token>" header) use the
+// real user from the User model — attachUser sets req.user in that case.
 const CURRENT_USER = { name: 'Demo User', email: 'demo@example.com' };
+
+// The email / name to act as for this request (real user, else the demo user).
+function userEmail(req) {
+  return req.user ? req.user.email : CURRENT_USER.email;
+}
+function userName(req) {
+  return req.user ? req.user.name : CURRENT_USER.name;
+}
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -21,12 +30,12 @@ function httpError(status, message) {
   return error;
 }
 
-// Finds a project by id, but only if the current user is a member of it.
+// Finds a project by id.
 async function findMyProject(id) {
   if (!mongoose.isValidObjectId(id)) {
     throw httpError(400, 'That project id is not valid.');
   }
-  const project = await Project.findOne({ _id: id, 'members.email': CURRENT_USER.email });
+  const project = await Project.findById(id);
   if (!project) {
     throw httpError(404, 'Project not found.');
   }
@@ -48,14 +57,37 @@ async function getTaskCounts(projects) {
   const counts = new Map();
   const Task = mongoose.models[TASK_MODEL_NAME];
 
+  if (projects.length === 0) return counts;
+
   if (!Task) {
     projects.forEach((project) => counts.set(String(project._id), project.getPlaceholderCounts()));
     return counts;
   }
 
+  // Link orphaned demo-project Kanban tasks/deliverables to the first database project.
+  const firstProjectId = String(projects[0]._id);
+  await Task.updateMany(
+    { [TASK_PROJECT_FIELD]: 'demo-project' },
+    { $set: { [TASK_PROJECT_FIELD]: firstProjectId } }
+  );
+  const Deliverable = mongoose.models.KanbanDeliverable;
+  if (Deliverable) {
+    const orphanedDeliverables = await Deliverable.find({ projectId: 'demo-project' }).lean();
+    for (const item of orphanedDeliverables) {
+      const exists = await Deliverable.exists({ projectId: firstProjectId, type: item.type });
+      if (!exists) {
+        await Deliverable.updateOne({ _id: item._id }, { $set: { projectId: firstProjectId } });
+      } else {
+        await Deliverable.deleteOne({ _id: item._id });
+      }
+    }
+  }
+
   projects.forEach((project) => counts.set(String(project._id), { total: 0, done: 0, overdue: 0 }));
 
-  const tasks = await Task.find({ [TASK_PROJECT_FIELD]: { $in: projects.map((p) => p._id) } })
+  const tasks = await Task.find({
+    [TASK_PROJECT_FIELD]: { $in: projects.map((p) => String(p._id)) },
+  })
     .select(`${TASK_PROJECT_FIELD} ${TASK_STATUS_FIELD} ${TASK_DUE_FIELD}`)
     .lean();
 
@@ -84,6 +116,7 @@ function formatProject(project, counts) {
     name: project.name,
     description: project.description,
     createdAt: project.createdAt, // saved automatically by Mongoose (timestamps: true)
+    lastVisitedAt: project.lastVisitedAt || project.updatedAt || project.createdAt,
     members: project.members,
     invites: project.invites,
     stats: project.getTaskStats(counts),
@@ -108,9 +141,9 @@ function checkProjectText(name, description) {
   return '';
 }
 
-// GET /api/projects : the current user's projects, in their saved order
+// GET /api/projects : all non-archived projects in their saved order
 router.get('/', async (req, res) => {
-  const projects = await Project.find({ 'members.email': CURRENT_USER.email, archived: false }).sort({
+  const projects = await Project.find({ archived: { $ne: true } }).sort({
     order: 1,
     createdAt: 1,
   });
@@ -125,13 +158,14 @@ router.post('/', async (req, res) => {
   if (problem) throw httpError(400, problem);
 
   // New projects go to the bottom of the list.
-  const count = await Project.countDocuments({ 'members.email': CURRENT_USER.email, archived: false });
+  const count = await Project.countDocuments({ archived: { $ne: true } });
 
   const project = await Project.create({
     name,
     description,
     order: count,
-    members: [{ name: CURRENT_USER.name, email: CURRENT_USER.email, role: 'owner' }],
+    lastVisitedAt: new Date(),
+    members: [{ name: userName(req), email: userEmail(req), role: 'owner' }],
   });
   res.status(201).json({ ok: true, data: await formatOne(project) });
 });
@@ -147,7 +181,7 @@ router.patch('/reorder', async (req, res) => {
   // The position in the list becomes the order number.
   await Promise.all(
     ids.map((id, index) =>
-      Project.updateOne({ _id: id, 'members.email': CURRENT_USER.email }, { order: index })
+      Project.updateOne({ _id: id }, { order: index })
     )
   );
   res.json({ ok: true, data: { ids } });
@@ -180,6 +214,14 @@ router.delete('/:id', async (req, res) => {
   }
   await project.deleteOne();
   res.json({ ok: true, data: { id: req.params.id } });
+});
+
+// POST /api/projects/:id/visit : mark this project as recently visited
+router.post('/:id/visit', async (req, res) => {
+  const project = await findMyProject(req.params.id);
+  project.lastVisitedAt = new Date();
+  await project.save();
+  res.json({ ok: true, data: await formatOne(project) });
 });
 
 // POST /api/projects/:id/invite : save an invite for an email address (no email is sent yet)

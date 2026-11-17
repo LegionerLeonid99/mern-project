@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
+import { getSession, saveSession, signIn } from "../api/auth";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
 // slim sign-in column adapted from Dribbble "Sign in : Sign up" by Masud Rana,
-// https://dribbble.com/shots/17808725-Sign-in-Sign-up). Accounts are mocked
-// (GET /Login stays a stub).
+// https://dribbble.com/shots/17808725-Sign-in-Sign-up). Sign-in is wired to the
+// real API (POST /api/auth/login); accounts live in the MongoDB database.
 
 const iconProps = {
     width: 16,
@@ -73,11 +74,17 @@ function getInitialTheme() {
 }
 
 function Login() {
-    const [email, setEmail] = useState("");
+    const existingSession = getSession(); // a saved session keeps you signed in
+    const [email, setEmail] = useState(existingSession?.user?.email || "");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
-    const [status, setStatus] = useState("Mock screen — sign-in is not connected to a database yet.");
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState(() =>
+        existingSession?.user
+            ? `You are already signed in as ${existingSession.user.name}. Sign in again to switch accounts.`
+            : "Sign in with your CM6311 account, or create a new one below."
+    );
     const [theme, setTheme] = useState(getInitialTheme);
 
     useEffect(() => {
@@ -92,9 +99,20 @@ function Login() {
     const inputClass =
         "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
-    const submitSignIn = (e) => {
+    const submitSignIn = async (e) => {
         e.preventDefault();
-        setStatus(`Demo sign-in for ${email} — no accounts are stored yet.`);
+        setBusy(true);
+        setStatus("Signing in…");
+        try {
+            const { user, token } = await signIn({ email: email.trim(), password });
+            saveSession({ user, token }, remember); // tick box decides where the token is kept
+            setStatus(`Signed in as ${user.name}. Opening home…`);
+            window.location.hash = "#home";
+        } catch (error) {
+            setStatus(error.message || "Sign-in failed. Please try again.");
+        } finally {
+            setBusy(false);
+        }
     };
 
     return (
@@ -246,8 +264,14 @@ function Login() {
                         </li>
                     </ul>
                     <p className="mt-2.5 text-xs text-[var(--text)]">
-                        <span className="font-semibold text-[var(--text-h)]">Sign up / Help:</span> Mock accounts only —
-                        real accounts will use <code className="!px-1 !py-0.5 !text-xs">GET /Login</code>.
+                        <span className="font-semibold text-[var(--text-h)]">Sign up / Help:</span> These tiles are a
+                        design mock. Real accounts are created on the{" "}
+                        <a
+                            href="#signup"
+                            className="text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                            Sign up page
+                        </a>.
                     </p>
                 </div>
 
@@ -347,13 +371,14 @@ function Login() {
                         <div className="flex flex-col gap-2 pt-1">
                             <button
                                 type="submit"
-                                className="min-h-10 rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                disabled={busy}
+                                className="min-h-10 rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-wait disabled:opacity-60"
                             >
-                                Sign in
+                                {busy ? "Signing in…" : "Sign in"}
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setStatus("Sign-up is not available yet — mock screen.")}
+                                onClick={() => { window.location.hash = "#signup"; }}
                                 className="min-h-10 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
                                 Create new account
@@ -413,8 +438,9 @@ function Login() {
 
                 {/* Fine print (reference: legal line at the bottom). */}
                 <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
-                    Demo screen — credentials are shown only in this browser and are never sent or stored. No accounts,
-                    boards, or data are affected.
+                    Sign-in is live: your email goes to <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/login</code>{" "}
+                    and your account lives in our MongoDB Atlas database. Passwords are stored as bcrypt hashes, never
+                    as plain text.
                 </p>
             </section>
         </div>

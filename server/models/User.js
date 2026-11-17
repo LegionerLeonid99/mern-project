@@ -1,0 +1,71 @@
+// server/models/User.js
+// The User model: describes what an account looks like in MongoDB.
+// Passwords are never stored as plain text — only the bcrypt hash.
+
+const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, minlength: 2, maxlength: 60 },
+
+    // One account per email. The unique index also blocks double sign-ups.
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+      match: [EMAIL_PATTERN, 'Please enter a valid email address.'],
+    },
+
+    // bcrypt hash. select: false keeps it out of normal queries (safer for APIs).
+    passwordHash: { type: String, required: true, select: false },
+
+    // Updated on every successful sign-in (shown on "Recent logins" later).
+    lastLoginAt: { type: Date, default: null },
+  },
+  { timestamps: true } // adds createdAt and updatedAt for us
+);
+
+// The `unique: true` on the email field above already creates a unique index.
+// Do not add a second `schema.index({ email: 1 })` — Mongoose warns about it.
+
+// Hashes a plain password and saves it on the user (10 salt rounds is standard).
+userSchema.methods.setPassword = async function setPassword(plainPassword) {
+  this.passwordHash = await bcrypt.hash(plainPassword, 10);
+};
+
+// Checks a plain password against the saved hash.
+userSchema.methods.checkPassword = function checkPassword(plainPassword) {
+  return bcrypt.compare(plainPassword, this.passwordHash);
+};
+
+// The safe shape the client may see (no password hash, no __v).
+userSchema.methods.toPublic = function toPublic() {
+  return {
+    id: String(this._id),
+    name: this.name,
+    email: this.email,
+    lastLoginAt: this.lastLoginAt,
+    createdAt: this.createdAt,
+  };
+};
+
+// Checks sign-up fields. Returns an error message or '' when everything is fine.
+userSchema.statics.checkSignupFields = function checkSignupFields({ name, email, password }) {
+  if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
+    return 'Your name must be between 2 and 60 characters.';
+  }
+  if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim())) {
+    return 'Please enter a valid email address.';
+  }
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Your password must be at least 8 characters.';
+  }
+  return '';
+};
+
+module.exports = mongoose.model('User', userSchema);

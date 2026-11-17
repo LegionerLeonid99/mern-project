@@ -3,37 +3,95 @@ import Menu from './components/Menu'
 import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
+import MainContent from './components/dashboard/MainContent'
+import KanbanDemo from './pages/KanbanDemo'
 import Login from './pages/Login'
+import Members from './pages/Members'
+import Preferences from './pages/Preferences'
 import Projects from './pages/Projects'
+import Signup from './pages/Signup'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
+import { usePreferences } from './utils/preferences'
 
-// Hash-routed placeholder pages (no router dependency): #login, #projects, #tasksitems, #tasksdone, #tasksdue
-const pages = { login: Login, projects: Projects, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue }
+const pages = {
+  home: MainContent,
+  login: Login,
+  signup: Signup,
+  projects: Projects,
+  kanban: KanbanDemo,
+  members: Members,
+  tasksitems: TasksItems,
+  tasksdone: TasksDone,
+  tasksdue: TasksDue,
+  preferences: Preferences,
+}
 
-const testLinkClass =
-  'min-h-9 inline-flex items-center text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+function resolvePageKey(fallback = 'home') {
+  const key = window.location.hash.slice(1).toLowerCase()
+  if (!key) return fallback in pages ? fallback : 'home'
+  return key in pages ? key : 'home'
+}
 
 function App() {
-  const [count, setCount] = useState(0)
-  if (window.location.hash === '#projects') return <Projects />
-
-  const hashKey = () => {
-    const key = window.location.hash.slice(1).toLowerCase()
-    return key in pages ? key : 'home'
-  }
-  const [page, setPage] = useState(hashKey)
+  const [prefs] = usePreferences()
+  const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
 
   useEffect(() => {
-    const onHashChange = () => setPage(hashKey())
+    const onHashChange = () => setPage(resolvePageKey(prefs.defaultLandingPage))
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [])
+  }, [prefs.defaultLandingPage])
 
-  const Page = pages[page]
-  // The login screen is a standalone full-viewport page: no sidebar, header, or footer.
-  const chromeHidden = page === 'login'
+  useEffect(() => {
+    if (!prefs.allowShortcuts || page === 'login' || page === 'signup') return
+    const onKeyDown = (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (key === '1') {
+        event.preventDefault()
+        window.location.hash = '#home'
+      } else if (key === '2') {
+        event.preventDefault()
+        window.location.hash = '#projects'
+      } else if (key === '3') {
+        event.preventDefault()
+        window.location.hash = '#kanban'
+      } else if (key === 'p') {
+        event.preventDefault()
+        window.location.hash = '#preferences'
+      } else if (key === 'n') {
+        event.preventDefault()
+        if (window.location.hash.slice(1).toLowerCase() !== 'kanban') {
+          try {
+            sessionStorage.setItem('kanban_pending_new_task', '1')
+          } catch {
+            // ignore storage errors
+          }
+          window.location.hash = '#kanban'
+        } else {
+          window.dispatchEvent(new CustomEvent('kanban:new-task'))
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [prefs.allowShortcuts, page])
+
+  const Page = pages[page] || MainContent
+  // Login and signup are standalone full-viewport pages: no sidebar, header, or footer.
+  const chromeHidden = page === 'login' || page === 'signup'
 
   if (chromeHidden) {
     return (
@@ -51,29 +109,8 @@ function App() {
         <Menu />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
-          <main
-            className={`flex min-w-0 flex-1 flex-col items-center gap-6 p-6 md:p-8 ${
-              Page ? 'justify-start' : 'justify-center'
-            }`}
-          >
-          {Page ? (
+          <main className="flex min-w-0 flex-1 flex-col items-stretch justify-start gap-6 p-4 md:p-6">
             <Page />
-          ) : (
-            <>
-              <p className="text-2xl text-[var(--text-h)]">Hello from React!</p>
-              <button className="counter" onClick={() => setCount((c) => c + 1)}>
-                Count is: {count}
-              </button>
-              <nav aria-label="Test pages" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
-                <span className="text-[var(--text)]">Test pages:</span>
-                <a className={testLinkClass} href="#login">Login</a>
-                <a className={testLinkClass} href="#projects">Projects</a>
-                <a className={testLinkClass} href="#tasksitems">Tasks Items</a>
-                <a className={testLinkClass} href="#tasksdone">Tasks Done</a>
-                <a className={testLinkClass} href="#tasksdue">Tasks Due</a>
-              </nav>
-            </>
-          )}
           </main>
         </div>
       </div>

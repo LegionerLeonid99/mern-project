@@ -57,7 +57,7 @@ function MemberProfile({
     'No activity yet'
 
   return (
-    <main className="member-profile-page">
+    <div className="member-profile-page">
       <div className="member-profile-container">
 
         {/* Breadcrumb */}
@@ -65,7 +65,7 @@ function MemberProfile({
           className="member-profile-breadcrumb"
           aria-label="Breadcrumb"
         >
-          <span>Projects</span>
+          <a href="#projects" className="member-profile-breadcrumb-link">Projects</a>
 
           <span
             className="member-profile-breadcrumb-divider"
@@ -255,7 +255,7 @@ function MemberProfile({
         </section>
 
       </div>
-    </main>
+    </div>
   )
 }
 
