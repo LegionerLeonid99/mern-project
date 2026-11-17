@@ -4,19 +4,21 @@ import StatCardsRow from './StatCardsRow';
 import ForYouSection from './ForYouSection';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
+import RecentActivity from './RecentActivity';
 
 /**
  * The full "main content" area of the user dashboard — everything that
  * sits inside the layout's <main>, independent of Menu/Header/Footer
  * (which a teammate owns separately, per AGENTS.md). Assembling it here
  * means this one component is all that needs dropping into the layout
- * shell once it's ready, rather than wiring six separate imports into it.
+ * shell once it's ready, rather than wiring seven separate imports into it.
  *
  * The nested wrapper divs and their exact margin/gap values mirror the
  * structure in Main.dc.html (welcome strip → invitations → a "main
- * column" div → an inner flex-column holding the stat cards row and
- * the two-column "For you" + sidebar row) — reproduced here rather than
- * flattened, so the spacing matches the wireframe exactly.
+ * column" div → an inner flex-column holding the stat cards row, the
+ * two-column "For you" + sidebar row, and now Recent Activity as its own
+ * full-width row below that) — reproduced here rather than flattened, so
+ * the spacing matches the wireframe exactly.
  *
  * userName/statusLine and all the event/project data passed down stay
  * hardcoded here for now, same reason as in the individual components:
@@ -56,6 +58,8 @@ export default function MainContent() {
               />
             </div>
           </div>
+
+          <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
         </div>
       </div>
     </main>
