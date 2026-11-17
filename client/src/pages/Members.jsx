@@ -1,108 +1,120 @@
 
 import { useState } from 'react'
 import MembersTable from '../components/MembersTable'
-import MembersToolbar from '../components/MembersToolbar'
 import InviteMemberModal from '../components/InviteMemberModal'
+import MemberProfile from './MemberProfile'
+import '../styles/Members.css'
 
+// Temporary members until the backend is connected
 const initialMembers = [
   {
     id: 1,
-    name: 'Alex Smith',
-    username: 'alex01',
-    email: 'alex@example.com',
+    name: 'Aiysha',
+    username: 'aiysha01',
+    email: 'aiysha@example.com',
     role: 'Owner',
     joined: '12 Nov 2026',
     activity: 'Today',
   },
   {
     id: 2,
-    name: 'Jamie Taylor',
-    username: 'jamie02',
-    email: 'jamie@example.com',
-    role: 'Admin',
+    name: 'Amirah',
+    username: 'amirah02',
+    email: 'amirah@example.com',
+    role: 'Developer',
     joined: '13 Nov 2026',
     activity: 'Yesterday',
   },
   {
     id: 3,
-    name: 'Morgan Lee',
-    username: 'morgan03',
-    email: 'morgan@example.com',
+    name: 'Seerat',
+    username: 'seerat03',
+    email: 'seerat@example.com',
     role: 'Developer',
     joined: '14 Nov 2026',
     activity: 'Not available',
   },
   {
     id: 4,
-    name: 'Sam Patel',
-    username: 'sam04',
-    email: 'sam@example.com',
+    name: 'Fatimah',
+    username: 'fatimah04',
+    email: 'fatimah@example.com',
     role: 'Observer',
     joined: '15 Nov 2026',
     activity: 'Not available',
   },
 ]
 
-// Demo role. Change this to test other permissions.
+// Temporary project details
+const projectName = 'Website Redesign'
 const currentUserRole = 'Owner'
+const assignableRoles = ['Developer', 'Observer']
 
 function Members() {
   const [members, setMembers] = useState(initialMembers)
   const [searchTerm, setSearchTerm] = useState('')
-  const [selectedRoles, setSelectedRoles] = useState([])
+  const [message, setMessage] = useState('')
+
+  // Invite member
   const [isInviteOpen, setIsInviteOpen] = useState(false)
   const [inviteError, setInviteError] = useState('')
   const [invitedEmails, setInvitedEmails] = useState([])
-  const [message, setMessage] = useState('')
 
+  // Change member role
   const [memberToEdit, setMemberToEdit] = useState(null)
   const [newRole, setNewRole] = useState('Developer')
+
+  // Remove member
   const [memberToRemove, setMemberToRemove] = useState(null)
 
-  const canManageMembers =
-    currentUserRole === 'Owner' ||
-    currentUserRole === 'Admin'
+  // Selected member profile
+  const [selectedMemberId, setSelectedMemberId] = useState(null)
 
-  const assignableRoles =
-    currentUserRole === 'Owner'
-      ? ['Admin', 'Developer', 'Observer']
-      : currentUserRole === 'Admin'
-        ? ['Developer', 'Observer']
-        : []
+  const canManageMembers = currentUserRole === 'Owner'
+
+  const selectedMember = members.find(
+    (member) => member.id === selectedMemberId
+  )
 
   function canManageMember(member) {
-    if (!canManageMembers || member.role === 'Owner') {
-      return false
-    }
-
-    if (currentUserRole === 'Admin' && member.role === 'Admin') {
-      return false
-    }
-
-    return true
+    return canManageMembers && member.role !== 'Owner'
   }
 
-  // Search and multi-select role filtering.
-  const filteredMembers = members.filter((member) => {
-    const search = searchTerm.trim().toLowerCase()
+  // Filter members by name, username or email
+  const search = searchTerm.trim().toLowerCase()
 
-    const matchesSearch =
+  const filteredMembers = members.filter((member) => {
+    return (
       member.name.toLowerCase().includes(search) ||
       member.username.toLowerCase().includes(search) ||
       member.email.toLowerCase().includes(search)
-
-    const matchesRole =
-      selectedRoles.length === 0 ||
-      selectedRoles.includes(member.role)
-
-    return matchesSearch && matchesRole
+    )
   })
 
+  function handleViewProfile(member) {
+    setSelectedMemberId(member.id)
+  }
+
+  // Open invite modal
+  function openInviteModal() {
+    if (!canManageMembers) return
+
+    setInviteError('')
+    setMessage('')
+    setIsInviteOpen(true)
+  }
+
+  // Record a demo invitation
   function handleInvite(invitation) {
     const email = invitation.email.trim().toLowerCase()
 
     if (!canManageMembers) {
       setInviteError('You do not have permission to invite members.')
+      return
+    }
+
+    if (!email) {
+      setInviteError('Please enter an email address.')
       return
     }
 
@@ -127,26 +139,22 @@ function Members() {
     setInvitedEmails((previous) => [...previous, email])
     setInviteError('')
     setIsInviteOpen(false)
+
     setMessage(
       `Demo invitation recorded for ${email}. No email was sent.`
     )
   }
 
-  function openInviteModal() {
-    if (!canManageMembers) return
-
-    setInviteError('')
-    setMessage('')
-    setIsInviteOpen(true)
-  }
-
+  // Open change role modal
   function openChangeRole(member) {
     if (!canManageMember(member)) return
 
     setMemberToEdit(member)
     setNewRole(member.role)
+    setMessage('')
   }
 
+  // Save a member's new role
   function saveRoleChange() {
     if (!memberToEdit) return
 
@@ -165,16 +173,22 @@ function Members() {
       )
     )
 
-    setMessage(`${latestMember.name}'s role was changed to ${newRole}.`)
+    setMessage(
+      `${latestMember.name}'s role was changed to ${newRole}.`
+    )
+
     setMemberToEdit(null)
   }
 
+  // Open remove confirmation
   function openRemoveConfirmation(member) {
     if (!canManageMember(member)) return
 
     setMemberToRemove(member)
+    setMessage('')
   }
 
+  // Remove a member from the demo project
   function confirmRemoveMember() {
     if (!memberToRemove) return
 
@@ -188,66 +202,132 @@ function Members() {
       previous.filter((member) => member.id !== latestMember.id)
     )
 
-    setMessage(`${latestMember.name} was removed from the project.`)
+    setMessage(
+      `${latestMember.name} was removed from the demo project members list.`
+    )
+
     setMemberToRemove(null)
   }
 
-  return (
-    <main className="min-h-screen bg-white px-4 py-8 sm:px-6">
-      <div className="mx-auto max-w-6xl">
-        <header className="mb-8 text-left">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-gray-900">
-              Members
-            </h1>
+  // Display the selected member's profile
+  if (selectedMember) {
+    return (
+      <MemberProfile
+        member={selectedMember}
+        tasks={[]}
+        onBack={() => setSelectedMemberId(null)}
+      />
+    )
+  }
 
-            <span className="rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-700">
-              {members.length} members
-            </span>
+  return (
+    <main className="members-page">
+      <div className="members-container">
+        {/* Page header */}
+        <div className="members-header">
+          <div className="members-header-text">
+            {/* Breadcrumb */}
+            <nav
+              className="members-breadcrumb"
+              aria-label="Breadcrumb"
+            >
+              <span>Projects</span>
+              <span className="members-breadcrumb-divider">/</span>
+              <span>{projectName}</span>
+              <span className="members-breadcrumb-divider">/</span>
+              <span
+                className="members-breadcrumb-current"
+                aria-current="page"
+              >
+                Members
+              </span>
+            </nav>
+
+            {/* Page title and member count */}
+            <div className="members-title-row">
+              <h1 className="members-heading">Members</h1>
+
+              <span className="members-count-badge">
+                {members.length}{' '}
+                {members.length === 1 ? 'member' : 'members'}
+              </span>
+            </div>
+
+            <p className="members-description">
+              Manage who can access this project.
+            </p>
           </div>
 
-          <p className="mt-2 text-gray-600">
-            Manage people who have access to this project.
-          </p>
-        </header>
+          {/* Search and invite controls */}
+          <div className="members-controls">
+            <div className="members-search">
+              <svg
+                aria-hidden="true"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-4-4" />
+              </svg>
 
-        <MembersToolbar
-          searchTerm={searchTerm}
-          onSearchChange={setSearchTerm}
-          selectedRoles={selectedRoles}
-          onRolesChange={setSelectedRoles}
-          onInviteClick={openInviteModal}
-          canInvite={canManageMembers}
-        />
+              <input
+                type="search"
+                aria-label="Search project members"
+                placeholder="Search members..."
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+              />
+            </div>
 
+            {canManageMembers && (
+              <button
+                type="button"
+                onClick={openInviteModal}
+                className="members-invite-button"
+              >
+                <span aria-hidden="true">+</span>
+                Invite member
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Feedback message */}
         {message && (
-          <div
-            role="status"
-            className="mb-6 flex items-start justify-between gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800"
-          >
+          <div role="status" className="members-feedback">
             <p>{message}</p>
 
             <button
               type="button"
               onClick={() => setMessage('')}
               aria-label="Dismiss message"
-              className="font-bold"
             >
               ✕
             </button>
           </div>
         )}
 
-        <section aria-label="Project members">
+        {/* Members table */}
+        <section
+          aria-label="Project members"
+          className="members-table-section"
+        >
           <MembersTable
             members={filteredMembers}
             currentUserRole={currentUserRole}
+            onViewProfile={handleViewProfile}
             onChangeRole={openChangeRole}
             onRemoveMember={openRemoveConfirmation}
           />
         </section>
       </div>
 
+      {/* Invite modal */}
       {isInviteOpen && (
         <InviteMemberModal
           onClose={() => {
@@ -266,11 +346,11 @@ function Members() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="change-role-title"
-            className="w-full max-w-md rounded-xl bg-white p-6 text-left shadow-xl"
+            className="w-full max-w-sm rounded-xl bg-white p-5 text-left shadow-xl"
           >
             <h2
               id="change-role-title"
-              className="text-xl font-bold text-gray-900"
+              className="!m-0 !text-lg !font-semibold !text-gray-900"
             >
               Change member role
             </h2>
@@ -281,7 +361,7 @@ function Members() {
 
             <label
               htmlFor="new-member-role"
-              className="mb-2 mt-6 block text-sm font-medium text-gray-700"
+              className="mb-2 mt-4 block text-sm font-medium text-gray-700"
             >
               Project role
             </label>
@@ -290,7 +370,7 @@ function Members() {
               id="new-member-role"
               value={newRole}
               onChange={(event) => setNewRole(event.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-green-700 focus:ring-2 focus:ring-green-100"
             >
               {assignableRoles.map((role) => (
                 <option key={role} value={role}>
@@ -299,11 +379,11 @@ function Members() {
               ))}
             </select>
 
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-5 flex justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setMemberToEdit(null)}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
                 Cancel
               </button>
@@ -312,7 +392,7 @@ function Members() {
                 type="button"
                 onClick={saveRoleChange}
                 disabled={newRole === memberToEdit.role}
-                className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-lg bg-green-800 px-3 py-2 text-sm font-medium text-white hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Save changes
               </button>
@@ -321,7 +401,7 @@ function Members() {
         </div>
       )}
 
-      {/* Remove member confirmation */}
+      {/* Remove member modal */}
       {memberToRemove && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <section
@@ -329,11 +409,11 @@ function Members() {
             aria-modal="true"
             aria-labelledby="remove-member-title"
             aria-describedby="remove-member-description"
-            className="w-full max-w-md rounded-xl bg-white p-6 text-left shadow-xl"
+            className="w-full max-w-sm rounded-xl bg-white p-6 text-left shadow-xl"
           >
             <h2
               id="remove-member-title"
-              className="text-xl font-bold text-gray-900"
+              className="!m-0 !text-lg !font-semibold !text-gray-900"
             >
               Remove member?
             </h2>
@@ -344,7 +424,6 @@ function Members() {
             >
               Are you sure you want to remove{' '}
               <strong>{memberToRemove.name}</strong> from this project?
-              They will no longer appear in the members list.
             </p>
 
             <div className="mt-6 flex justify-end gap-3">
@@ -359,9 +438,9 @@ function Members() {
               <button
                 type="button"
                 onClick={confirmRemoveMember}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
               >
-                Remove member
+                Remove
               </button>
             </div>
           </section>

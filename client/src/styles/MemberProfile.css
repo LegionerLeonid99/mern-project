@@ -1,0 +1,386 @@
+
+/* Main profile page */
+
+.member-profile-page {
+  width: 100%;
+  min-height: 100vh;
+  padding: 32px 28px 60px;
+  background-color: #ffffff;
+  color: #111111;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.member-profile-page *,
+.member-profile-page *::before,
+.member-profile-page *::after {
+  box-sizing: border-box;
+}
+
+/* Page container */
+
+.member-profile-page .member-profile-container {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  text-align: left;
+}
+
+/* Breadcrumb */
+
+.member-profile-page .member-profile-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 36px;
+  padding: 0;
+  color: #777777;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.member-profile-page .member-profile-breadcrumb-divider {
+  color: #aaaaaa;
+}
+
+.member-profile-page .member-profile-breadcrumb-link {
+  display: inline;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: #777777;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.member-profile-page .member-profile-breadcrumb-link:hover {
+  color: #166534;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.member-profile-page .member-profile-breadcrumb-link:focus-visible {
+  outline: 2px solid #166534;
+  outline-offset: 3px;
+}
+
+.member-profile-page .member-profile-breadcrumb-current {
+  color: #111111;
+  font-weight: 500;
+}
+
+/* Member information */
+
+.member-profile-page .member-profile-info {
+  width: 100%;
+  padding-bottom: 28px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+/* Avatar and member details */
+
+.member-profile-page .member-profile-identity {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 22px;
+  width: 100%;
+}
+
+.member-profile-page .member-profile-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  min-width: 76px;
+  flex-shrink: 0;
+  border: 1px solid #dcfce7;
+  border-radius: 50%;
+  background-color: #f0fdf4;
+  color: #166534;
+  font-size: 25px;
+  font-weight: 600;
+}
+
+.member-profile-page .member-profile-main-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.member-profile-page .member-profile-name {
+  margin: 0;
+  padding: 0;
+  color: #111111;
+  font-family: inherit;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.5px;
+  text-align: left;
+}
+
+/* Member role and username */
+
+.member-profile-page .member-profile-role-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.member-profile-page .member-profile-username {
+  color: #555555;
+  font-size: 14px;
+}
+
+/* Member email */
+
+.member-profile-page .member-profile-email {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #555555;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.member-profile-page .member-profile-email svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+/* Joined date and last activity */
+
+.member-profile-page .member-profile-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  margin-top: 26px;
+}
+
+.member-profile-page .member-profile-meta p {
+  margin: 0;
+  color: #555555;
+  font-size: 14px;
+}
+
+.member-profile-page .member-profile-meta strong {
+  color: #111111;
+  font-weight: 600;
+}
+
+/* Assigned tasks section */
+
+.member-profile-page .member-profile-tasks {
+  width: 100%;
+  margin-top: 32px;
+}
+
+.member-profile-page .member-profile-tasks-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+
+.member-profile-page .member-profile-section-title {
+  margin: 0 0 5px;
+  padding: 0;
+  color: #111111;
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.member-profile-page .member-profile-tasks-description {
+  margin: 0;
+  color: #666666;
+  font-size: 13px;
+}
+
+/* Task status filter */
+
+.member-profile-page .member-profile-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.member-profile-page .member-profile-filter label {
+  color: #444444;
+  font-size: 13px;
+}
+
+.member-profile-page .member-profile-filter select {
+  min-width: 135px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #111111;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.member-profile-page .member-profile-filter select:focus {
+  outline: 2px solid #166534;
+  outline-offset: 2px;
+}
+
+/* Empty tasks message */
+
+.member-profile-page .member-profile-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  padding: 28px 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background-color: #ffffff;
+  text-align: center;
+}
+
+.member-profile-page .member-profile-empty h3 {
+  margin: 0 0 8px;
+  color: #111111;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.member-profile-page .member-profile-empty p {
+  margin: 0;
+  color: #666666;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Assigned task cards */
+
+.member-profile-page .member-profile-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.member-profile-page .member-profile-task-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background-color: #ffffff;
+}
+
+.member-profile-page .member-profile-task-card h3 {
+  margin: 0 0 5px;
+  color: #111111;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.member-profile-page .member-profile-task-card p {
+  margin: 0;
+  color: #666666;
+  font-size: 13px;
+}
+
+.member-profile-page .member-profile-task-status {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Tablet layout */
+
+@media (max-width: 768px) {
+  .member-profile-page {
+    padding: 24px 18px 40px;
+  }
+
+  .member-profile-page .member-profile-name {
+    font-size: 25px;
+  }
+}
+
+/* Mobile layout */
+
+@media (max-width: 480px) {
+  .member-profile-page {
+    padding: 20px 14px 32px;
+  }
+
+  .member-profile-page .member-profile-breadcrumb {
+    margin-bottom: 26px;
+  }
+
+  .member-profile-page .member-profile-identity {
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .member-profile-page .member-profile-avatar {
+    width: 54px;
+    height: 54px;
+    min-width: 54px;
+    font-size: 20px;
+  }
+
+  .member-profile-page .member-profile-name {
+    font-size: 22px;
+  }
+
+  .member-profile-page .member-profile-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .member-profile-page .member-profile-tasks-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .member-profile-page .member-profile-filter {
+    justify-content: space-between;
+  }
+
+  .member-profile-page .member-profile-task-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
