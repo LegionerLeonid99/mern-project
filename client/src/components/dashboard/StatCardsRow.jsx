@@ -36,7 +36,7 @@ export default function StatCardsRow() {
         pillLabel="Needs attention"
         label="Overdue"
         value={1}
-        valueColor={DASHBOARD_COLORS.accentGreen}
+        valueColor={DASHBOARD_COLORS.accentRed}
         subtitle="From Project Alpha"
       />
       <StatCard
