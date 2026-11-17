@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import TaskRow from './TaskRow';
-import { CheckListIcon, MessageIcon, RefreshIcon } from './dashboardIcons';
+import { CheckListIcon, MessageIcon, ClockIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
 
 // Icon-chip background colours, matching the wireframe's rgba values
 // exactly rather than reusing the flat hex tokens — these are
 // deliberately translucent so they sit correctly over the white card.
 const GREEN_BG = 'rgba(0,104,74,0.1)';
-const GREEN_UPDATED_BG = 'rgba(0,237,100,0.12)'; // slightly different green used only in "Recently updated"
 const BLUE_BG = 'rgba(51,79,215,0.1)';
 const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 
@@ -19,6 +18,12 @@ const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
  * the green highlight, while the two with no near deadline (no due
  * date / due Friday) stay neutral grey — matching the wireframe's own
  * distinction, not just decoration.
+ *
+ * "Recently viewed" is a VISIT log, not a change log — it mixes tasks
+ * and projects you've opened, worded "Viewed X ago", never "moved to" /
+ * "marked Done" (those describe what someone else did, which belongs to
+ * Recent Activity, not to your own browsing history). It also has no
+ * avatar chips, since there's no "actor" for a page you looked at.
  *
  * Task data is hardcoded for now; there's no backend route for tasks
  * yet (see AGENTS.md), so this will be replaced with real API data
@@ -37,16 +42,16 @@ const TASKS_BY_TAB = {
     { icon: MessageIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Grace replied to your comment on "Invite flow"', metaLabel: 'Reply', metaProject: 'Design Systems Guild', timestamp: '2 days ago', avatarInitials: 'GR', ariaLabel: "Grace replied to your comment on Invite flow, opens the task's comment thread" },
   ],
   updated: [
-    { icon: RefreshIcon, iconBg: GREEN_UPDATED_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: '"Fix login validation bug" moved to Review', metaLabel: 'Task', metaProject: 'Project Alpha', timestamp: '1h ago', avatarInitials: 'DA', ariaLabel: 'Fix login validation bug moved to Review, opens that task' },
-    { icon: RefreshIcon, iconBg: GREEN_UPDATED_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: '"Set up MongoDB connection" marked Done', metaLabel: 'Task', metaProject: 'CM6311 Group Project', timestamp: '5h ago', avatarInitials: 'AM', ariaLabel: 'Set up MongoDB connection marked Done, opens that task' },
-    { icon: RefreshIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: '"Write unit tests" added to board', metaLabel: 'Task', metaProject: 'Portfolio Site', timestamp: 'yesterday', avatarInitials: 'CH', ariaLabel: 'Write unit tests added to board, opens that task' },
+    { icon: ClockIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Fix chart labels overlapping on phones', metaLabel: 'Task', metaProject: 'Project Alpha', timestamp: 'Viewed 10 min ago', ariaLabel: 'Fix chart labels overlapping on phones, Task in Project Alpha, viewed 10 minutes ago' },
+    { icon: FolderIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Marketing Site Revamp', metaLabel: 'Project', timestamp: 'Viewed 1h ago', ariaLabel: 'Marketing Site Revamp, Project, viewed 1 hour ago' },
+    { icon: ClockIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Write API documentation', metaLabel: 'Task', metaProject: 'Portfolio Site', timestamp: 'Viewed yesterday', ariaLabel: 'Write API documentation, Task in Portfolio Site, viewed yesterday' },
   ],
 };
 
 const TABS = [
   { key: 'assigned', label: 'Assigned to me' },
   { key: 'mentions', label: 'Mentions' },
-  { key: 'updated', label: 'Recently updated' },
+  { key: 'updated', label: 'Recently viewed' },
 ];
 
 export default function ForYouSection() {
@@ -86,7 +91,11 @@ export default function ForYouSection() {
         <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: DASHBOARD_COLORS.textFaint }}>Today</p>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
+      {/* minHeight keeps this card the same size no matter which tab is
+          open (Assigned has 4 rows, the others have 3) — it's also what
+          lets this card line up evenly with the sidebar next to it, since
+          the parent row uses align-items: stretch. */}
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 250 }}>
         {tasks.map((task, index) => (
           // task.icon is a component reference (e.g. CheckListIcon), not
           // an element — wrapping it so TaskRow can call it with its own
