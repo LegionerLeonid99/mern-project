@@ -1,32 +1,45 @@
 import { useState } from 'react';
 import TaskRow from './TaskRow';
+import { CheckListIcon, MessageIcon, RefreshIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
 
+// Icon-chip background colours, matching the wireframe's rgba values
+// exactly rather than reusing the flat hex tokens — these are
+// deliberately translucent so they sit correctly over the white card.
+const GREEN_BG = 'rgba(0,104,74,0.1)';
+const GREEN_UPDATED_BG = 'rgba(0,237,100,0.12)'; // slightly different green used only in "Recently updated"
+const BLUE_BG = 'rgba(51,79,215,0.1)';
+const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
+
 /**
- * "For You Feed" user story (MVP). Three tabs — Assigned to me,
- * Mentions, Recently updated — each showing a different slice of
- * tasks "Today".
+ * "For You Feed" + "Task Row Context" user stories (both MVP).
  *
- * Tab state lives here (not in a parent, and not in Context) because
- * nothing outside this section needs to know which tab is active —
- * matches the team's decision to skip Context API since plain useState
- * already covers needs at this scale.
+ * Each row's icon colour signals urgency rather than just row type: in
+ * "Assigned to me", the two tasks due soon (yesterday / in 2 days) get
+ * the green highlight, while the two with no near deadline (no due
+ * date / due Friday) stay neutral grey — matching the wireframe's own
+ * distinction, not just decoration.
  *
- * Task data per tab is hardcoded for now; there's no backend route for
- * tasks yet (see AGENTS.md), so this will be replaced with real API
- * data once that exists.
+ * Task data is hardcoded for now; there's no backend route for tasks
+ * yet (see AGENTS.md), so this will be replaced with real API data
+ * once that exists.
  */
 const TASKS_BY_TAB = {
   assigned: [
-    { icon: '📝', title: 'Update onboarding checklist', subtitle: 'CM6311 Group', timestamp: '2h ago', avatarInitials: 'AK' },
-    { icon: '🐛', title: 'Fix login validation bug', subtitle: 'Portfolio Site', timestamp: '4h ago', avatarInitials: 'JD' },
+    { icon: CheckListIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Fix login validation bug', metaLabel: 'Task', metaProject: 'Project Alpha', dueStatus: 'due yesterday', dueStatusColor: DASHBOARD_COLORS.accentRed, timestamp: '2h ago', avatarInitials: 'AM', ariaLabel: "Fix login validation bug, Task in Project Alpha, due yesterday, opens that task" },
+    { icon: CheckListIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Update onboarding wiki', metaLabel: 'Task', metaProject: 'CM6311 Group Project', dueStatus: 'due in 2 days', timestamp: '1 day ago', avatarInitials: 'AM', ariaLabel: 'Update onboarding wiki, Task in CM6311 Group Project, due in 2 days, opens that task' },
+    { icon: CheckListIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Write API documentation', metaLabel: 'Task', metaProject: 'Portfolio Site', dueStatus: 'no due date', timestamp: '3 days ago', avatarInitials: 'AM', ariaLabel: 'Write API documentation, Task in Portfolio Site, no due date, opens that task' },
+    { icon: CheckListIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Review mobile navigation', metaLabel: 'Task', metaProject: 'Marketing Site Revamp', dueStatus: 'due Friday', timestamp: '4 days ago', avatarInitials: 'AM', ariaLabel: 'Review mobile navigation, Task in Marketing Site Revamp, due Friday, opens that task' },
   ],
   mentions: [
-    { icon: '💬', title: 'Mentioned you in a comment', subtitle: 'Project Alpha', timestamp: '1h ago', avatarInitials: 'SL' },
+    { icon: MessageIcon, iconBg: BLUE_BG, iconColor: DASHBOARD_COLORS.accentBluePurpleMention, title: 'Darwin commented on "Design dashboard wireframes"', metaLabel: 'Comment', metaProject: 'CM6311 Group Project', timestamp: '3h ago', avatarInitials: 'DA', ariaLabel: "Darwin commented on Design dashboard wireframes, opens the task's comment thread" },
+    { icon: MessageIcon, iconBg: BLUE_BG, iconColor: DASHBOARD_COLORS.accentBluePurpleMention, title: 'Chidi mentioned you in "Kanban drag and drop"', metaLabel: 'Mention', metaProject: 'CM6311 Group Project', timestamp: 'yesterday', avatarInitials: 'CH', ariaLabel: 'Chidi mentioned you in Kanban drag and drop, opens that task' },
+    { icon: MessageIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Grace replied to your comment on "Invite flow"', metaLabel: 'Reply', metaProject: 'Design Systems Guild', timestamp: '2 days ago', avatarInitials: 'GR', ariaLabel: "Grace replied to your comment on Invite flow, opens the task's comment thread" },
   ],
   updated: [
-    { icon: '🔄', title: 'Moved task to "In review"', subtitle: 'CM6311 Group', timestamp: '30m ago', avatarInitials: 'AK' },
-    { icon: '✅', title: 'Marked task as done', subtitle: 'Portfolio Site', timestamp: '3h ago', avatarInitials: 'JD' },
+    { icon: RefreshIcon, iconBg: GREEN_UPDATED_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: '"Fix login validation bug" moved to Review', metaLabel: 'Task', metaProject: 'Project Alpha', timestamp: '1h ago', avatarInitials: 'DA', ariaLabel: 'Fix login validation bug moved to Review, opens that task' },
+    { icon: RefreshIcon, iconBg: GREEN_UPDATED_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: '"Set up MongoDB connection" marked Done', metaLabel: 'Task', metaProject: 'CM6311 Group Project', timestamp: '5h ago', avatarInitials: 'AM', ariaLabel: 'Set up MongoDB connection marked Done, opens that task' },
+    { icon: RefreshIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: '"Write unit tests" added to board', metaLabel: 'Task', metaProject: 'Portfolio Site', timestamp: 'yesterday', avatarInitials: 'CH', ariaLabel: 'Write unit tests added to board, opens that task' },
   ],
 };
 
@@ -37,37 +50,53 @@ const TABS = [
 ];
 
 export default function ForYouSection() {
+  // Tab state lives here, not in a parent and not in Context, because
+  // nothing outside this section needs to know which tab is active —
+  // matches the team's decision to skip Context API since plain
+  // useState already covers this app's needs.
   const [activeTab, setActiveTab] = useState('assigned');
+  const tasks = TASKS_BY_TAB[activeTab];
 
   return (
-    <section className="flex-[3_1_480px] rounded-lg border border-gray-200 bg-white p-4">
-      <div className="mb-3 flex gap-4 border-b border-gray-200">
-        {TABS.map((tab) => {
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className="border-b-2 px-1 pb-2 text-sm font-medium"
-              style={{
-                color: isActive ? DASHBOARD_COLORS.textPrimary : DASHBOARD_COLORS.textMuted,
-                borderBottomColor: isActive ? DASHBOARD_COLORS.accentGreen : 'transparent',
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+    <section aria-label="For you" style={{ flex: '3 1 480px', minWidth: 0, background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 8px' }}>
+      <div style={{ marginBottom: 4 }}>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>For you</h2>
+        <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>Your work, prioritized for today</p>
       </div>
 
-      <p className="mb-1 text-xs font-medium" style={{ color: DASHBOARD_COLORS.textMuted }}>
-        Today
-      </p>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, margin: '20px 0 22px', borderBottom: `1px solid ${DASHBOARD_COLORS.border}` }}>
+        <div style={{ display: 'flex', gap: 28 }}>
+          {TABS.map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                style={{ fontSize: 13, fontWeight: 600, padding: '0 0 10px', marginBottom: -1, border: 'none', borderBottom: `2px solid ${isActive ? DASHBOARD_COLORS.accentGreen : 'transparent'}`, background: 'none', cursor: 'pointer', color: isActive ? DASHBOARD_COLORS.textPrimary : DASHBOARD_COLORS.textMuted }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-      <div>
-        {TASKS_BY_TAB[activeTab].map((task) => (
-          <TaskRow key={task.title} {...task} />
+      <div style={{ marginBottom: 4 }}>
+        <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: DASHBOARD_COLORS.textFaint }}>Today</p>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {tasks.map((task, index) => (
+          // task.icon is a component reference (e.g. CheckListIcon), not
+          // an element — wrapping it so TaskRow can call it with its own
+          // size/color without every entry above needing JSX syntax.
+          <TaskRow
+            key={task.title}
+            {...task}
+            icon={({ size, color }) => <task.icon size={size} color={color} />}
+            showBorder={index !== tasks.length - 1}
+          />
         ))}
       </div>
     </section>

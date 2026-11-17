@@ -2,45 +2,58 @@ import { DASHBOARD_COLORS } from './dashboardColors';
 
 /**
  * A single row in the "For you" feed — covers the "Task Row Context"
- * user story (MVP). Kept as its own component (rather than inlined in
- * ForYouSection) because the same row shape is reused across all three
- * tabs, just with different data.
+ * user story (MVP). Kept as its own component because the same row
+ * shape is reused across all three tabs (Assigned to me / Mentions /
+ * Recently updated) and across three different row kinds (tasks,
+ * comments/mentions, update notices), just with different data and icon
+ * colours passed in.
+ *
+ * metaLabel ("Task", "Comment", "Mention", "Reply") and dueStatus are
+ * both optional rather than hardcoded, because only actual task rows
+ * have a due date — comment/mention/reply rows in the wireframe never
+ * show one.
+ *
+ * showBorder lets the parent (ForYouSection) skip the border on the
+ * last row in each list, matching the wireframe exactly rather than
+ * relying on a CSS :last-child rule that could silently stop matching
+ * if the markup structure changes later.
  */
-export default function TaskRow({ icon, title, subtitle, timestamp, avatarInitials }) {
+export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel }) {
   return (
-    <div className="flex items-center gap-3 border-b border-gray-100 py-3 last:border-b-0">
-      <div
-        className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-md text-base"
-        style={{ backgroundColor: '#E9F5EE' }}
-        aria-hidden="true"
-      >
-        {icon}
-      </div>
-
-      <div className="flex-1">
-        <p className="text-sm font-medium" style={{ color: DASHBOARD_COLORS.textPrimary }}>
-          {title}
-        </p>
-        <p className="text-xs" style={{ color: DASHBOARD_COLORS.textMuted }}>
-          {subtitle}
-        </p>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <span className="text-xs" style={{ color: DASHBOARD_COLORS.textMuted }}>
-          {timestamp}
+    <a href="#" aria-label={ariaLabel} style={{ display: 'block' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
+        <span style={{ width: 34, height: 34, borderRadius: 8, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          {icon({ size: 15, color: iconColor })}
         </span>
-        <div
-          className="flex h-[28px] w-[28px] items-center justify-center rounded-full text-xs font-medium text-white"
-          style={{ backgroundColor: DASHBOARD_COLORS.accentGreen }}
-          // Two-letter initials stand in for a real avatar image, which
-          // doesn't exist yet — there's no user/profile-photo data from
-          // the backend to pull from at this stage.
-          title={avatarInitials}
-        >
-          {avatarInitials}
+        <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+          <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {title}
+          </p>
+          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+            {metaLabel} · {metaProject}
+            {dueStatus && (
+              <>
+                {' · '}
+                {/* dueStatusColor is only passed for the overdue case
+                    ("due yesterday") — every other due status stays the
+                    same neutral grey as the rest of the line. */}
+                <span style={{ color: dueStatusColor || DASHBOARD_COLORS.textFaint, fontWeight: dueStatusColor ? 600 : 400 }}>
+                  {dueStatus}
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
+          <span style={{ fontSize: 12, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap' }}>{timestamp}</span>
+          {/* Two-letter initials stand in for a real avatar image, which
+              doesn't exist yet — there's no user/profile-photo data to
+              pull from at this stage. */}
+          <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: '#0B1F1A', color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+            {avatarInitials}
+          </span>
         </div>
       </div>
-    </div>
+    </a>
   );
 }
