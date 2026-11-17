@@ -72,14 +72,26 @@ function AssigneeBadge({ user }) {
   );
 }
 
-export default function TaskCard({ task, members, now, onEdit, busy = false }) {
+export default function TaskCard({
+  task,
+  members,
+  now,
+  onEdit,
+  busy = false,
+  dragging = false,
+  onDragStart,
+  onDragEnd,
+}) {
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
   const dateLabel =
     state === 'done' ? deadline.label.replace(/^Completed \u00b7 /, '') : deadline.label;
   return (
     <article
-      className={`relative min-w-0 rounded-lg border p-4 [overflow-wrap:anywhere] kanban-deadline-${state} ${task.type === 'bug' ? 'border-[var(--kanban-bug)]' : 'border-[var(--kanban-feature)]'}`}
+      draggable={!busy}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      className={`relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border p-4 [overflow-wrap:anywhere] kanban-deadline-${state} ${task.type === 'bug' ? 'border-[var(--kanban-bug)]' : 'border-[var(--kanban-feature)]'}`}
     >
       <div className="flex items-baseline justify-between gap-3">
         <h4 className="min-w-0 flex-1 text-base font-semibold leading-snug">{task.title}</h4>
@@ -101,7 +113,7 @@ export default function TaskCard({ task, members, now, onEdit, busy = false }) {
         disabled={busy}
         onClick={() => onEdit(task)}
         aria-label={`Edit task: ${task.title}`}
-        className="absolute inset-0 rounded-lg text-left"
+        className={`absolute inset-0 rounded-lg text-left ${busy ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'}`}
       >
         <span className="sr-only">Open task details</span>
       </button>

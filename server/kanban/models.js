@@ -15,7 +15,7 @@ const taskSchema = new mongoose.Schema(
     contextTool: { type: String, default: null },
     contextUpdatedAt: { type: Date, default: null },
   },
-  { timestamps: true, collection: 'kanban_tasks' },
+  { timestamps: true, collection: 'tasks' },
 );
 taskSchema.index({ projectId: 1, status: 1 });
 
@@ -25,7 +25,7 @@ const deliverableSchema = new mongoose.Schema(
     type: { type: String, enum: DELIVERABLES, required: true },
     links: [{ title: { type: String, required: true }, url: { type: String, required: true } }],
   },
-  { timestamps: true, collection: 'kanban_deliverables' },
+  { timestamps: true, collection: 'deliverables' },
 );
 deliverableSchema.index({ projectId: 1, type: 1 }, { unique: true });
 

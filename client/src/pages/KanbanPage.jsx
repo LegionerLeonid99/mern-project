@@ -82,6 +82,40 @@ function ProjectKanban({ projectId, projectName, members }) {
       },
     );
   }
+  async function moveTask(id, status) {
+    const previous = board.tasks.find((task) => task.id === id);
+    if (
+      lock.current ||
+      !previous ||
+      previous.status === status ||
+      !STAGES.some((stage) => stage.id === status)
+    )
+      return;
+    try {
+      const request = mutate(
+        () => api.updateTask(projectId, id, { status }),
+        (task) => {
+          setBoard((current) => ({
+            ...current,
+            tasks: current.tasks.map((item) => (item.id === id ? task : item)),
+          }));
+          setFeedback({
+            taskId: id,
+            message: `Moved to ${STAGES.find((stage) => stage.id === task.status)?.label || task.status}.`,
+          });
+        },
+      );
+      setFeedback({ taskId: id, message: 'Saving status...' });
+      await request;
+    } catch (error) {
+      if (active.current)
+        setFeedback({
+          taskId: id,
+          error: true,
+          message: `${error.message} Task remains in ${STAGES.find((stage) => stage.id === previous.status).label}. Drag again to retry.`,
+        });
+    }
+  }
   function deleteTask(id) {
     return mutate(
       () => api.deleteTask(projectId, id),
@@ -168,7 +202,7 @@ function ProjectKanban({ projectId, projectName, members }) {
       </div>
       {feedback && !visibleTasks.some((task) => task.id === feedback.taskId) && (
         <div className="mb-3 flex items-center gap-2 text-xs text-[var(--text)]">
-          <p role="status">{feedback.message}</p>
+          <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>
           <button
             type="button"
             aria-label="Dismiss task message"
@@ -203,6 +237,7 @@ function ProjectKanban({ projectId, projectName, members }) {
           members={members}
           now={now}
           onEdit={edit}
+          onMove={moveTask}
           busy={saving}
           feedback={feedback}
           onDismissFeedback={() => setFeedback(null)}
