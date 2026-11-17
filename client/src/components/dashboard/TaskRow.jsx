@@ -4,14 +4,20 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * A single row in the "For you" feed — covers the "Task Row Context"
  * user story (MVP). Kept as its own component because the same row
  * shape is reused across all three tabs (Assigned to me / Mentions /
- * Recently updated) and across three different row kinds (tasks,
- * comments/mentions, update notices), just with different data and icon
- * colours passed in.
+ * Recently viewed) and across four different row kinds (tasks,
+ * comments/mentions, replies, and now visit-log entries), just with
+ * different data and icon colours passed in.
  *
- * metaLabel ("Task", "Comment", "Mention", "Reply") and dueStatus are
- * both optional rather than hardcoded, because only actual task rows
- * have a due date — comment/mention/reply rows in the wireframe never
- * show one.
+ * metaLabel ("Task", "Comment", "Mention", "Reply", "Project") and
+ * dueStatus are both optional rather than hardcoded, because only
+ * actual task rows have a due date. metaProject is also optional now —
+ * a "Recently viewed" row for a project itself (not a task inside one)
+ * has nothing to put there, so the meta line falls back to just
+ * metaLabel on its own rather than printing a dangling "·".
+ *
+ * avatarInitials is optional too: visit-log rows in "Recently viewed"
+ * show only a timestamp, no avatar, so the avatar chip is skipped
+ * entirely rather than rendering an empty circle.
  *
  * showBorder lets the parent (ForYouSection) skip the border on the
  * last row in each list, matching the wireframe exactly rather than
@@ -30,7 +36,8 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
             {title}
           </p>
           <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
-            {metaLabel} · {metaProject}
+            {metaLabel}
+            {metaProject && <> · {metaProject}</>}
             {dueStatus && (
               <>
                 {' · '}
@@ -48,10 +55,14 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
           <span style={{ fontSize: 12, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap' }}>{timestamp}</span>
           {/* Two-letter initials stand in for a real avatar image, which
               doesn't exist yet — there's no user/profile-photo data to
-              pull from at this stage. */}
-          <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: '#0B1F1A', color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-            {avatarInitials}
-          </span>
+              pull from at this stage. Only rendered when provided: the
+              "Recently viewed" visit-log rows have no actor, so they
+              show just the timestamp. */}
+          {avatarInitials && (
+            <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: '#0B1F1A', color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+              {avatarInitials}
+            </span>
+          )}
         </div>
       </div>
     </a>
