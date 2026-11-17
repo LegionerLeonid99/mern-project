@@ -1,0 +1,70 @@
+import { DASHBOARD_COLORS } from './dashboardColors';
+
+/**
+ * A single row in the "For you" feed — covers the "Task Row Context"
+ * user story (MVP). Kept as its own component because the same row
+ * shape is reused across all three tabs (Assigned to me / Mentions /
+ * Recently viewed) and across four different row kinds (tasks,
+ * comments/mentions, replies, and now visit-log entries), just with
+ * different data and icon colours passed in.
+ *
+ * metaLabel ("Task", "Comment", "Mention", "Reply", "Project") and
+ * dueStatus are both optional rather than hardcoded, because only
+ * actual task rows have a due date. metaProject is also optional now —
+ * a "Recently viewed" row for a project itself (not a task inside one)
+ * has nothing to put there, so the meta line falls back to just
+ * metaLabel on its own rather than printing a dangling "·".
+ *
+ * avatarInitials is optional too: visit-log rows in "Recently viewed"
+ * show only a timestamp, no avatar, so the avatar chip is skipped
+ * entirely rather than rendering an empty circle.
+ *
+ * showBorder lets the parent (ForYouSection) skip the border on the
+ * last row in each list, matching the wireframe exactly rather than
+ * relying on a CSS :last-child rule that could silently stop matching
+ * if the markup structure changes later.
+ */
+export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel }) {
+  return (
+    <a href="#" aria-label={ariaLabel} style={{ display: 'block' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
+        <span style={{ width: 34, height: 34, borderRadius: 8, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          {icon({ size: 15, color: iconColor })}
+        </span>
+        <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+          <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {title}
+          </p>
+          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+            {metaLabel}
+            {metaProject && <> · {metaProject}</>}
+            {dueStatus && (
+              <>
+                {' · '}
+                {/* dueStatusColor is only passed for the overdue case
+                    ("due yesterday") — every other due status stays the
+                    same neutral grey as the rest of the line. */}
+                <span style={{ color: dueStatusColor || DASHBOARD_COLORS.textFaint, fontWeight: dueStatusColor ? 600 : 400 }}>
+                  {dueStatus}
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
+          <span style={{ fontSize: 12, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap' }}>{timestamp}</span>
+          {/* Two-letter initials stand in for a real avatar image, which
+              doesn't exist yet — there's no user/profile-photo data to
+              pull from at this stage. Only rendered when provided: the
+              "Recently viewed" visit-log rows have no actor, so they
+              show just the timestamp. */}
+          {avatarInitials && (
+            <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: '#0B1F1A', color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+              {avatarInitials}
+            </span>
+          )}
+        </div>
+      </div>
+    </a>
+  );
+}
