@@ -4,6 +4,8 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 require('dotenv').config();
 
+const projectRoutes = require('./routes/projectRoutes'); // ADDED by Gustas
+
 const app = express();
 app.use(cors());
 app.use(express.json());

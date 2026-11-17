@@ -17,6 +17,7 @@ const testLinkClass =
 
 function App() {
   const [count, setCount] = useState(0)
+  if (window.location.hash === '#projects') return <Projects />
 
   const hashKey = () => {
     const key = window.location.hash.slice(1).toLowerCase()
