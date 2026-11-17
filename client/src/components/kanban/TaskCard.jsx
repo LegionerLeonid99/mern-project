@@ -72,7 +72,7 @@ function AssigneeBadge({ user }) {
   );
 }
 
-export default function TaskCard({ task, members, now, onEdit }) {
+export default function TaskCard({ task, members, now, onEdit, busy = false }) {
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
   const dateLabel =
@@ -98,6 +98,7 @@ export default function TaskCard({ task, members, now, onEdit }) {
       </div>
       <button
         type="button"
+        disabled={busy}
         onClick={() => onEdit(task)}
         aria-label={`Edit task: ${task.title}`}
         className="absolute inset-0 rounded-lg text-left"

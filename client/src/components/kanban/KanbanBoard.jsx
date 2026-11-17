@@ -1,6 +1,16 @@
 import TaskCard from './TaskCard.jsx';
 import { STAGES } from '../../utils/kanban.js';
-export default function KanbanBoard({ tasks, members, now, onEdit, onCreate, hasFilters }) {
+export default function KanbanBoard({
+  tasks,
+  members,
+  now,
+  onEdit,
+  onCreate,
+  hasFilters,
+  busy = false,
+  feedback,
+  onDismissFeedback,
+}) {
   return (
     <div className="grid w-full min-w-[960px] grid-cols-4 gap-6">
       {STAGES.map((stage) => {
@@ -20,6 +30,7 @@ export default function KanbanBoard({ tasks, members, now, onEdit, onCreate, has
                 </span>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => onCreate(stage.id)}
                   aria-label={`Add task to ${stage.label}`}
                   title={`Add task to ${stage.label}`}
@@ -48,7 +59,39 @@ export default function KanbanBoard({ tasks, members, now, onEdit, onCreate, has
               <ul className="space-y-4">
                 {columnTasks.map((task) => (
                   <li key={task.id}>
-                    <TaskCard task={task} members={members} now={now} onEdit={onEdit} />
+                    <TaskCard task={task} members={members} now={now} onEdit={onEdit} busy={busy} />
+                    {feedback?.taskId === task.id && (
+                      <div className="mt-2 flex items-center gap-2 px-1 text-xs text-[var(--text)]">
+                        <p role="status" className="min-w-0 flex-1">
+                          {feedback.message}
+                        </p>
+                        <button
+                          type="button"
+                          aria-label={`Dismiss message for ${task.title}`}
+                          title="Dismiss message"
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:text-[var(--accent)]"
+                          onClick={(event) => {
+                            event.currentTarget
+                              .closest('li')
+                              ?.querySelector('article button')
+                              ?.focus();
+                            onDismissFeedback();
+                          }}
+                        >
+                          <svg
+                            aria-hidden="true"
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                          >
+                            <path d="m6 6 12 12M18 6 6 18" />
+                          </svg>
+                        </button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

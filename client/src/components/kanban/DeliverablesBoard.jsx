@@ -35,7 +35,9 @@ function ActionIcon({ kind }) {
   );
 }
 
-function DeliverableGroup({ group, onSave }) {
+function DeliverableGroup({ group, onSave, busy }) {
+  const lock = useRef(false);
+  const [pending, setPending] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
@@ -62,8 +64,11 @@ function DeliverableGroup({ group, onSave }) {
     setError('');
     requestAnimationFrame(() => editRefs.current[previousId]?.focus());
   }
-  function save(event) {
+  async function save(event) {
     event.preventDefault();
+    if (lock.current || busy) return;
+    lock.current = true;
+    setPending(true);
     setFeedback('');
     try {
       const updated = saveDeliverableLink(
@@ -71,29 +76,47 @@ function DeliverableGroup({ group, onSave }) {
         { id: editingId || '', url, title: '' },
         crypto.randomUUID(),
       );
-      const savedId = editingId || updated.links.at(-1).id;
-      onSave(updated);
+
+      const saved = await onSave(updated);
       setEditingId(null);
       setUrl('');
       setError('');
       setFeedback('Link saved.');
-      requestAnimationFrame(() => editRefs.current[savedId]?.focus());
+      requestAnimationFrame(() =>
+        editRefs.current[
+          (saved || updated).links.find((link) => link.url === url.trim())?.id
+        ]?.focus(),
+      );
     } catch (issue) {
       setError(issue.message);
-      urlRef.current?.focus();
+      requestAnimationFrame(() => urlRef.current?.focus());
+    } finally {
+      lock.current = false;
+      setPending(false);
     }
   }
-  function remove(link) {
+  async function remove(link) {
+    if (lock.current || busy) return;
     if (
       !window.confirm(`Clear the ${group.label} link? The external resource will not be deleted.`)
     )
       return;
-    onSave(removeDeliverableLink(group, link.id));
-    setEditingId(null);
-    setUrl('');
+    lock.current = true;
+    setPending(true);
     setError('');
-    setFeedback('Link cleared.');
-    requestAnimationFrame(() => urlRef.current?.focus());
+    setFeedback('');
+    try {
+      await onSave(removeDeliverableLink(group, link.id));
+      setEditingId(null);
+      setUrl('');
+      setFeedback('Link cleared.');
+      requestAnimationFrame(() => urlRef.current?.focus());
+    } catch (issue) {
+      setError(issue.message);
+    } finally {
+      lock.current = false;
+      setPending(false);
+    }
   }
 
   return (
@@ -101,90 +124,95 @@ function DeliverableGroup({ group, onSave }) {
       aria-labelledby={`deliverable-${group.id}`}
       className={`min-w-0 rounded-lg border p-4 ${group.links.length ? 'border-[var(--border)]' : 'border-dashed border-[var(--border)]'}`}
     >
-      <h4 id={`deliverable-${group.id}`} className="mb-3 text-sm font-semibold">
-        {group.label}
-      </h4>
-      {/* Existing extra links remain accessible; the UI only creates a link when empty. */}
-      {group.links.map(
-        (link) =>
-          editingId !== link.id && (
-            <div key={link.id} className="flex min-w-0 items-center gap-1">
-              <a
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={link.url}
-                aria-label={`${group.label}: ${link.url} (opens in a new tab)`}
-                className="block min-w-0 flex-1 truncate py-2 text-sm text-[var(--accent)] underline underline-offset-4"
-              >
-                {link.url}
-              </a>
-              <button
-                ref={(node) => {
-                  editRefs.current[link.id] = node;
-                }}
-                type="button"
-                title="Edit link"
-                aria-label={`Edit ${group.label} link`}
-                className={iconButton}
-                onClick={() => start(link)}
-              >
-                <ActionIcon kind="edit" />
-              </button>
-              <button
-                type="button"
-                title="Clear link"
-                aria-label={`Clear ${group.label} link`}
-                className={iconButton}
-                onClick={() => remove(link)}
-              >
-                <ActionIcon kind="remove" />
-              </button>
-            </div>
-          ),
-      )}
-      {showEditor && (
-        <form onSubmit={save} noValidate className="flex min-w-0 items-center gap-1">
-          <label htmlFor={inputId} className="sr-only">
-            {group.label} URL
-          </label>
-          <input
-            id={inputId}
-            ref={urlRef}
-            type="url"
-            inputMode="url"
-            placeholder="Paste a link..."
-            value={url}
-            onChange={(event) => {
-              setUrl(event.target.value);
-              setError('');
-              setFeedback('');
-            }}
-            aria-invalid={!!error}
-            aria-describedby={error ? `${inputId}-error` : undefined}
-            className="min-h-9 min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-sm text-[var(--text-h)]"
-          />
-          <button
-            type="submit"
-            title="Save link"
-            aria-label={`Save ${group.label} link`}
-            className={iconButton}
-          >
-            <ActionIcon kind="save" />
-          </button>
-          {editingId !== null && (
+      <fieldset disabled={busy || pending} className="min-w-0 border-0 p-0">
+        <h4 id={`deliverable-${group.id}`} className="mb-3 text-sm font-semibold">
+          {group.label}
+        </h4>
+        {/* Existing extra links remain accessible; the UI only creates a link when empty. */}
+        {group.links.map(
+          (link) =>
+            editingId !== link.id && (
+              <div key={link.id} className="flex min-w-0 items-center gap-1">
+                <a
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={link.url}
+                  aria-label={`${group.label}: ${link.url} (opens in a new tab)`}
+                  className="block min-w-0 flex-1 truncate py-2 text-sm text-[var(--accent)] underline underline-offset-4"
+                >
+                  {link.url}
+                </a>
+                <button
+                  ref={(node) => {
+                    editRefs.current[link.id] = node;
+                  }}
+                  type="button"
+                  title="Edit link"
+                  aria-label={`Edit ${group.label} link`}
+                  className={iconButton}
+                  onClick={() => start(link)}
+                >
+                  <ActionIcon kind="edit" />
+                </button>
+                <button
+                  type="button"
+                  title="Clear link"
+                  aria-label={`Clear ${group.label} link`}
+                  className={iconButton}
+                  onClick={() => remove(link)}
+                >
+                  <ActionIcon kind="remove" />
+                </button>
+              </div>
+            ),
+        )}
+        {showEditor && (
+          <form onSubmit={save} noValidate className="flex min-w-0 items-center gap-1">
+            <label htmlFor={inputId} className="sr-only">
+              {group.label} URL
+            </label>
+            <input
+              id={inputId}
+              ref={urlRef}
+              type="url"
+              inputMode="url"
+              placeholder="Paste a link..."
+              value={url}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                setError('');
+                setFeedback('');
+              }}
+              aria-invalid={!!error}
+              aria-describedby={error ? `${inputId}-error` : undefined}
+              className="min-h-9 min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-sm text-[var(--text-h)]"
+            />
             <button
-              type="button"
-              title="Cancel editing"
-              aria-label={`Cancel editing ${group.label} link`}
+              type="submit"
+              title="Save link"
+              aria-label={`Save ${group.label} link`}
               className={iconButton}
-              onClick={cancel}
             >
-              <ActionIcon kind="cancel" />
+              <ActionIcon kind="save" />
             </button>
-          )}
-        </form>
-      )}
+            {editingId !== null && (
+              <button
+                type="button"
+                title="Cancel editing"
+                aria-label={`Cancel editing ${group.label} link`}
+                className={iconButton}
+                onClick={cancel}
+              >
+                <ActionIcon kind="cancel" />
+              </button>
+            )}
+          </form>
+        )}
+      </fieldset>
+      <p role="status" className="text-xs text-[var(--text)]">
+        {pending ? 'Saving link...' : ''}
+      </p>
       {error && (
         <div className="mt-2 flex items-center gap-2">
           <p
@@ -233,7 +261,7 @@ function DeliverableGroup({ group, onSave }) {
   );
 }
 
-export default function DeliverablesBoard({ anchors, onSave }) {
+export default function DeliverablesBoard({ anchors, onSave, busy = false }) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   return (
@@ -280,7 +308,7 @@ export default function DeliverablesBoard({ anchors, onSave }) {
       <div id={panelId} hidden={!expanded} className="border-t border-[var(--border)] p-4">
         <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {anchors.map((group) => (
-            <DeliverableGroup key={group.id} group={group} onSave={onSave} />
+            <DeliverableGroup key={group.id} group={group} onSave={onSave} busy={busy} />
           ))}
         </div>
       </div>

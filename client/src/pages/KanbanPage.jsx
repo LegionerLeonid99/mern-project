@@ -1,49 +1,58 @@
 import '../components/kanban/kanban.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import KanbanBoard from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
-import { EMPTY_FILTERS, STAGES, emptyLinks, saveTaskRecord } from '../utils/kanban.js';
+import { EMPTY_FILTERS, STAGES } from '../utils/kanban.js';
+import * as api from '../api/tasks.js';
 import { filterTasks } from '../utils/taskFilters.js';
 
 // Project identity and members belong to the parent project page.
-export default function KanbanPage({
-  projectId,
-  projectName = 'Project',
-  members = [],
-  initialTasks = [],
-  initialAnchors,
-}) {
+export default function KanbanPage({ projectId, projectName = 'Project', members = [] }) {
   if (!projectId) return <p>Select a project to view its Kanban board.</p>;
-  return (
-    <ProjectKanban
-      key={projectId}
-      {...{ projectId, projectName, members, initialTasks, initialAnchors }}
-    />
-  );
+  return <ProjectKanban key={projectId} {...{ projectId, projectName, members }} />;
 }
-function ProjectKanban({ projectId, projectName, members, initialTasks, initialAnchors }) {
-  const storageKey = `group10.kanban.prototype.v1:${projectId}`;
-  const [loaded] = useState(() => {
+function ProjectKanban({ projectId, projectName, members }) {
+  const [board, setBoard] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const lock = useRef(false);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    const controller = new AbortController();
+    api
+      .loadBoard(projectId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setBoard(data);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setLoadError(error.message);
+      });
+    return () => {
+      active.current = false;
+      controller.abort();
+    };
+  }, [projectId, attempt]);
+  async function mutate(operation, confirm) {
+    if (lock.current) throw new Error('Please wait for the current save to finish.');
+    lock.current = true;
+    setSaving(true);
+    setFeedback(null);
     try {
-      const raw = localStorage.getItem(storageKey);
-      const board =
-        raw === null
-          ? { tasks: initialTasks, anchors: initialAnchors ?? emptyLinks(projectId) }
-          : JSON.parse(raw);
-      if (!Array.isArray(board.tasks) || !Array.isArray(board.anchors))
-        throw new Error('Invalid saved board');
-      return { board };
-    } catch {
-      return { error: 'Saved board could not be loaded. Your saved data has not been replaced.' };
+      const result = await operation();
+      if (active.current) confirm(result);
+      return result;
+    } finally {
+      lock.current = false;
+      if (active.current) setSaving(false);
     }
-  });
-  const [board, setBoard] = useState(loaded.board);
-  const [storageError, setStorageError] = useState('');
+  }
   const [filters, setFilters] = useState({ ...EMPTY_FILTERS });
   const [editing, setEditing] = useState(null);
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const refresh = () => setNow(new Date());
@@ -54,41 +63,83 @@ function ProjectKanban({ projectId, projectName, members, initialTasks, initialA
       window.removeEventListener('focus', refresh);
     };
   }, []);
-  function updateBoard(next) {
-    setBoard(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      setStorageError('');
-    } catch {
-      setStorageError(
-        'Changes could not be saved. Keep this page open and allow browser storage before reloading.',
-      );
-    }
-  }
   function saveTask(fields) {
-    const task = saveTaskRecord(fields, editing.task, projectId, crypto.randomUUID());
-    updateBoard({
-      ...board,
-      tasks: editing.task
-        ? board.tasks.map((item) => (item.id === task.id ? task : item))
-        : [...board.tasks, task],
-    });
-    setFeedback(editing.task ? 'Task saved.' : 'Task created.');
-    setEditing(null);
+    const previous = editing.task;
+    return mutate(
+      () =>
+        previous
+          ? api.updateTask(projectId, previous.id, fields)
+          : api.createTask(projectId, fields),
+      (task) => {
+        setBoard((current) => ({
+          ...current,
+          tasks: previous
+            ? current.tasks.map((item) => (item.id === task.id ? task : item))
+            : [...current.tasks, task],
+        }));
+        setFeedback({ taskId: task.id, message: previous ? 'Task saved.' : 'Task created.' });
+        setEditing(null);
+      },
+    );
   }
   function deleteTask(id) {
-    updateBoard({ ...board, tasks: board.tasks.filter((task) => task.id !== id) });
-    setEditing(null);
-    setFeedback('Task deleted.');
+    return mutate(
+      () => api.deleteTask(projectId, id),
+      () => {
+        setBoard((current) => ({
+          ...current,
+          tasks: current.tasks.filter((task) => task.id !== id),
+        }));
+        setEditing(null);
+        setFeedback({ taskId: null, message: 'Task deleted.' });
+      },
+    );
+  }
+  function saveDeliverable(group) {
+    return mutate(
+      () => api.saveDeliverable(projectId, group.type, group.links),
+      (saved) => {
+        setBoard((current) => ({
+          ...current,
+          anchors: current.anchors.map((anchor) => (anchor.type === saved.type ? saved : anchor)),
+        }));
+      },
+    );
   }
   function edit(task) {
-    setFeedback('');
+    if (lock.current) return;
+    setFeedback(null);
     setEditing({ task });
   }
   if (!board)
     return (
-      <section className="prototype-kanban">
-        <p role="alert">{loaded.error}</p>
+      <section
+        className="prototype-kanban"
+        aria-label={`${projectName} Kanban`}
+        aria-busy={!loadError}
+      >
+        <h2 className="kanban-page-title">Project Tracker</h2>
+        {loadError ? (
+          <div>
+            <p role="alert" className="my-3 text-sm">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              className="min-h-11 rounded-md border border-[var(--border-strong)] px-4 py-2"
+              onClick={() => {
+                setLoadError('');
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p role="status" className="my-3 text-sm">
+            Loading board...
+          </p>
+        )}
       </section>
     );
   const visibleTasks = filterTasks(board.tasks, filters, now);
@@ -110,27 +161,37 @@ function ProjectKanban({ projectId, projectName, members, initialTasks, initialA
         <h2 className="kanban-page-title text-2xl font-semibold">Project Tracker</h2>
         <span className="text-sm text-[var(--text)]">{projectName}</span>
       </header>
-      {storageError && (
-        <p
-          role="alert"
-          className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-4 text-sm"
-        >
-          {storageError}
-        </p>
-      )}
-      <DeliverablesBoard
-        anchors={board.anchors}
-        onSave={(updated) =>
-          updateBoard({
-            ...board,
-            anchors: board.anchors.map((anchor) => (anchor.id === updated.id ? updated : anchor)),
-          })
-        }
-      />
+      <DeliverablesBoard anchors={board.anchors} onSave={saveDeliverable} busy={saving} />
       <TaskFilters filters={filters} members={members} onChange={setFilters} />
-      <p role="status" aria-live="polite" className="mb-4 text-sm text-[var(--text)]">
-        {feedback}
-      </p>
+      <div role="status" aria-live="polite" className="sr-only">
+        {saving ? 'Saving...' : ''}
+      </div>
+      {feedback && !visibleTasks.some((task) => task.id === feedback.taskId) && (
+        <div className="mb-3 flex items-center gap-2 text-xs text-[var(--text)]">
+          <p role="status">{feedback.message}</p>
+          <button
+            type="button"
+            aria-label="Dismiss task message"
+            className="inline-flex h-6 w-6 items-center justify-center rounded hover:text-[var(--accent)]"
+            onClick={() => {
+              setFeedback(null);
+              document.getElementById('kanban-main')?.focus();
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+      )}
       <div
         id="kanban-main"
         tabIndex={-1}
@@ -142,8 +203,12 @@ function ProjectKanban({ projectId, projectName, members, initialTasks, initialA
           members={members}
           now={now}
           onEdit={edit}
+          busy={saving}
+          feedback={feedback}
+          onDismissFeedback={() => setFeedback(null)}
           onCreate={(status) => {
-            setFeedback('');
+            if (lock.current) return;
+            setFeedback(null);
             setEditing({ task: null, status });
           }}
           hasFilters={hasFilters}
@@ -157,7 +222,9 @@ function ProjectKanban({ projectId, projectName, members, initialTasks, initialA
           team={members}
           onSave={saveTask}
           onDelete={deleteTask}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            if (!lock.current) setEditing(null);
+          }}
         />
       )}
     </section>

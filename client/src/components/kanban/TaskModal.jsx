@@ -26,6 +26,9 @@ export default function TaskModal({
   onClose,
 }) {
   const dialogRef = useDialog();
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [draft, setDraft] = useState(() => ({
     title: task?.title ?? '',
     description: task?.description ?? '',
@@ -45,6 +48,7 @@ export default function TaskModal({
     if (deleting) confirmationRef.current?.focus();
   }, [deleting]);
   function cancelDelete() {
+    setSaveError('');
     setDeleting(false);
     setConfirmation('');
     requestAnimationFrame(() => deleteButtonRef.current?.focus());
@@ -79,23 +83,33 @@ export default function TaskModal({
     }
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
-    if (deleting) {
-      if (task && confirmation === deletePhrase) onDelete(task.id);
-      return;
-    }
-    if (!draft.title.trim()) {
+    if (submitting.current) return;
+    if (deleting && (!task || confirmation !== deletePhrase)) return;
+    if (!deleting && !draft.title.trim()) {
       setError('Enter a task title.');
       event.currentTarget.elements.title.focus();
       return;
     }
-    onSave({
-      ...draft,
-      title: draft.title.trim(),
-      dueDate: draft.dueDate || null,
-      contextTool: draft.contextTool || null,
-    });
+    submitting.current = true;
+    setPending(true);
+    setSaveError('');
+    try {
+      if (deleting) await onDelete(task.id);
+      else
+        await onSave({
+          ...draft,
+          title: draft.title.trim(),
+          dueDate: draft.dueDate || null,
+          contextTool: draft.contextTool || null,
+        });
+    } catch (issue) {
+      setSaveError(issue.message);
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
   }
 
   const fieldClass =
@@ -110,241 +124,258 @@ export default function TaskModal({
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (submitting.current) return;
         if (deleting) cancelDelete();
         else onClose();
       }}
       className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 font-sans text-[var(--text-h)] shadow-xl backdrop:bg-black/50 sm:p-6"
     >
-      <form noValidate onSubmit={submit}>
-        {deleting ? (
-          <div className="space-y-4">
-            <h2 id="task-modal-title">Delete task</h2>
-            <p className="text-sm">
-              You are deleting <strong className="break-words">{task.title}</strong>. This cannot be
-              undone.
-            </p>
-            <label htmlFor="delete-task-confirmation" className="block text-sm">
-              Type <code className="break-words">{deletePhrase}</code> to confirm, then press Enter.
-              <input
-                ref={confirmationRef}
-                id="delete-task-confirmation"
-                value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                className={fieldClass}
-              />
-            </label>
-            <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" className={buttonClass} onClick={cancelDelete}>
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={confirmation !== deletePhrase}
-                className={`kanban-primary ${buttonClass} bg-[var(--kanban-bug)] text-[var(--bg)] disabled:cursor-not-allowed disabled:opacity-50`}
-              >
-                Delete task permanently
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="mb-5 flex items-center justify-between gap-4">
-              <h2 id="task-modal-title" className="text-lg font-semibold">
-                {task ? 'Edit Task' : 'Add Task'}
-              </h2>
-              <button type="button" onClick={onClose} className={buttonClass}>
-                Close
-              </button>
-            </div>
-            <div className="space-y-4 text-sm">
-              <label className="block" htmlFor="task-title">
-                Title (required)
+      <form noValidate onSubmit={submit} aria-busy={pending}>
+        <fieldset disabled={pending} className="min-w-0 border-0 p-0">
+          {deleting ? (
+            <div className="space-y-4">
+              <h2 id="task-modal-title">Delete task</h2>
+              <p className="text-sm">
+                You are deleting <strong className="break-words">{task.title}</strong>. This cannot
+                be undone.
+              </p>
+              <label htmlFor="delete-task-confirmation" className="block text-sm">
+                Type{' '}
+                <code className="break-words font-semibold" style={{ color: 'var(--kanban-bug)' }}>
+                  {deletePhrase}
+                </code>{' '}
+                to confirm, then press Enter.
                 <input
-                  autoFocus
-                  required
-                  id="task-title"
-                  name="title"
-                  value={draft.title}
-                  onChange={update}
-                  aria-invalid={!!error}
-                  aria-describedby={error ? 'task-title-error' : undefined}
+                  ref={confirmationRef}
+                  id="delete-task-confirmation"
+                  value={confirmation}
+                  onChange={(event) => setConfirmation(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
                   className={fieldClass}
                 />
               </label>
-              {error && (
-                <p id="task-title-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <label className="block" htmlFor="task-description">
-                Description
-                <textarea
-                  id="task-description"
-                  name="description"
-                  rows={3}
-                  value={draft.description}
-                  onChange={update}
-                  className={`${fieldClass} resize-y`}
-                />
-              </label>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <label htmlFor="task-type">
-                  Type
-                  <span className="ml-2">
-                    <TaskType type={draft.type} />
-                  </span>
-                  <select
-                    id="task-type"
-                    name="type"
-                    value={draft.type}
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" className={buttonClass} onClick={cancelDelete}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={confirmation !== deletePhrase}
+                  className={`kanban-primary ${buttonClass} bg-[var(--kanban-bug)] text-[var(--bg)] disabled:cursor-not-allowed disabled:opacity-50`}
+                >
+                  Delete task permanently
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="mb-5 flex items-center justify-between gap-4">
+                <h2 id="task-modal-title" className="text-lg font-semibold">
+                  {task ? 'Edit Task' : 'Add Task'}
+                </h2>
+                <button type="button" onClick={onClose} className={buttonClass}>
+                  Close
+                </button>
+              </div>
+              <div className="space-y-4 text-sm">
+                <label className="block" htmlFor="task-title">
+                  Title (required)
+                  <input
+                    autoFocus
+                    required
+                    id="task-title"
+                    name="title"
+                    value={draft.title}
                     onChange={update}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'task-title-error' : undefined}
                     className={fieldClass}
-                  >
-                    <option value="feature">Feature</option>
-                    <option value="bug">Bug</option>
-                  </select>
+                  />
                 </label>
-                <label htmlFor="task-status">
-                  Status
+                {error && (
+                  <p id="task-title-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <label className="block" htmlFor="task-description">
+                  Description
+                  <textarea
+                    id="task-description"
+                    name="description"
+                    rows={3}
+                    value={draft.description}
+                    onChange={update}
+                    className={`${fieldClass} resize-y`}
+                  />
+                </label>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label htmlFor="task-type">
+                    Type
+                    <span className="ml-2">
+                      <TaskType type={draft.type} />
+                    </span>
+                    <select
+                      id="task-type"
+                      name="type"
+                      value={draft.type}
+                      onChange={update}
+                      className={fieldClass}
+                    >
+                      <option value="feature">Feature</option>
+                      <option value="bug">Bug</option>
+                    </select>
+                  </label>
+                  <label htmlFor="task-status">
+                    Status
+                    <select
+                      id="task-status"
+                      name="status"
+                      value={draft.status}
+                      onChange={update}
+                      className={fieldClass}
+                    >
+                      {stages.map((stage) => (
+                        <option key={stage.id} value={stage.id}>
+                          {stage.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="block" htmlFor="task-assignee">
+                  Assignee
                   <select
-                    id="task-status"
-                    name="status"
-                    value={draft.status}
+                    id="task-assignee"
+                    name="assigneeUserId"
+                    value={draft.assigneeUserId}
                     onChange={update}
                     className={fieldClass}
                   >
-                    {stages.map((stage) => (
-                      <option key={stage.id} value={stage.id}>
-                        {stage.label}
+                    <option value="">Unassigned</option>
+                    {team.map((member) => (
+                      <option key={member.id} value={member.id}>
+                        {member.name}
                       </option>
                     ))}
                   </select>
                 </label>
+                <label className="block" htmlFor="task-due-date">
+                  Due date (optional)
+                  <input
+                    type="date"
+                    id="task-due-date"
+                    name="dueDate"
+                    value={draft.dueDate}
+                    onChange={update}
+                    className={fieldClass}
+                  />
+                </label>
+                <label className="block" htmlFor="task-context">
+                  Context / AI Briefing
+                  <textarea
+                    id="task-context"
+                    name="context"
+                    rows={6}
+                    value={draft.context}
+                    onChange={update}
+                    aria-describedby="task-context-help"
+                    className={`${fieldClass} resize-y font-mono text-sm`}
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={copyContext}
+                    disabled={copyStatus === 'copying'}
+                    className={`${buttonClass} min-h-11 disabled:cursor-not-allowed disabled:opacity-50`}
+                  >
+                    Copy as Markdown
+                  </button>
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="text-xs leading-relaxed text-[var(--text)]"
+                  >
+                    {copyStatus === 'success' && 'Copied!'}
+                    {copyStatus === 'copying' && 'Copying…'}
+                    {copyStatus === 'error' &&
+                      'Could not copy. Check clipboard permissions, then try again.'}
+                  </p>
+                </div>
+                <p id="task-context-help" className="text-xs leading-relaxed text-[var(--text)]">
+                  Keep useful prompts, results, decisions and next steps here. Copy as Markdown
+                  includes the title, description and context.
+                </p>
+                <label className="block" htmlFor="task-context-tool">
+                  AI Tool (optional)
+                  <select
+                    id="task-context-tool"
+                    name="contextTool"
+                    value={draft.contextTool}
+                    onChange={update}
+                    className={fieldClass}
+                  >
+                    <option value="">None</option>
+                    {['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'].map((tool) => (
+                      <option key={tool} value={tool}>
+                        {tool}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {task?.contextUpdatedAt && (
+                  <p className="text-xs text-[var(--text)]">
+                    Context last saved:{' '}
+                    <time dateTime={task.contextUpdatedAt}>
+                      {readableDate(task.contextUpdatedAt)}
+                    </time>
+                  </p>
+                )}
+                {task && (
+                  <p className="text-xs text-[var(--text)]">
+                    Created:{' '}
+                    <time dateTime={task.createdDate}>{readableDate(task.createdDate)}</time>
+                  </p>
+                )}
               </div>
-              <label className="block" htmlFor="task-assignee">
-                Assignee
-                <select
-                  id="task-assignee"
-                  name="assigneeUserId"
-                  value={draft.assigneeUserId}
-                  onChange={update}
-                  className={fieldClass}
-                >
-                  <option value="">Unassigned</option>
-                  {team.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block" htmlFor="task-due-date">
-                Due date (optional)
-                <input
-                  type="date"
-                  id="task-due-date"
-                  name="dueDate"
-                  value={draft.dueDate}
-                  onChange={update}
-                  className={fieldClass}
-                />
-              </label>
-              <label className="block" htmlFor="task-context">
-                Context / AI Briefing
-                <textarea
-                  id="task-context"
-                  name="context"
-                  rows={6}
-                  value={draft.context}
-                  onChange={update}
-                  aria-describedby="task-context-help"
-                  className={`${fieldClass} resize-y font-mono text-sm`}
-                />
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={copyContext}
-                  disabled={copyStatus === 'copying'}
-                  className={`${buttonClass} min-h-11 disabled:cursor-not-allowed disabled:opacity-50`}
-                >
-                  Copy as Markdown
+              <div className="mt-6 flex flex-wrap justify-end gap-2">
+                {task && (
+                  <button
+                    type="button"
+                    className={`${buttonClass} mr-auto`}
+                    ref={deleteButtonRef}
+                    onClick={() => {
+                      setSaveError('');
+                      setConfirmation('');
+                      setDeleting(true);
+                    }}
+                  >
+                    Delete task
+                  </button>
+                )}
+                <button type="button" onClick={onClose} className={buttonClass}>
+                  Cancel
                 </button>
-                <p
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  className="text-xs leading-relaxed text-[var(--text)]"
+                <button
+                  type="submit"
+                  className={`kanban-primary ${buttonClass} border-[var(--accent)] bg-[var(--accent)] text-[var(--bg)]`}
                 >
-                  {copyStatus === 'success' && 'Copied!'}
-                  {copyStatus === 'copying' && 'Copying…'}
-                  {copyStatus === 'error' &&
-                    'Could not copy. Check clipboard permissions, then try again.'}
-                </p>
+                  {task ? 'Save changes' : 'Create task'}
+                </button>
               </div>
-              <p id="task-context-help" className="text-xs leading-relaxed text-[var(--text)]">
-                Keep useful prompts, results, decisions and next steps here. Copy as Markdown
-                includes the title, description and context.
-              </p>
-              <label className="block" htmlFor="task-context-tool">
-                AI Tool (optional)
-                <select
-                  id="task-context-tool"
-                  name="contextTool"
-                  value={draft.contextTool}
-                  onChange={update}
-                  className={fieldClass}
-                >
-                  <option value="">None</option>
-                  {['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'].map((tool) => (
-                    <option key={tool} value={tool}>
-                      {tool}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {task?.contextUpdatedAt && (
-                <p className="text-xs text-[var(--text)]">
-                  Context last saved:{' '}
-                  <time dateTime={task.contextUpdatedAt}>
-                    {readableDate(task.contextUpdatedAt)}
-                  </time>
-                </p>
-              )}
-              {task && (
-                <p className="text-xs text-[var(--text)]">
-                  Created: <time dateTime={task.createdDate}>{readableDate(task.createdDate)}</time>
-                </p>
-              )}
-            </div>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              {task && (
-                <button
-                  type="button"
-                  className={`${buttonClass} mr-auto`}
-                  ref={deleteButtonRef}
-                  onClick={() => {
-                    setConfirmation('');
-                    setDeleting(true);
-                  }}
-                >
-                  Delete task
-                </button>
-              )}
-              <button type="button" onClick={onClose} className={buttonClass}>
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className={`kanban-primary ${buttonClass} border-[var(--accent)] bg-[var(--accent)] text-[var(--bg)]`}
-              >
-                {task ? 'Save changes' : 'Create task'}
-              </button>
-            </div>
-          </>
+            </>
+          )}
+        </fieldset>
+        {saveError && (
+          <p role="alert" className="mt-3 text-sm">
+            {saveError}
+          </p>
         )}
+        <p role="status" aria-live="polite" className="mt-2 text-sm text-[var(--text)]">
+          {pending ? (deleting ? 'Deleting task...' : 'Saving task...') : ''}
+        </p>
       </form>
     </dialog>
   );
