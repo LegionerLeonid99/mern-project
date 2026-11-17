@@ -38,9 +38,9 @@ async function findMyProject(id) {
 // We only look the model up by name when a request comes in. If it does not exist yet,
 // we use the placeholder numbers saved on the project. If her model uses other names,
 // change the four constants below (nothing else needs to change).
-const TASK_MODEL_NAME = 'Task';
-const TASK_PROJECT_FIELD = 'project'; // field that holds the project's _id
-const TASK_STATUS_FIELD = 'status'; // e.g. "TO DO", "IN PROGRESS", "REVIEW", "DONE"
+const TASK_MODEL_NAME = 'KanbanTask';
+const TASK_PROJECT_FIELD = 'projectId'; // field that holds the project's id (saved as text)
+const TASK_STATUS_FIELD = 'status'; // "todo", "in-progress", "review" or "done"
 const TASK_DUE_FIELD = 'dueDate';
 
 // Returns a Map of projectId -> { total, done, overdue } using ONE database query for all projects.
