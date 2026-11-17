@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { DASHBOARD_COLORS } from './dashboardColors';
 
 /**
@@ -8,12 +8,11 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * (commits/pushes) — the wireframe deliberately rewords every item
  * rather than copying GitLab's activity feed verbatim.
  *
- * Sits as its own full-width card below the "For you" + sidebar row,
- * not stacked inside either column — it's a different kind of list
- * (events across all your projects) and earns its own row rather than
- * being squeezed into the left column, which is also what keeps the
- * "For you"/sidebar row's height independent of how much activity there
- * is to show.
+ * Sized to match "For you"'s width (flex: 3 1 480px) rather than
+ * spanning the full row — an invisible spacer the width of the sidebar
+ * is added next to it by the parent (MainContent) so its right edge
+ * lines up with "For you"'s instead of stretching across the sidebar's
+ * space too.
  *
  * Both filter scopes are fixed at exactly 6 items each so the card's
  * height never changes when "Everyone" is switched to "Just me" —
@@ -39,6 +38,81 @@ const JUST_ME = [
   { actor: 'Amira', text: ' marked ', bold: '"Write API documentation"', suffix: ' In Progress', meta: 'Portfolio Site · 1 week ago' },
 ];
 
+const SCOPE_OPTIONS = [
+  { value: 'everyone', label: 'Everyone' },
+  { value: 'me', label: 'Just me' },
+];
+
+/**
+ * Custom dropdown replacing a native <select>. A native <select>'s open
+ * list and its hover/selected highlight are drawn by the OS, not by
+ * CSS — Chrome on Windows always shows its own grey highlight no matter
+ * what color rules get written for <option>. Building the list
+ * ourselves is the only way the light-green highlight actually shows
+ * once it's open, not just on the closed box.
+ */
+function ActivityScopeDropdown({ scope, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const current = SCOPE_OPTIONS.find((o) => o.value === scope);
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Filter activity by who"
+        style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'rgba(0,104,74,0.1)', border: '1px solid rgba(0,104,74,0.2)', borderRadius: 7, padding: '6px 10px', cursor: 'pointer' }}
+      >
+        {current.label}
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={DASHBOARD_COLORS.accentGreen} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+
+      {open && (
+        <ul
+          role="listbox"
+          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: '0 4px 12px rgba(0,30,43,0.1)', minWidth: 120 }}
+        >
+          {SCOPE_OPTIONS.map((opt) => (
+            <li
+              key={opt.value}
+              role="option"
+              aria-selected={opt.value === scope}
+              onClick={() => { onChange(opt.value); setOpen(false); }}
+              style={{
+                fontSize: 12.5,
+                fontWeight: 600,
+                padding: '7px 10px',
+                borderRadius: 5,
+                cursor: 'pointer',
+                color: opt.value === scope ? DASHBOARD_COLORS.accentGreen : DASHBOARD_COLORS.textMuted,
+                background: opt.value === scope ? 'rgba(0,104,74,0.1)' : 'transparent',
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(0,104,74,0.1)'; e.currentTarget.style.color = DASHBOARD_COLORS.accentGreen; }}
+              onMouseLeave={(e) => {
+                if (opt.value !== scope) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = DASHBOARD_COLORS.textMuted; }
+              }}
+            >
+              {opt.label}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function RecentActivity({ onSeeAllClick }) {
   const [scope, setScope] = useState('everyone');
   const items = scope === 'everyone' ? EVERYONE : JUST_ME;
@@ -50,15 +124,7 @@ export default function RecentActivity({ onSeeAllClick }) {
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Recent activity</h2>
           <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>What's happening across your projects</p>
         </div>
-        <select
-            aria-label="Filter activity by who"
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-            style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'rgba(0,104,74,0.1)', border: '1px solid rgba(0,104,74,0.2)', borderRadius: 7, padding: '6px 10px' }}
-        >
-          <option value="everyone">Everyone</option>
-          <option value="me">Just me</option>
-        </select>
+        <ActivityScopeDropdown scope={scope} onChange={setScope} />
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column' }}>
