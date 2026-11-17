@@ -59,7 +59,11 @@ export default function MainContent() {
             </div>
           </div>
 
-          <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
+          <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
+            <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
+            <div aria-hidden="true" style={{ flex: '1 1 220px', minWidth: 220, maxWidth: 280 }} />
+          </div>
+          
         </div>
       </div>
     </main>
