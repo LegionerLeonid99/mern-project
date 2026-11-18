@@ -103,3 +103,16 @@ export async function fetchMe({ signal } = {}) {
     return null;
   }
 }
+
+// POST /api/auth/forgot-password -> { sent: true, resetToken? }
+export async function forgotPassword(email) {
+  return request('/forgot-password', { method: 'POST', body: { email: email.trim().toLowerCase() } });
+}
+
+// POST /api/auth/reset-password -> { user, token }
+export async function resetPassword(token, password) {
+  const data = await request('/reset-password', { method: 'POST', body: { token, password } });
+  // On success the server returns a fresh JWT — persist it like signIn does.
+  saveSession({ user: data.user, token: data.token }, true);
+  return data;
+}

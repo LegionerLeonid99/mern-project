@@ -402,13 +402,12 @@ function Login() {
                                     Remember for 30 days
                                 </label>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setStatus("Password reset is not available yet — mock screen.")}
+                            <a
+                                href="#forgot"
                                 className="inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
                                 Forgot password?
-                            </button>
+                            </a>
                         </div>
                         <div className="flex flex-col gap-2 pt-1">
                             <button

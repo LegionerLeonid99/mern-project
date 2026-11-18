@@ -13,12 +13,16 @@ import Signup from './pages/Signup'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 import { usePreferences } from './utils/preferences'
 
 const pages = {
   home: MainContent,
   login: Login,
   signup: Signup,
+  forgot: ForgotPassword,
+  resetpassword: ResetPassword,
   projects: Projects,
   kanban: KanbanDemo,
   members: Members,
@@ -28,8 +32,11 @@ const pages = {
   preferences: Preferences,
 }
 
+const chromePages = new Set(['login', 'signup', 'forgot', 'resetpassword'])
+
 function resolvePageKey(fallback = 'home') {
-  const key = window.location.hash.slice(1).toLowerCase()
+  const raw = window.location.hash.slice(1)
+  const key = raw.split('?')[0].toLowerCase()
   if (!key) return fallback in pages ? fallback : 'home'
   return key in pages ? key : 'home'
 }
@@ -45,7 +52,7 @@ function App() {
   }, [prefs.defaultLandingPage])
 
   useEffect(() => {
-    if (!prefs.allowShortcuts || page === 'login' || page === 'signup') return
+    if (!prefs.allowShortcuts || chromePages.has(page)) return
     const onKeyDown = (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return
       const target = event.target
@@ -90,8 +97,8 @@ function App() {
   }, [prefs.allowShortcuts, page])
 
   const Page = pages[page] || MainContent
-  // Login and signup are standalone full-viewport pages: no sidebar, header, or footer.
-  const chromeHidden = page === 'login' || page === 'signup'
+  // Login, signup, forgot, resetpassword are standalone full-viewport pages: no sidebar, header, or footer.
+  const chromeHidden = chromePages.has(page)
 
   if (chromeHidden) {
     return (
