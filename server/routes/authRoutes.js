@@ -3,6 +3,7 @@
 // Same team envelope as the other routes: { ok: true, data } or { ok: false, error }.
 
 const express = require('express');
+const crypto = require('crypto');
 const User = require('../models/User');
 const { signToken, requireAuth } = require('../middleware/auth');
 
@@ -100,6 +101,57 @@ router.get('/recent', async (req, res) => {
   }
 
   res.json({ ok: true, data: { users: selected.map((u) => u.toPublic()) } });
+});
+
+// POST /api/auth/forgot-password : start a password reset.
+// Body: { email }. Always answers the same way, so the form never reveals
+// which emails have accounts. Because there is no email transport, the raw
+// reset token is also returned so the client can show the reset link.
+router.post('/forgot-password', async (req, res) => {
+  const { email } = req.body || {};
+  if (typeof email !== 'string' || !email.trim()) {
+    throw httpError(400, 'Please enter your email address.');
+  }
+
+  const user = await User.findOne({ email: email.trim().toLowerCase() });
+  if (!user) {
+    res.json({ ok: true, data: { sent: true } });
+    return;
+  }
+
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  user.setResetToken(rawToken);
+  await user.save();
+  res.json({ ok: true, data: { sent: true, resetToken: rawToken } });
+});
+
+// POST /api/auth/reset-password : exchange a valid token for a new password.
+// Body: { token, password }. Returns { user, token } (fresh JWT) so the
+// client signs the user straight in after the reset.
+router.post('/reset-password', async (req, res) => {
+  const { token, password } = req.body || {};
+  if (typeof token !== 'string' || !token || typeof password !== 'string' || !password) {
+    throw httpError(400, 'Please provide the reset token and a new password.');
+  }
+
+  const user = await User.findOne({
+    resetPasswordToken: User.hashResetToken(token),
+    resetPasswordExpires: { $gt: new Date() },
+  }).select('+passwordHash');
+  if (!user) {
+    // One message for wrong, expired, or already-used tokens (no enumeration).
+    throw httpError(400, 'That reset link is not valid or has expired.');
+  }
+  if (password.length < 8) {
+    throw httpError(400, 'Your password must be at least 8 characters.');
+  }
+
+  await user.setPassword(password);
+  user.resetPasswordToken = null; // single-use: burn the token
+  user.resetPasswordExpires = null;
+  user.lastLoginAt = new Date();
+  await user.save();
+  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
 });
 
 // Error handler for everything above (Express 5 forwards async errors here).

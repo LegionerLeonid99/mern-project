@@ -3,6 +3,7 @@
 // Passwords are never stored as plain text — only the bcrypt hash.
 
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -26,6 +27,11 @@ const userSchema = new mongoose.Schema(
 
     // Updated on every successful sign-in (shown on "Recent logins" later).
     lastLoginAt: { type: Date, default: null },
+
+    // Password-reset token (SHA-256 hash of the single-use random token) and
+    // its 1-hour expiry. select: false keeps the hash out of normal queries.
+    resetPasswordToken: { type: String, select: false, default: null },
+    resetPasswordExpires: { type: Date, default: null },
   },
   { timestamps: true } // adds createdAt and updatedAt for us
 );
@@ -41,6 +47,17 @@ userSchema.methods.setPassword = async function setPassword(plainPassword) {
 // Checks a plain password against the saved hash.
 userSchema.methods.checkPassword = function checkPassword(plainPassword) {
   return bcrypt.compare(plainPassword, this.passwordHash);
+};
+
+// SHA-256 of a raw password-reset token (tokens are stored hashed, like passwords).
+userSchema.statics.hashResetToken = function hashResetToken(rawToken) {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+};
+
+// Stores a fresh single-use reset token, valid for one hour.
+userSchema.methods.setResetToken = function setResetToken(rawToken) {
+  this.resetPasswordToken = User.hashResetToken(rawToken);
+  this.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000);
 };
 
 // The safe shape the client may see (no password hash, no __v).
@@ -68,4 +85,5 @@ userSchema.statics.checkSignupFields = function checkSignupFields({ name, email,
   return '';
 };
 
-module.exports = mongoose.model('User', userSchema);
+const User = mongoose.model('User', userSchema);
+module.exports = User;
