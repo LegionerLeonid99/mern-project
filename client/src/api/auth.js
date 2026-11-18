@@ -84,6 +84,12 @@ export async function signIn({ email, password }) {
   return request('/login', { method: 'POST', body: { email, password } });
 }
 
+// GET /api/auth/recent -> public list of recently signed-in accounts
+export async function fetchRecentUsers({ limit = 3, signal } = {}) {
+  const data = await request(`/recent?limit=${encodeURIComponent(limit)}`, { signal });
+  return Array.isArray(data?.users) ? data.users : [];
+}
+
 // GET /api/auth/me -> { user } (checks a saved token after a page reload)
 export async function fetchMe({ signal } = {}) {
   const session = getSession();

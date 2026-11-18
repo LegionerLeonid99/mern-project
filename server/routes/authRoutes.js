@@ -81,6 +81,27 @@ router.get('/me', requireAuth, (req, res) => {
   });
 });
 
+// GET /api/auth/recent : public list of recently active accounts for the Login screen.
+router.get('/recent', async (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 3, 1), 8);
+  const all = await User.find().sort({ lastLoginAt: -1, createdAt: -1 }).limit(30);
+
+  const nonTest = all.filter((u) => !/^(new\.tester|board\.tester)/i.test(u.email));
+  const pool = nonTest.length >= limit ? nonTest : all;
+
+  const seenNames = new Set();
+  const selected = [];
+  for (const user of pool) {
+    const key = String(user.name || '').trim().toLowerCase();
+    if (seenNames.has(key)) continue;
+    seenNames.add(key);
+    selected.push(user);
+    if (selected.length >= limit) break;
+  }
+
+  res.json({ ok: true, data: { users: selected.map((u) => u.toPublic()) } });
+});
+
 // Error handler for everything above (Express 5 forwards async errors here).
 // eslint-disable-next-line no-unused-vars
 router.use((err, req, res, next) => {

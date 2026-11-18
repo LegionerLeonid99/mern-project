@@ -96,7 +96,7 @@ function App() {
   if (chromeHidden) {
     return (
       <div className="flex min-h-svh w-full flex-1 flex-col text-left">
-        <main className="flex min-w-0 flex-1 flex-col items-center justify-center p-4 sm:p-8">
+        <main className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
           <Page />
         </main>
       </div>

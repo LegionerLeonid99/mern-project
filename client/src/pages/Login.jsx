@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { getSession, saveSession, signIn } from "../api/auth";
+import { useEffect, useRef, useState } from "react";
+import { fetchRecentUsers, getSession, saveSession, signIn } from "../api/auth";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -56,12 +56,30 @@ const welcomeFeatures = [
     },
 ];
 
-// Mock users for the "Recent logins" cards — display only, never clickable.
-const mockUsers = [
-    { id: "mock-rm", name: "Rhys Meredith", initials: "RM", email: "c23990001@cardiff.ac.uk", lastSeen: "Active now", active: true },
-    { id: "mock-cb", name: "Carys Bowen", initials: "CB", email: "c23990002@cardiff.ac.uk", lastSeen: "Signed in yesterday", active: false },
-    { id: "mock-dp", name: "Dylan Pritchard", initials: "DP", email: "c23990003@cardiff.ac.uk", lastSeen: "Signed in 3 days ago", active: false },
-];
+function getInitials(name, email) {
+    const parts = String(name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return String(email || "U").slice(0, 2).toUpperCase();
+}
+
+function formatLastLogin(isoDate) {
+    if (!isoDate) return "Member";
+    const diffMs = Date.now() - new Date(isoDate).getTime();
+    if (!Number.isFinite(diffMs) || diffMs < 0) return "Recently";
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 5) return "Active now";
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days === 1) return "Yesterday";
+    if (days < 7) return `${days}d ago`;
+    return new Date(isoDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
 
 function getInitialTheme() {
     try {
@@ -85,7 +103,23 @@ function Login() {
             ? `You are already signed in as ${existingSession.user.name}. Sign in again to switch accounts.`
             : "Sign in with your CM6311 account, or create a new one below."
     );
+    const [recentUsers, setRecentUsers] = useState([]);
+    const [loadingRecent, setLoadingRecent] = useState(true);
+    const passwordInputRef = useRef(null);
     const [theme, setTheme] = useState(getInitialTheme);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetchRecentUsers({ limit: 3, signal: controller.signal })
+            .then((users) => setRecentUsers(users))
+            .catch((err) => {
+                if (err.name !== "AbortError") setRecentUsers([]);
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setLoadingRecent(false);
+            });
+        return () => controller.abort();
+    }, []);
 
     useEffect(() => {
         document.documentElement.dataset.theme = theme;
@@ -116,11 +150,11 @@ function Login() {
     };
 
     return (
-        <div className="mx-auto grid w-full max-w-5xl items-stretch gap-8 lg:grid-cols-[1fr_minmax(0,32rem)]">
+        <div className="grid w-full flex-1 items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
             {/* Left welcome & value-proposition panel (AnchorFlow reference). */}
             <aside
                 aria-label="Workspace overview"
-                className="flex flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8"
+                className="flex w-full flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8 lg:p-10"
             >
                 <a
                     href="#home"
@@ -166,10 +200,10 @@ function Login() {
                 </p>
             </aside>
 
-            {/* Right column: normal slim sign-in flow. */}
+            {/* Right column: compact sign-in flow centered in the right half. */}
             <section
                 aria-labelledby="login-title"
-                className="mx-auto flex w-full max-w-md flex-col gap-4 text-left sm:max-w-lg"
+                className="mx-auto flex w-full max-w-md flex-col justify-center gap-4 text-left sm:max-w-lg"
             >
                 {/* Top row: workspace identity (left) + utility theme control (right). */}
                 <div className="flex items-center justify-between gap-4">
@@ -214,65 +248,72 @@ function Login() {
                     </p>
                 </div>
 
-                {/* Separate standalone cards for recent logins. */}
+                {/* Minimalistic cards for recent logins from the database. */}
                 <div>
                     <h2 className="!m-0 !text-xs !font-semibold uppercase !tracking-wide text-[var(--text)]">
                         Recent logins
                     </h2>
                     <ul
-                        className="m-0 mt-2.5 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-4"
-                        aria-label="Recent logins (mock accounts — display only)"
+                        className="m-0 mt-2 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4"
+                        aria-label="Recent logins"
                     >
-                        {mockUsers.map((user) => (
-                            <li
-                                key={user.id}
-                                className="flex select-none flex-col items-center rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 text-center shadow-[var(--shadow)]"
+                        {loadingRecent
+                            ? [0, 1, 2].map((slot) => (
+                                  <li
+                                      key={slot}
+                                      aria-hidden="true"
+                                      className="h-11 animate-pulse rounded-md border border-[var(--border)] bg-[var(--code-bg)]"
+                                  />
+                              ))
+                            : recentUsers.map((user) => {
+                                  const isSelected = email.trim().toLowerCase() === user.email.toLowerCase();
+                                  return (
+                                      <li key={user.id}>
+                                          <button
+                                              type="button"
+                                              aria-pressed={isSelected}
+                                              title={`${user.name} (${user.email})`}
+                                              onClick={() => {
+                                                  setEmail(user.email);
+                                                  setStatus(`Selected ${user.name}. Enter your password to sign in.`);
+                                                  passwordInputRef.current?.focus();
+                                              }}
+                                              className={`flex min-h-11 w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                                  isSelected
+                                                      ? "border-[var(--accent)] bg-[var(--accent-bg)]"
+                                                      : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
+                                              }`}
+                                          >
+                                              <span
+                                                  aria-hidden="true"
+                                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[11px] font-semibold text-[var(--accent)]"
+                                              >
+                                                  {getInitials(user.name, user.email)}
+                                              </span>
+                                              <span className="min-w-0 flex-1">
+                                                  <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                      {user.name}
+                                                  </span>
+                                                  <span className="block truncate text-[11px] text-[var(--text)]">
+                                                      {formatLastLogin(user.lastLoginAt)}
+                                                  </span>
+                                              </span>
+                                          </button>
+                                      </li>
+                                  );
+                              })}
+                        <li>
+                            <a
+                                href="#signup"
+                                className="flex h-full min-h-11 w-full items-center justify-center gap-2 rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--code-bg)] px-2.5 py-2 text-xs font-medium text-[var(--text)] no-underline transition-colors hover:border-[var(--accent)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
-                                <span className="relative block h-10 w-10">
-                                    <span
-                                        className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-semibold text-[var(--accent)]"
-                                        aria-hidden="true"
-                                    >
-                                        {user.initials}
-                                    </span>
-                                    {user.active && (
-                                        <span
-                                            aria-hidden="true"
-                                            className="absolute -top-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--code-bg)] bg-[var(--accent)]"
-                                        />
-                                    )}
-                                </span>
-                                <p className="mt-2 w-full truncate text-[13px] font-medium text-[var(--text-h)]">
-                                    {user.name}
-                                </p>
-                                <p className="mt-0.5 w-full truncate text-[11px] text-[var(--text)]">{user.email}</p>
-                                <p className="mt-1 w-full truncate text-[11px] text-[var(--text)]">
-                                    {user.lastSeen}
-                                </p>
-                            </li>
-                        ))}
-                        <li
-                            aria-hidden="true"
-                            className="flex select-none flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--code-bg)] p-3 text-center text-[var(--text)] shadow-[var(--shadow)]"
-                        >
-                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)]">
-                                <svg {...iconProps} aria-hidden="true" width={18} height={18}>
+                                <svg {...iconProps} aria-hidden="true" width={14} height={14}>
                                     <path d="M12 5v14M5 12h14" />
                                 </svg>
-                            </span>
-                            <p className="text-[13px] font-medium">Add account</p>
+                                <span>Add account</span>
+                            </a>
                         </li>
                     </ul>
-                    <p className="mt-2.5 text-xs text-[var(--text)]">
-                        <span className="font-semibold text-[var(--text-h)]">Sign up / Help:</span> These tiles are a
-                        design mock. Real accounts are created on the{" "}
-                        <a
-                            href="#signup"
-                            className="text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                        >
-                            Sign up page
-                        </a>.
-                    </p>
                 </div>
 
                 {/* Divider between recent-login cards and manual entry. */}
@@ -316,6 +357,7 @@ function Login() {
                             <div className="relative">
                                 <input
                                     id="login-password"
+                                    ref={passwordInputRef}
                                     type={showPassword ? "text" : "password"}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
