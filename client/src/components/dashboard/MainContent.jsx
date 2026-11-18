@@ -8,10 +8,14 @@ import RecentActivity from './RecentActivity';
 
 /**
  * The full "main content" area of the user dashboard — everything that
- * sits inside the layout's <main>, independent of Menu/Header/Footer
- * (which a teammate owns separately, per AGENTS.md). Assembling it here
- * means this one component is all that needs dropping into the layout
- * shell once it's ready, rather than wiring seven separate imports into it.
+ * renders inside App.jsx's own <main> for the #home route, independent of
+ * Menu/Header/Footer (which a teammate owns separately, per AGENTS.md).
+ * Rendered as a <div>, not a second <main>, because App.jsx already
+ * supplies the page's <main> landmark — nesting a <main> inside a <main>
+ * is invalid HTML and breaks the single-landmark rule AGENTS.md asks for.
+ * Assembling it here means this one component is all that needs dropping
+ * into the layout shell once it's ready, rather than wiring seven separate
+ * imports into it.
  *
  * The nested wrapper divs and their exact margin/gap values mirror the
  * structure in Main.dc.html (welcome strip → invitations → a "main
@@ -26,7 +30,7 @@ import RecentActivity from './RecentActivity';
  */
 export default function MainContent() {
   return (
-    <main style={{ flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
       <WelcomeStrip
         userName="Amira"
         statusLine="Here's an overview of your work and what needs attention."
@@ -63,9 +67,9 @@ export default function MainContent() {
             <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
             <div aria-hidden="true" style={{ flex: '1 1 220px', minWidth: 220, maxWidth: 280 }} />
           </div>
-          
+
         </div>
       </div>
-    </main>
+    </div>
   );
 }
