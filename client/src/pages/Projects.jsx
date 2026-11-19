@@ -330,7 +330,11 @@ export default function Projects() {
             setSearch(''); // manage mode always shows every project, so the search is cleared
           }}
           aria-pressed={managing}
-          className={`ml-auto min-h-9 whitespace-nowrap hover:text-[var(--accent)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
+          className={`ml-auto min-h-9 whitespace-nowrap rounded-md border px-4 hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${
+            managing
+              ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]' // lit up while manage mode is on
+              : 'border-[var(--border-strong)] text-[var(--text-h)]'
+          } ${focusRing}`}
         >
           {managing ? 'Done Managing' : 'Manage Projects'}
         </button>
