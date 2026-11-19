@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
+import CreateProjectDialog from '../components/CreateProjectDialog';
 import ProjectPopup from '../components/ProjectPopup';
 import ProjectBoard from './ProjectBoard';
 import './Projects.css';
@@ -81,11 +82,7 @@ export default function Projects() {
   const [boardId, setBoardId] = useState(null); // project whose Kanban board is open
   const [search, setSearch] = useState(''); // what is typed in the search box
 
-  // Create form
-  const [showCreate, setShowCreate] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [createError, setCreateError] = useState('');
+  const [showCreate, setShowCreate] = useState(false); // true while the create dialog is open
 
   // Drag and drop (manage mode): which project is being dragged and where it would land
   const [draggingId, setDraggingId] = useState(null);
@@ -138,23 +135,13 @@ export default function Projects() {
   // Closes the popup. The popup's dialog hook gives the focus back to the "+" button by itself.
   const closePopup = () => setSelectedId(null);
 
-  // Create form: sends the new project to the server, then adds it to the bottom of the list.
-  const handleCreate = async (event) => {
-    event.preventDefault();
-    setCreateError('');
-    try {
-      const created = await api('', {
-        method: 'POST',
-        body: JSON.stringify({ name: newName, description: newDescription }),
-      });
-      setProjects([...projects, created]);
-      setNewName('');
-      setNewDescription('');
-      setShowCreate(false);
-      setMessage('Project created.');
-    } catch (err) {
-      setCreateError(err.message);
-    }
+  // Used by the create dialog: sends the new project (with its invites) to the server and adds
+  // it to the bottom of the list. It throws on failure so the dialog can show the message itself.
+  const handleCreate = async (fields) => {
+    const created = await api('', { method: 'POST', body: JSON.stringify(fields) });
+    setProjects([...projects, created]);
+    setShowCreate(false);
+    setMessage('Project created.');
   };
 
   // Opens the edit boxes for a project. field says which box gets the cursor first.
@@ -281,8 +268,8 @@ export default function Projects() {
              The icon is hidden from screen readers, so the words give the button its name. */
           <button
             type="button"
-            onClick={() => setShowCreate(!showCreate)}
-            aria-expanded={showCreate}
+            onClick={() => setShowCreate(true)}
+            aria-haspopup="dialog"
             className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
           >
             Create a New Project
@@ -335,41 +322,7 @@ export default function Projects() {
         </button>
       </div>
 
-      {showCreate && !managing && (
-        <form onSubmit={handleCreate} noValidate className="mt-4 flex w-full max-w-md flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="new-name">Project name</label>
-            <input
-              id="new-name"
-              value={newName}
-              onChange={(event) => setNewName(event.target.value)}
-              maxLength={60}
-              aria-invalid={Boolean(createError)}
-              aria-describedby={createError ? 'create-error' : undefined}
-              className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="new-description">Description (optional)</label>
-            <input
-              id="new-description"
-              value={newDescription}
-              onChange={(event) => setNewDescription(event.target.value)}
-              maxLength={280}
-              className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-            />
-          </div>
-          {createError && (
-            <p id="create-error" role="alert" className="m-0 text-xs text-[var(--danger)]">
-              {createError}
-            </p>
-          )}
-          <div className="flex gap-4">
-            <button type="submit" className={textButton}>Create</button>
-            <button type="button" onClick={() => setShowCreate(false)} className={textButton}>Cancel</button>
-          </div>
-        </form>
-      )}
+      {showCreate && <CreateProjectDialog onCreate={handleCreate} onClose={() => setShowCreate(false)} />}
 
       {/* role="status" and role="alert" make screen readers announce changes */}
       <p role="status" className="sr-only">{message}</p>
