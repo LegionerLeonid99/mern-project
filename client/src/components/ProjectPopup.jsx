@@ -58,7 +58,7 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
       aria-label={`Overview of ${project.name}`}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
-      className={`absolute right-0 top-full z-10 mt-2 w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-[var(--popup-border)] bg-[var(--popup-bg)] p-5 text-left text-sm text-[var(--popup-text)] [text-shadow:var(--popup-text-shadow)] [box-shadow:var(--popup-shadow)] backdrop-blur-sm transition-opacity duration-200 motion-reduce:transition-none ${visible ? 'opacity-100' : 'opacity-0'}`}
+      className={`absolute right-0 top-full z-10 mt-2 w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 text-left text-sm text-[var(--text-h)] shadow-[var(--shadow)] transition-opacity duration-200 motion-reduce:transition-none ${visible ? 'opacity-100' : 'opacity-0'}`}
     >
       {/* Top part: members on the left, task numbers on the right */}
       <div className="grid gap-5 sm:grid-cols-[1fr_auto]">
@@ -124,7 +124,7 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
             <button
               type="button"
               onClick={() => setShowInvite(true)}
-              className={`min-h-9 hover:text-[var(--text)] ${focusRing}`}
+              className={`min-h-9 hover:text-[var(--accent)] ${focusRing}`}
             >
               Invite Someone
             </button>
@@ -149,14 +149,14 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
         <button
           type="button"
           onClick={() => onEnter(project.id)}
-          className={`min-h-11 min-w-32 rounded-md bg-[var(--primary-bg)] px-6 text-white hover:bg-[var(--primary-hover)] ${focusRing}`}
+          className={`min-h-11 min-w-32 rounded-md bg-[var(--accent)] px-6 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
         >
           Enter
         </button>
       </div>
 
       {/* Links to the other pages of this project (built by teammates) */}
-      <nav aria-label="Project pages" className="mt-5 flex gap-4 border-t border-[var(--popup-border)] pt-3 text-xs">
+      <nav aria-label="Project pages" className="mt-5 flex gap-4 border-t border-[var(--border)] pt-3 text-xs">
         <a href="#members" onClick={() => onEnter(project.id, false)} className={focusRing}>Members</a>
         <a href="#archive" onClick={() => onEnter(project.id, false)} className={focusRing}>Archive</a>
         <a href="#prompts" onClick={() => onEnter(project.id, false)} className={focusRing}>Prompt Library</a>

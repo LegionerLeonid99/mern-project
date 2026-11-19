@@ -13,8 +13,8 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 // Tailwind classes used in several places, kept here so the JSX stays readable.
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
-// Text buttons: white, then slightly grey on hover (the finger pointer comes from Projects.css).
-const textButton = `min-h-9 text-[var(--text-h)] hover:text-[var(--text)] ${focusRing}`;
+// Text buttons: heading colour, then the accent colour on hover (the finger pointer comes from Projects.css).
+const textButton = `min-h-9 text-[var(--text-h)] hover:text-[var(--accent)] ${focusRing}`;
 
 // Small helper for talking to the server. Returns the "data" part of our { ok, data } response.
 async function api(path = '', options = {}) {
@@ -279,7 +279,7 @@ export default function Projects() {
       <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {/* Left side: the search box, or a short hint while managing */}
         {managing ? (
-          <div className="text-xs text-[var(--text-dim)]">
+          <div className="text-xs text-[var(--text)]">
             <p>Drag the dots or use Up / Down to reorder.</p>
             <p>Click a name or description to edit it.</p>
           </div>
@@ -313,7 +313,7 @@ export default function Projects() {
               setSearch(''); // manage mode always shows every project, so the search is cleared
             }}
             aria-pressed={managing}
-            className={`min-h-9 whitespace-nowrap hover:text-[var(--text)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
+            className={`min-h-9 whitespace-nowrap hover:text-[var(--accent)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
           >
             {managing ? 'Done Managing' : 'Manage Projects'}
           </button>
@@ -326,7 +326,7 @@ export default function Projects() {
               type="button"
               onClick={() => setShowCreate(!showCreate)}
               aria-expanded={showCreate}
-              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--primary-bg)] px-4 text-white hover:bg-[var(--primary-hover)] ${focusRing}`}
+              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
             >
               Create a New Project
               <PlusIcon />
@@ -482,7 +482,7 @@ export default function Projects() {
                     aria-label={`Overview of ${project.name}`}
                     aria-haspopup="dialog"
                     aria-expanded={selectedId === project.id}
-                    className={`flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--text-h)] hover:text-[var(--text)] ${focusRing}`}
+                    className={`flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--text-h)] hover:text-[var(--accent)] ${focusRing}`}
                   >
                     <PlusIcon />
                   </button>
@@ -512,7 +512,7 @@ export default function Projects() {
                 type="button"
                 onClick={() => startEditing(project, 'description')}
                 aria-label={`Edit description of ${project.name}`}
-                className={`project-description block min-h-6 max-w-full text-left hover:text-[var(--text-h)] ${focusRing}`}
+                className={`project-description block min-h-6 max-w-full text-left hover:text-[var(--accent)] ${focusRing}`}
               >
                 {project.description || 'No description yet.'}
               </button>
