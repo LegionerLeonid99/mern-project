@@ -3,6 +3,7 @@
 // and has a "Manage Projects" mode (edit, reorder, archive, delete).
 
 import { useEffect, useState } from 'react';
+import Breadcrumb from '../components/Breadcrumb';
 import ProjectPopup from '../components/ProjectPopup';
 import ProjectBoard from './ProjectBoard';
 import './Projects.css';
@@ -273,66 +274,66 @@ export default function Projects() {
 
   return (
     <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
-      <h1>Projects</h1>
+      <Breadcrumb trail={[{ label: 'Projects' }]} />
 
-      {/* Toolbar: search on the left, Manage and Create on the right */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {/* Left side: the search box, or a short hint while managing */}
+      {/* Title on the left and the main "Create" button on the right, like the Members page */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1>Projects</h1>
+
+        {/* The create button hides while managing, like the plus buttons */}
+        {!managing && (
+          /* The words and the + are one button, so the whole thing can be clicked.
+             The icon is hidden from screen readers, so the words give the button its name. */
+          <button
+            type="button"
+            onClick={() => setShowCreate(!showCreate)}
+            aria-expanded={showCreate}
+            className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
+          >
+            Create a New Project
+            <PlusIcon />
+          </button>
+        )}
+      </div>
+
+      {/* Toolbar: the long search box (or a short hint while managing) and the Manage button */}
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         {managing ? (
           <div className="text-xs text-[var(--text)]">
             <p>Drag the dots or use Up / Down to reorder.</p>
             <p>Click a name or description to edit it.</p>
           </div>
         ) : (
-          <>
-            {/* Search box (hidden while managing, because reordering needs the full list) */}
-            {projects.length > 0 && (
-              <div>
-                <label htmlFor="project-search" className="sr-only">Search projects by name</label>
-                <input
-                  id="project-search"
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search projects"
-                  className={`min-h-9 w-64 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-                />
-              </div>
-            )}
-          </>
+          /* Search box (hidden while managing, because reordering needs the full list) */
+          projects.length > 0 && (
+            <div className="min-w-48 flex-1">
+              <label htmlFor="project-search" className="sr-only">Search projects by name</label>
+              <input
+                id="project-search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search projects"
+                className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+              />
+            </div>
+          )
         )}
 
-        {/* Right side: the two buttons. ml-auto keeps them on the right even when the search is missing. */}
-        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button
-            type="button"
-            onClick={() => {
-              setManaging(!managing);
-              setEditingId(null);
-              setSelectedId(null);
-              setSearch(''); // manage mode always shows every project, so the search is cleared
-            }}
-            aria-pressed={managing}
-            className={`min-h-9 whitespace-nowrap hover:text-[var(--accent)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
-          >
-            {managing ? 'Done Managing' : 'Manage Projects'}
-          </button>
-
-          {/* The create button hides while managing, like the plus buttons */}
-          {!managing && (
-            /* The words and the + are one button, so the whole thing can be clicked.
-               The icon is hidden from screen readers, so the words give the button its name. */
-            <button
-              type="button"
-              onClick={() => setShowCreate(!showCreate)}
-              aria-expanded={showCreate}
-              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
-            >
-              Create a New Project
-              <PlusIcon />
-            </button>
-          )}
-        </div>
+        {/* ml-auto keeps the button on the right even when the search box is missing. */}
+        <button
+          type="button"
+          onClick={() => {
+            setManaging(!managing);
+            setEditingId(null);
+            setSelectedId(null);
+            setSearch(''); // manage mode always shows every project, so the search is cleared
+          }}
+          aria-pressed={managing}
+          className={`ml-auto min-h-9 whitespace-nowrap hover:text-[var(--accent)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
+        >
+          {managing ? 'Done Managing' : 'Manage Projects'}
+        </button>
       </div>
 
       {showCreate && !managing && (
@@ -400,7 +401,7 @@ export default function Projects() {
               }
             }}
             onDrop={(event) => managing && handleDrop(event, project.id)}
-            className={`pb-5 ${draggingId === project.id ? 'opacity-40' : ''} ${
+            className={`border-b border-[var(--border)] py-5 first:pt-0 last:border-b-0 last:pb-0 ${draggingId === project.id ? 'opacity-40' : ''} ${
               movedId === project.id ? 'moved-flash' : ''
             } ${dropLine(project.id)}`}
           >
