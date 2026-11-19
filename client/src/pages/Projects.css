@@ -39,6 +39,18 @@
   text-align: left;
 }
 
+/* The popup is a <dialog>, which index.css gives the big h2 for the whole app, so its
+   title is sized here (same size and weight as the Kanban popups). */
+.projects-page dialog h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--text-h);
+  letter-spacing: normal;
+}
+
 /* index.css also sets p { margin: 0 }, which cancels Tailwind's margin classes on <p>.
    These classes give the spacing back. */
 .projects-page .project-meta {

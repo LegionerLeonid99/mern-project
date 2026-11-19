@@ -135,13 +135,8 @@ export default function Projects() {
       .catch((err) => setError(err.message));
   };
 
-  // Closes the popup. returnFocus is true when it was closed with the keyboard (Escape),
-  // so the focus goes back to the "+" button the user came from.
-  const closePopup = (returnFocus) => {
-    const closingId = selectedId;
-    setSelectedId(null);
-    if (returnFocus) document.getElementById(`plus-${closingId}`)?.focus();
-  };
+  // Closes the popup. The popup's dialog hook gives the focus back to the "+" button by itself.
+  const closePopup = () => setSelectedId(null);
 
   // Create form: sends the new project to the server, then adds it to the bottom of the list.
   const handleCreate = async (event) => {
@@ -477,9 +472,9 @@ export default function Projects() {
                 )}
               </div>
 
-              {/* The + button (hidden while managing). The popup opens right under it. */}
+              {/* The + button (hidden while managing). It opens the popup in the middle of the page. */}
               {!managing && (
-                <div className="relative">
+                <div>
                   <button
                     type="button"
                     id={`plus-${project.id}`}
