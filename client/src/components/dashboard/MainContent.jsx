@@ -7,26 +7,19 @@ import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
 
 /**
- * The full "main content" area of the user dashboard — everything that
- * renders inside App.jsx's own <main> for the #home route, independent of
- * Menu/Header/Footer (which a teammate owns separately, per AGENTS.md).
- * Rendered as a <div>, not a second <main>, because App.jsx already
- * supplies the page's <main> landmark — nesting a <main> inside a <main>
- * is invalid HTML and breaks the single-landmark rule AGENTS.md asks for.
- * Assembling it here means this one component is all that needs dropping
- * into the layout shell once it's ready, rather than wiring seven separate
- * imports into it.
+ * Renders the full #home dashboard body inside App.jsx's own <main>
+ * (Menu/Header/Footer are rendered separately by App.jsx, not here).
+ * Uses a <div> rather than a second <main>, since App.jsx already
+ * provides the page's single <main> landmark.
  *
- * The nested wrapper divs and their exact margin/gap values mirror the
- * structure in Main.dc.html (welcome strip → invitations → a "main
- * column" div → an inner flex-column holding the stat cards row, the
- * two-column "For you" + sidebar row, and now Recent Activity as its own
- * full-width row below that) — reproduced here rather than flattened, so
- * the spacing matches the wireframe exactly.
+ * Layout: WelcomeStrip and InvitationsBar stack first, then a flex
+ * column holding StatCardsRow, a two-column row (ForYouSection on the
+ * left, ProjectProgressCard + UpcomingCard stacked on the right), and
+ * finally RecentActivity as its own full-width row underneath.
  *
- * userName/statusLine and all the event/project data passed down stay
- * hardcoded here for now, same reason as in the individual components:
- * no backend routes exist yet for users, invitations, projects or tasks.
+ * userName/statusLine and the invitation/project data passed down are
+ * hardcoded for now — no backend routes exist yet for users,
+ * invitations, projects or tasks.
  */
 export default function MainContent() {
   return (
@@ -34,7 +27,6 @@ export default function MainContent() {
       <WelcomeStrip
         userName="Amira"
         statusLine="Here's an overview of your work and what needs attention."
-        onNewTaskClick={() => console.log('New task clicked')}
       />
 
       <InvitationsBar
