@@ -5,14 +5,13 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const { EMAIL_PATTERN, cleanInviteEmails } = require('../utils/inviteEmails');
 
 const router = express.Router();
 
 // TEMPORARY: login is not built yet, so everyone is this demo user.
 // When login is merged, replace this with the real logged-in user.
 const CURRENT_USER = { name: 'Demo User', email: 'demo@example.com' };
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Makes an error that carries an HTTP status code (e.g. 404). The handler at the bottom sends it.
 function httpError(status, message) {
@@ -38,9 +37,9 @@ async function findMyProject(id) {
 // We only look the model up by name when a request comes in. If it does not exist yet,
 // we use the placeholder numbers saved on the project. If her model uses other names,
 // change the four constants below (nothing else needs to change).
-const TASK_MODEL_NAME = 'KanbanTask';
-const TASK_PROJECT_FIELD = 'projectId'; // field that holds the project's id (saved as text)
-const TASK_STATUS_FIELD = 'status'; // "todo", "in-progress", "review" or "done"
+const TASK_MODEL_NAME = 'Task';
+const TASK_PROJECT_FIELD = 'project'; // field that holds the project's _id
+const TASK_STATUS_FIELD = 'status'; // e.g. "TO DO", "IN PROGRESS", "REVIEW", "DONE"
 const TASK_DUE_FIELD = 'dueDate';
 
 // Returns a Map of projectId -> { total, done, overdue } using ONE database query for all projects.
@@ -119,10 +118,14 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/projects : create a project. The creator becomes the owner.
+// The body can also hold invites: a list of emails to invite straight away (no email is sent yet).
 router.post('/', async (req, res) => {
-  const { name, description } = req.body;
+  const { name, description, invites } = req.body;
   const problem = checkProjectText(name, description);
   if (problem) throw httpError(400, problem);
+
+  const invited = cleanInviteEmails(invites, CURRENT_USER.email);
+  if (invited.error) throw httpError(400, invited.error);
 
   // New projects go to the bottom of the list.
   const count = await Project.countDocuments({ 'members.email': CURRENT_USER.email, archived: false });
@@ -132,6 +135,7 @@ router.post('/', async (req, res) => {
     description,
     order: count,
     members: [{ name: CURRENT_USER.name, email: CURRENT_USER.email, role: 'owner' }],
+    invites: invited.emails,
   });
   res.status(201).json({ ok: true, data: await formatOne(project) });
 });
