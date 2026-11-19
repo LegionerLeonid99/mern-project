@@ -13,6 +13,7 @@ app.use(express.json());
 const createKanbanRouter = require('./kanban/router');
 const kanbanModels = require('./kanban/models');
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
+app.use('/api/projects', projectRoutes); // ADDED by Gustas
 
 app.get('/', (req, res) => {
   res.send('Server is running');
