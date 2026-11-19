@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import ProjectPopup from '../components/ProjectPopup';
+import ProjectBoard from './ProjectBoard';
 import './Projects.css';
 
 // Where the Express server runs. Set VITE_API_URL in client/.env to change it.
@@ -76,6 +77,7 @@ export default function Projects() {
   const [message, setMessage] = useState(''); // read out by screen readers
   const [managing, setManaging] = useState(false); // true while "Manage Projects" is on
   const [selectedId, setSelectedId] = useState(null); // project shown in the popup
+  const [boardId, setBoardId] = useState(null); // project whose Kanban board is open
   const [search, setSearch] = useState(''); // what is typed in the search box
 
   // Create form
@@ -114,10 +116,22 @@ export default function Projects() {
     }
   };
 
-  // Remembers which project was picked so the other pages can use it, then opens the board.
+  // Remembers which project was picked so the other pages can use it, then opens its board.
   const enterProject = (id, goToBoard = true) => {
     localStorage.setItem('activeProjectId', id);
-    if (goToBoard) window.location.assign('#tasksitems');
+    if (goToBoard) {
+      setSelectedId(null); // close the popup so it is not still open when we come back
+      setBoardId(id);
+    }
+  };
+
+  // Goes back from the board to the list. The projects are loaded again because
+  // tasks may have been added, finished or become overdue while the board was open.
+  const closeBoard = () => {
+    setBoardId(null);
+    api()
+      .then(setProjects)
+      .catch((err) => setError(err.message));
   };
 
   // Closes the popup. returnFocus is true when it was closed with the keyboard (Escape),
@@ -251,8 +265,14 @@ export default function Projects() {
       : '[box-shadow:0_3px_0_0_var(--accent)]';
   };
 
+  // When a project has been entered, show its board instead of the list.
+  const boardProject = projects.find((project) => project.id === boardId);
+  if (boardProject) {
+    return <ProjectBoard project={boardProject} onBack={closeBoard} />;
+  }
+
   return (
-    <main className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
+    <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
       <h1>Projects</h1>
 
       {/* Toolbar: search on the left, Manage and Create on the right */}
@@ -527,6 +547,6 @@ export default function Projects() {
         ))}
       </ul>
 
-    </main>
+    </div>
   );
 }
