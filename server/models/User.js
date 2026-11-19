@@ -23,7 +23,18 @@ const userSchema = new mongoose.Schema(
     },
 
     // bcrypt hash. select: false keeps it out of normal queries (safer for APIs).
-    passwordHash: { type: String, required: true, select: false },
+    // Optional for accounts authenticated via OAuth (Cardiff GitLab / GitHub).
+    passwordHash: {
+      type: String,
+      required() {
+        return !this.gitlabId && !this.githubId;
+      },
+      select: false,
+    },
+
+    // External OAuth provider IDs (sparse unique so local accounts without them stay valid).
+    gitlabId: { type: String, unique: true, sparse: true },
+    githubId: { type: String, unique: true, sparse: true },
 
     // Updated on every successful sign-in (shown on "Recent logins" later).
     lastLoginAt: { type: Date, default: null },
@@ -46,6 +57,7 @@ userSchema.methods.setPassword = async function setPassword(plainPassword) {
 
 // Checks a plain password against the saved hash.
 userSchema.methods.checkPassword = function checkPassword(plainPassword) {
+  if (!this.passwordHash || typeof plainPassword !== 'string') return Promise.resolve(false);
   return bcrypt.compare(plainPassword, this.passwordHash);
 };
 

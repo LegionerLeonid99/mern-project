@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchRecentUsers, getSession, saveSession, signIn } from "../api/auth";
+import { fetchOAuthProviders, fetchRecentUsers, getSession, oauthStartUrl, saveSession, signIn } from "../api/auth";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -91,6 +91,11 @@ function getInitialTheme() {
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+function readOAuthErrorFromHash() {
+    const query = window.location.hash.split("?")[1] || "";
+    return new URLSearchParams(query).get("oauthError") || "";
+}
+
 function Login() {
     const existingSession = getSession(); // a saved session keeps you signed in
     const [email, setEmail] = useState(existingSession?.user?.email || "");
@@ -98,15 +103,32 @@ function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
-    const [status, setStatus] = useState(() =>
-        existingSession?.user
+    const [status, setStatus] = useState(() => {
+        const oauthError = readOAuthErrorFromHash();
+        if (oauthError) return oauthError;
+        return existingSession?.user
             ? `You are already signed in as ${existingSession.user.name}. Sign in again to switch accounts.`
-            : "Sign in with your CM6311 account, or create a new one below."
-    );
+            : "Sign in with your CM6311 account, or create a new one below.";
+    });
+    const [providers, setProviders] = useState(null);
     const [recentUsers, setRecentUsers] = useState([]);
     const [loadingRecent, setLoadingRecent] = useState(true);
     const passwordInputRef = useRef(null);
     const [theme, setTheme] = useState(getInitialTheme);
+
+    useEffect(() => {
+        if (window.location.hash.includes("oauthError=")) {
+            window.history.replaceState(null, "", "#login");
+        }
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetchOAuthProviders({ signal: controller.signal })
+            .then((data) => setProviders(data))
+            .catch(() => {});
+        return () => controller.abort();
+    }, []);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -436,13 +458,17 @@ function Login() {
                     <div className="mt-3 grid grid-cols-2 gap-2.5">
                         {[
                             {
-                                label: "GitLab",
+                                id: "gitlab",
+                                defaultLabel: "Cardiff GitLab",
+                                defaultHost: "git.cardiff.ac.uk",
                                 path: (
                                     <path d="m22 13.3-1-3.1-2-6.2a.5.5 0 0 0-.9 0l-2 6.2H7.9l-2-6.2a.5.5 0 0 0-.9 0l-2 6.2-1 3.1a1 1 0 0 0 .4 1.1L12 21l9.6-6.6a1 1 0 0 0 .4-1.1Z" />
                                 ),
                             },
                             {
-                                label: "GitHub",
+                                id: "github",
+                                defaultLabel: "GitHub",
+                                defaultHost: "github.com",
                                 path: (
                                     <>
                                         <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
@@ -450,20 +476,26 @@ function Login() {
                                     </>
                                 ),
                             },
-                        ].map((provider) => (
-                            <button
-                                key={provider.label}
-                                type="button"
-                                onClick={() => setStatus(`${provider.label} sign-in is not connected yet.`)}
-                                aria-label={`Continue with ${provider.label}`}
-                                className="flex min-h-10 items-center justify-center gap-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                            >
-                                <svg {...iconProps} aria-hidden="true" strokeWidth={1.6}>
-                                    {provider.path}
-                                </svg>
-                                <span>{provider.label}</span>
-                            </button>
-                        ))}
+                        ].map((provider) => {
+                            const meta = providers?.[provider.id];
+                            const label = meta?.label || provider.defaultLabel;
+                            const host = meta?.baseUrl ? meta.baseUrl.replace(/^https?:\/\//, "") : provider.defaultHost;
+                            return (
+                                <button
+                                    key={provider.id}
+                                    type="button"
+                                    onClick={() => window.location.assign(oauthStartUrl(provider.id, "login"))}
+                                    title={`Sign in via ${host}`}
+                                    aria-label={`Continue with ${label}`}
+                                    className="flex min-h-10 items-center justify-center gap-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    <svg {...iconProps} aria-hidden="true" strokeWidth={1.6}>
+                                        {provider.path}
+                                    </svg>
+                                    <span>{label}</span>
+                                </button>
+                            );
+                        })}
                     </div>
 
                     <p

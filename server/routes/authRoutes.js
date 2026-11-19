@@ -6,6 +6,17 @@ const express = require('express');
 const crypto = require('crypto');
 const User = require('../models/User');
 const { signToken, requireAuth } = require('../middleware/auth');
+const {
+  getOAuthConfig,
+  createState,
+  consumeState,
+  createExchangeCode,
+  consumeExchangeCode,
+  buildAuthorizeUrl,
+  buildClientRedirect,
+  normalizeOAuthName,
+  fetchProviderProfile,
+} = require('../utils/oauth');
 
 const router = express.Router();
 
@@ -152,6 +163,128 @@ router.post('/reset-password', async (req, res) => {
   user.lastLoginAt = new Date();
   await user.save();
   res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
+});
+
+// GET /api/auth/providers : public OAuth provider metadata (no secrets).
+router.get('/providers', (req, res) => {
+  const gitlab = getOAuthConfig('gitlab');
+  const github = getOAuthConfig('github');
+  res.json({
+    ok: true,
+    data: {
+      gitlab: {
+        configured: gitlab.configured,
+        label: gitlab.label,
+        baseUrl: gitlab.baseUrl,
+        callbackUrl: gitlab.redirectUri,
+      },
+      github: {
+        configured: github.configured,
+        label: github.label,
+        baseUrl: github.baseUrl,
+        callbackUrl: github.redirectUri,
+      },
+    },
+  });
+});
+
+// POST /api/auth/oauth/exchange : redeem a short-lived one-time code for { user, token }.
+router.post('/oauth/exchange', (req, res) => {
+  const { code } = req.body || {};
+  const exchanged = consumeExchangeCode(code);
+  if (!exchanged) {
+    throw httpError(400, 'That sign-in link has expired. Please try again.');
+  }
+  res.json({ ok: true, data: { user: exchanged.user, token: exchanged.token } });
+});
+
+// GET /api/auth/:provider : start OAuth 2.0 flow with Cardiff GitLab or GitHub.
+router.get('/:provider', (req, res) => {
+  const provider = String(req.params.provider || '').toLowerCase();
+  if (provider !== 'gitlab' && provider !== 'github') {
+    throw httpError(404, 'OAuth provider not supported.');
+  }
+  const returnTo = req.query.from === 'signup' ? 'signup' : 'login';
+  const config = getOAuthConfig(provider);
+  if (!config.configured) {
+    res.redirect(
+      buildClientRedirect(config.clientUrl, returnTo, {
+        oauthError: `${config.label} OAuth is not configured yet. Add ${provider.toUpperCase()}_CLIENT_ID and ${provider.toUpperCase()}_CLIENT_SECRET to server/.env (callback URL: ${config.redirectUri}).`,
+      })
+    );
+    return;
+  }
+  const state = createState(provider, returnTo);
+  res.redirect(buildAuthorizeUrl(config, state));
+});
+
+// GET /api/auth/:provider/callback : exchange OAuth code, sign in or register user, redirect to client.
+router.get('/:provider/callback', async (req, res) => {
+  const provider = String(req.params.provider || '').toLowerCase();
+  if (provider !== 'gitlab' && provider !== 'github') {
+    throw httpError(404, 'OAuth provider not supported.');
+  }
+  const config = getOAuthConfig(provider);
+  const stateEntry = consumeState(req.query.state, provider);
+  if (!stateEntry) {
+    res.redirect(
+      buildClientRedirect(config.clientUrl, 'login', {
+        oauthError: 'Sign-in session expired or state mismatch. Please try again.',
+      })
+    );
+    return;
+  }
+
+  const { returnTo } = stateEntry;
+  if (req.query.error) {
+    const desc = req.query.error_description || req.query.error;
+    res.redirect(
+      buildClientRedirect(config.clientUrl, returnTo, {
+        oauthError: `${config.label} authorization was cancelled (${desc}).`,
+      })
+    );
+    return;
+  }
+
+  if (!req.query.code || !config.configured) {
+    res.redirect(
+      buildClientRedirect(config.clientUrl, returnTo, {
+        oauthError: `Missing authorization code from ${config.label}. Please try again.`,
+      })
+    );
+    return;
+  }
+
+  try {
+    const profile = await fetchProviderProfile(provider, config, req.query.code);
+    const idField = provider === 'gitlab' ? 'gitlabId' : 'githubId';
+    const email = String(profile.email).trim().toLowerCase();
+
+    let user = await User.findOne({ $or: [{ [idField]: profile.providerId }, { email }] });
+    if (user) {
+      user[idField] = profile.providerId;
+      user.lastLoginAt = new Date();
+      await user.save();
+    } else {
+      user = new User({
+        name: normalizeOAuthName(profile.name, email),
+        email,
+        [idField]: profile.providerId,
+        lastLoginAt: new Date(),
+      });
+      await user.save();
+    }
+
+    const token = signToken(user);
+    const exchangeCode = createExchangeCode({ user: user.toPublic(), token });
+    res.redirect(buildClientRedirect(config.clientUrl, 'oauth', { code: exchangeCode }));
+  } catch (err) {
+    res.redirect(
+      buildClientRedirect(config.clientUrl, returnTo, {
+        oauthError: err.message || `${config.label} sign-in failed. Please try again.`,
+      })
+    );
+  }
 });
 
 // Error handler for everything above (Express 5 forwards async errors here).

@@ -116,3 +116,33 @@ export async function resetPassword(token, password) {
   saveSession({ user: data.user, token: data.token }, true);
   return data;
 }
+
+export function oauthStartUrl(provider, from = 'login') {
+  return `${API_BASE}/api/auth/${encodeURIComponent(provider)}?from=${encodeURIComponent(from)}`;
+}
+
+// GET /api/auth/providers -> { gitlab: {...}, github: {...} }
+export async function fetchOAuthProviders({ signal } = {}) {
+  return request('/providers', { signal });
+}
+
+const inFlightExchanges = new Map();
+
+// POST /api/auth/oauth/exchange -> { user, token }
+export async function exchangeOAuthCode(code, remember = true) {
+  if (!code) throw new Error('Missing OAuth sign-in code.');
+  if (inFlightExchanges.has(code)) {
+    return inFlightExchanges.get(code);
+  }
+  const promise = request('/oauth/exchange', { method: 'POST', body: { code } })
+    .then((data) => {
+      saveSession({ user: data.user, token: data.token }, remember);
+      return data;
+    })
+    .catch((err) => {
+      inFlightExchanges.delete(code);
+      throw err;
+    });
+  inFlightExchanges.set(code, promise);
+  return promise;
+}

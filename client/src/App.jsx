@@ -14,6 +14,7 @@ import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
 import ForgotPassword from './pages/ForgotPassword'
+import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
 import { usePreferences } from './utils/preferences'
 
@@ -21,6 +22,7 @@ const pages = {
   home: MainContent,
   login: Login,
   signup: Signup,
+  oauth: OAuthCallback,
   forgot: ForgotPassword,
   resetpassword: ResetPassword,
   projects: Projects,
@@ -32,7 +34,7 @@ const pages = {
   preferences: Preferences,
 }
 
-const chromePages = new Set(['login', 'signup', 'forgot', 'resetpassword'])
+const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
 
 function resolvePageKey(fallback = 'home') {
   const raw = window.location.hash.slice(1)
