@@ -433,37 +433,35 @@ function Login() {
                         <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
 
-                    <div className="mt-3 flex items-center justify-center gap-3">
+                    <div className="mt-3 grid grid-cols-2 gap-2.5">
                         {[
                             {
-                                label: "Google",
+                                label: "GitLab",
                                 path: (
-                                    <path d="M12 11.2v2.6h4.1a4.2 4.2 0 0 1-4.1 3.2 5.2 5.2 0 1 1 0-10.4c1.3 0 2.5.5 3.4 1.3l1.7-1.7A7.2 7.2 0 1 0 12 19.2a6.6 6.6 0 0 0 6.9-6.6c0-.5 0-.9-.1-1.4Z" />
+                                    <path d="m22 13.3-1-3.1-2-6.2a.5.5 0 0 0-.9 0l-2 6.2H7.9l-2-6.2a.5.5 0 0 0-.9 0l-2 6.2-1 3.1a1 1 0 0 0 .4 1.1L12 21l9.6-6.6a1 1 0 0 0 .4-1.1Z" />
                                 ),
                             },
                             {
-                                label: "Facebook",
+                                label: "GitHub",
                                 path: (
-                                    <path d="M13.5 21v-7h2.4l.4-2.9h-2.8V9.3c0-.8.2-1.4 1.4-1.4h1.5V5.2c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.8v2.2H8v2.9h2.5v7Z" />
+                                    <>
+                                        <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+                                        <path d="M9 18c-4.51 2-5-2-7-2" />
+                                    </>
                                 ),
                             },
-                            {
-                                label: "X",
-                                path: (
-                                    <path d="M4 4l7.1 9.3L4.4 20h2.5l5.3-5.6L16.5 20H20l-7.4-9.7L19.4 4h-2.5l-5 5.3L7.5 4Z" />
-                                ),
-                            },
-                        ].map((social) => (
+                        ].map((provider) => (
                             <button
-                                key={social.label}
+                                key={provider.label}
                                 type="button"
-                                onClick={() => setStatus(`${social.label} sign-in is not connected yet — mock screen.`)}
-                                aria-label={`Continue with ${social.label}`}
-                                className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                onClick={() => setStatus(`${provider.label} sign-in is not connected yet.`)}
+                                aria-label={`Continue with ${provider.label}`}
+                                className="flex min-h-10 items-center justify-center gap-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
-                                <svg {...iconProps} aria-hidden="true" strokeWidth={1.4}>
-                                    {social.path}
+                                <svg {...iconProps} aria-hidden="true" strokeWidth={1.6}>
+                                    {provider.path}
                                 </svg>
+                                <span>{provider.label}</span>
                             </button>
                         ))}
                     </div>
