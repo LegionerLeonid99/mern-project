@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 
 // Line icons, 16px, stroke inherits currentColor (Toolfolio.com sidebar style)
@@ -49,10 +50,8 @@ const membersIcon = (
     </svg>
 );
 
-const projectsList = [
-    { id: "project-a", name: "Project A", badge: "A" },
-    { id: "project-b", name: "Project B", badge: "B" },
-];
+// Real projects are loaded from the Projects API instead of hardcoded examples.
+const API_URL = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "http://localhost:5000").replace(/\/$/, "");
 
 const projectNavItems = [
     { id: "home", label: "Home", icon: homeIcon },
@@ -75,9 +74,38 @@ function Menu() {
     const [active, setActive] = useState(initialTab);
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
+    const [projectsList, setProjectsList] = useState([]);
+    const [projectsError, setProjectsError] = useState("");
     const [selectedProject, setSelectedProject] = useState(null);
     const [projectTab, setProjectTab] = useState("home");
     const [theme, setTheme] = useState(getInitialTheme);
+
+    useEffect(() => {
+        let cancelled = false;
+        async function loadProjects() {
+            try {
+                const response = await fetch(`${API_URL}/api/projects`);
+                const json = await response.json();
+                if (!response.ok || !json.ok || !Array.isArray(json.data)) {
+                    throw new Error(json.error || "Could not load projects.");
+                }
+                if (cancelled) return;
+                const loaded = json.data.map((project) => ({
+                    id: project.id || project._id,
+                    name: project.name,
+                    badge: (project.name || "P").trim().charAt(0).toUpperCase(),
+                }));
+                setProjectsList(loaded);
+                const activeId = localStorage.getItem("activeProjectId");
+                setSelectedProject(loaded.find((project) => project.id === activeId) || null);
+                setProjectsError("");
+            } catch (error) {
+                if (!cancelled) setProjectsError(error.message || "Could not load projects.");
+            }
+        }
+        loadProjects();
+        return () => { cancelled = true; };
+    }, []);
 
     useEffect(() => {
         document.documentElement.dataset.theme = theme;
@@ -113,8 +141,10 @@ function Menu() {
     };
 
     const selectProject = (project) => {
+        localStorage.setItem("activeProjectId", project.id);
         setSelectedProject(project);
         setProjectTab("home");
+        window.location.hash = "#tasksitems";
     };
 
     const rowClass = (isActive) =>
@@ -208,7 +238,13 @@ function Menu() {
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => setProjectTab(item.id)}
+                                    onClick={() => {
+                                        setProjectTab(item.id);
+                                        // ADDED: open Members page
+                                        if (item.id === "members") {
+                                            window.location.hash = "#members";
+                                        }
+                                    }}
                                     title={item.label}
                                     aria-label={item.label}
                                     aria-current={projectTab === item.id ? "page" : undefined}
@@ -242,7 +278,13 @@ function Menu() {
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => setProjectTab(item.id)}
+                                    onClick={() => {
+                                        setProjectTab(item.id);
+                                        // ADDED: open Members page
+                                        if (item.id === "members") {
+                                            window.location.hash = "#members";
+                                        }
+                                    }}
                                     aria-current={projectTab === item.id ? "page" : undefined}
                                     className={rowClass(projectTab === item.id)}
                                 >
@@ -347,6 +389,9 @@ function Menu() {
                                 </button>
                             </div>
 
+                            {projectsError && (
+                                <p role="alert" className="px-3 py-2 text-xs text-[var(--danger)]">{projectsError}</p>
+                            )}
                             {projectsOpen && (
                                 <div className="py-0.5">
                                     {projectsList.map((project) => (
@@ -388,7 +433,7 @@ function Menu() {
                     {theme === "dark" ? (
                         <svg {...iconProps} aria-hidden="true">
                             <circle cx="12" cy="12" r="4" />
-                            <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                            <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
                         </svg>
                     ) : (
                         <svg {...iconProps} aria-hidden="true">

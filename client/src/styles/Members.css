@@ -3,10 +3,10 @@
 
 .members-page {
   width: 100%;
-  min-height: 100vh;
-  padding: 28px 24px 40px;
-  background-color: #ffffff;
-  color: #111111;
+  min-height: auto;
+  padding: 16px 24px 32px;
+  background-color: var(--code-bg);
+  color: var(--text-h);
   text-align: left;
   box-sizing: border-box;
 }
@@ -30,7 +30,7 @@
 
 .members-page .members-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   width: 100%;
   gap: 24px;
@@ -50,18 +50,19 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 14px;
-  color: #777777;
+  margin-top: 0;
+  margin-bottom: 10px;
+  color: var(--text);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .members-page .members-breadcrumb-divider {
-  color: #aaaaaa;
+  color: var(--text);
 }
 
 .members-page .members-breadcrumb-current {
-  color: #111111;
+  color: var(--text-h);
   font-weight: 500;
 }
 
@@ -79,10 +80,10 @@
   padding: 0;
   font-family: inherit;
   font-size: 24px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.5px;
-  color: #111111;
+  color: var(--text-h);
   text-align: left;
 }
 
@@ -92,8 +93,8 @@
   justify-content: center;
   padding: 4px 9px;
   border-radius: 999px;
-  background-color: #f3f4f6;
-  color: #555555;
+  background-color: var(--social-bg);
+  color: var(--text);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
@@ -105,7 +106,7 @@
   padding: 0;
   font-size: 14px;
   line-height: 1.5;
-  color: #555555;
+  color: var(--text);
   text-align: left;
 }
 
@@ -134,7 +135,7 @@
   margin: 0;
   padding: 0;
   transform: translateY(-50%);
-  color: #777777;
+  color: var(--text);
   pointer-events: none;
 }
 
@@ -144,10 +145,10 @@
   height: 38px;
   margin: 0;
   padding: 8px 12px 8px 38px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background-color: #ffffff;
-  color: #111111;
+  background-color: var(--bg);
+  color: var(--text-h);
   font-family: inherit;
   font-size: 13px;
   line-height: normal;
@@ -157,12 +158,12 @@
 }
 
 .members-page .members-search input::placeholder {
-  color: #999999;
+  color: var(--text);
 }
 
 .members-page .members-search input:focus {
-  border-color: #166534;
-  box-shadow: 0 0 0 3px rgba(22, 101, 52, 0.1);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
 }
 
 /* Invite button */
@@ -194,7 +195,7 @@
 }
 
 .members-page .members-invite-button:focus-visible {
-  outline: 2px solid #166534;
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -212,10 +213,10 @@
   gap: 12px;
   margin-top: 16px;
   padding: 12px 14px;
-  border: 1px solid #bbf7d0;
+  border: 1px solid var(--accent-border);
   border-radius: 8px;
-  background-color: #f0fdf4;
-  color: #166534;
+  background-color: var(--accent-bg);
+  color: var(--text-h);
   font-size: 13px;
   text-align: left;
 }
@@ -235,10 +236,10 @@
 
 .members-page .members-table-section {
   width: 100%;
-  margin-top: 48px;
-  border: 1px solid #e5e7eb;
+  margin-top: 24px;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background-color: #ffffff;
+  background-color: var(--bg);
   box-shadow: none;
   text-align: left;
 }
@@ -249,7 +250,7 @@
   border: none;
   border-radius: 0;
   box-shadow: none;
-  background-color: #ffffff;
+  background-color: var(--bg);
 }
 
 /* Members table */
@@ -259,8 +260,8 @@
   border: none;
   border-collapse: collapse;
   border-spacing: 0;
-  background-color: #ffffff;
-  color: #111111;
+  background-color: var(--bg);
+  color: var(--text-h);
   text-align: left;
 }
 
@@ -269,9 +270,9 @@
 .members-page .members-table-section th {
   padding: 12px 16px;
   border: none;
-  border-bottom: 1px solid #e5e7eb;
-  background-color: #ffffff;
-  color: #444444;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--text);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.6px;
@@ -284,9 +285,9 @@
 .members-page .members-table-section td {
   padding: 12px 16px;
   border: none;
-  border-bottom: 1px solid #eeeeee;
-  background-color: #ffffff;
-  color: #222222;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--text-h);
   font-size: 13px;
   vertical-align: middle;
 }
@@ -297,7 +298,7 @@
 
 .members-page .members-table-section tbody tr:hover,
 .members-page .members-table-section tbody tr:hover td {
-  background-color: #ffffff;
+  background-color: var(--social-bg);
 }
 
 .members-page .members-table-section tbody tr:last-child td {
@@ -314,7 +315,7 @@
   border: none;
   border-radius: 2px;
   background: transparent;
-  color: #111111;
+  color: var(--text-h);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -325,13 +326,13 @@
 }
 
 .members-page .members-table-section button.member-name-link:hover {
-  color: #166534;
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 .members-page .members-table-section button.member-name-link:focus-visible {
-  outline: 2px solid #166534;
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -344,9 +345,9 @@
 
 .members-page .role-developer,
 .members-page .role-observer {
-  background-color: #ffffff;
-  color: #333333;
-  border: 1px solid #e5e7eb;
+  background-color: var(--bg);
+  color: var(--text-h);
+  border: 1px solid var(--border);
 }
 
 /* Table action buttons */
@@ -357,7 +358,7 @@
 }
 
 .members-page .members-table-section button:focus-visible {
-  outline: 2px solid #166534;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -365,7 +366,7 @@
 
 @media (max-width: 768px) {
   .members-page {
-    padding: 24px 16px 36px;
+    padding: 16px;
   }
 
   .members-page .members-header {
@@ -386,7 +387,7 @@
   }
 
   .members-page .members-table-section {
-    margin-top: 28px;
+    margin-top: 20px;
   }
 }
 
@@ -394,7 +395,7 @@
 
 @media (max-width: 480px) {
   .members-page {
-    padding: 20px 12px 32px;
+    padding: 12px 12px 24px;
   }
 
   .members-page .members-heading {
@@ -421,6 +422,73 @@
   }
 
   .members-page .members-table-section {
-    margin-top: 24px;
+    margin-top: 16px;
   }
+}
+
+/* Shared light and dark theme support */
+
+.members-page .members-table-section > div {
+  background-color: var(--bg);
+}
+
+.members-page .members-table-section tbody tr:hover td {
+  background-color: var(--social-bg);
+}
+
+/* Fixed Tailwind text colours inside MembersTable */
+
+:root[data-theme="dark"]
+.members-page
+.members-table-section
+[class*="text-gray-"],
+:root[data-theme="dark"]
+.members-page
+.members-table-section
+[class*="text-slate-"] {
+  color: var(--text);
+}
+
+/* Action buttons in dark mode */
+
+:root[data-theme="dark"]
+.members-page
+.members-table-section
+button:not(.member-name-link) {
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"]
+.members-page
+.members-table-section
+button.member-name-link {
+  color: var(--text-h);
+  background: transparent;
+}
+
+/* Badge classes from MemberRoleBadge keep their role colours. */
+/* Invite member modal - dark mode support */
+
+:root[data-theme="dark"] .members-page [role="dialog"],
+:root[data-theme="dark"] .members-page [aria-modal="true"] {
+  background-color: var(--bg);
+  color: var(--text-h);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .members-page [role="dialog"] h2,
+:root[data-theme="dark"] .members-page [role="dialog"] label,
+:root[data-theme="dark"] .members-page [role="dialog"] p {
+  color: var(--text-h);
+}
+
+:root[data-theme="dark"] .members-page [role="dialog"] input,
+:root[data-theme="dark"] .members-page [role="dialog"] select {
+  background-color: var(--bg);
+  color: var(--text-h);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .members-page [role="dialog"] input::placeholder {
+  color: var(--text);
 }
