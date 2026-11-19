@@ -15,11 +15,17 @@ const projectSchema = new mongoose.Schema(
     order: { type: Number, default: 0 },
 
     // The people in the project. The creator is saved as the "owner".
+    // The role list holds every role already saved in the shared database by the team.
+    // When the team agrees the final roles, we can change this one list.
     members: [
       {
         name: { type: String, required: true },
         email: { type: String, required: true, trim: true, lowercase: true },
-        role: { type: String, enum: ['owner', 'member'], default: 'member' },
+        role: {
+          type: String,
+          enum: ['owner', 'admin', 'developer', 'observer', 'designer', 'tester', 'member'],
+          default: 'member',
+        },
         _id: false,
       },
     ],
