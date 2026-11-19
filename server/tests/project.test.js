@@ -73,3 +73,14 @@ test('getTaskStats and canBeDeleted: can use real counts passed in', () => {
   assert.deepEqual(project.getTaskStats(counts), { total: 6, onTrack: 3, overdue: 1 });
   assert.equal(project.canBeDeleted(counts), false);
 });
+
+test('validation: roles the team already saved are accepted, unknown roles are rejected', async () => {
+  // These roles are in the shared database, so saving such a project must not fail.
+  for (const role of ['owner', 'admin', 'developer', 'observer', 'designer', 'tester', 'member']) {
+    await makeProject({ members: [{ name: 'A', email: 'a@test.com', role }] }).validate();
+  }
+  await assert.rejects(
+    makeProject({ members: [{ name: 'A', email: 'a@test.com', role: 'banana' }] }).validate(),
+    (error) => Boolean(error.errors['members.0.role'])
+  );
+});
