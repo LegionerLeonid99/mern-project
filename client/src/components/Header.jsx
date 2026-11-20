@@ -275,11 +275,11 @@ function Header({ page, currentUserRole }) {
 
     const matches = normalizedQuery
         ? searchableItems.filter(
-              (item) =>
-                  item.label.toLowerCase().includes(normalizedQuery) ||
-                  item.category.toLowerCase().includes(normalizedQuery) ||
-                  item.blurb.toLowerCase().includes(normalizedQuery)
-          )
+            (item) =>
+                item.label.toLowerCase().includes(normalizedQuery) ||
+                item.category.toLowerCase().includes(normalizedQuery) ||
+                item.blurb.toLowerCase().includes(normalizedQuery)
+        )
         : [];
 
     const navigateToSearchItem = (item) => {
@@ -424,9 +424,8 @@ function Header({ page, currentUserRole }) {
                             }}
                             onFocus={() => setOpen(true)}
                             placeholder="Search tasks, projects…"
-                            className={`min-h-9 w-48 rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] [&::-webkit-search-cancel-button]:hidden sm:w-64 md:w-72 ${
-                                query || prefs.allowShortcuts ? "pr-14" : "pr-3"
-                            } ${focusRing}`}
+                            className={`min-h-9 w-48 rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] [&::-webkit-search-cancel-button]:hidden sm:w-64 md:w-72 ${query || prefs.allowShortcuts ? "pr-14" : "pr-3"
+                                } ${focusRing}`}
                         />
 
                         {query ? (
