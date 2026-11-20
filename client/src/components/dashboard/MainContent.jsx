@@ -37,7 +37,7 @@ export default function MainContent() {
       >
         <InvitationsBar
           invitationCount={2}
-          onReviewClick={() => console.log('Review clicked')}
+          onReviewClick={() => { window.location.hash = 'invitations'; }}
           onDismissClick={() => console.log('Dismiss invitations clicked')}
         />
       </WelcomeStrip>

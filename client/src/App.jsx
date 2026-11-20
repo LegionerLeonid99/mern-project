@@ -4,14 +4,15 @@ import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
 import Home from './pages/Home'
+import Invitations from './pages/Invitations'
 import Login from './pages/Login'
 import Projects from './pages/Projects'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
 
-// Hash-routed placeholder pages (no router dependency): #home, #login, #projects, #tasksitems, #tasksdone, #tasksdue
-const pages = { home: Home, login: Login, projects: Projects, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue }
+// Hash-routed placeholder pages (no router dependency): #home, #login, #projects, #tasksitems, #tasksdone, #tasksdue, #invitations
+const pages = { home: Home, login: Login, projects: Projects, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue, invitations: Invitations }
 
 function App() {
   const hashKey = () => {
