@@ -2,22 +2,20 @@
    Status accents use the same layout in light and dark themes. */
 .prototype-kanban,
 .prototype-dialog {
-  --kanban-feature: #166534;
-  --kanban-bug: #b91c1c;
-  --kanban-due-safe: #166534;
-  --kanban-due-warning: #854d0e;
-  --kanban-due-overdue: #b91c1c;
+  --kanban-green: light-dark(#00684a, #00a35c);
+  --kanban-yellow: light-dark(#b45309, #ffc010);
+  --kanban-red: light-dark(#970606, #db3030);
+  --kanban-feature: var(--kanban-green);
+  --kanban-bug: var(--kanban-red);
+  --kanban-due-safe: var(--kanban-green);
+  --kanban-due-warning: var(--kanban-yellow);
+  --kanban-due-overdue: var(--kanban-red);
 }
 
 :root[data-theme='dark'] :is(.prototype-kanban, .prototype-dialog) {
   --kanban-card-surface: #1c1c1e;
   --kanban-card-hover: #262628;
   --kanban-card-border: #3a3a3c;
-  --kanban-feature: #00ed64;
-  --kanban-bug: #ff5f57;
-  --kanban-due-safe: #00ed64;
-  --kanban-due-warning: #fde047;
-  --kanban-due-overdue: #ff5f57;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -26,11 +24,6 @@
     --kanban-card-surface: #1c1c1e;
     --kanban-card-hover: #262628;
     --kanban-card-border: #3a3a3c;
-    --kanban-feature: #00ed64;
-    --kanban-bug: #ff5f57;
-    --kanban-due-safe: #00ed64;
-    --kanban-due-warning: #fde047;
-    --kanban-due-overdue: #ff5f57;
   }
 }
 
@@ -113,20 +106,27 @@
   border-color: var(--border);
   color: var(--text-h);
 }
-.prototype-kanban article.kanban-deadline-overdue {
-  box-shadow: inset 4px 0 0 var(--kanban-due-overdue);
+.prototype-kanban .kanban-task-card {
+  --kanban-card-stripe: var(--kanban-green);
+  box-shadow: inset 4px 0 0 var(--kanban-card-stripe);
 }
-.prototype-kanban article:is(.kanban-deadline-today, .kanban-deadline-soon) {
-  box-shadow: inset 4px 0 0 var(--kanban-due-warning);
+.prototype-kanban .kanban-task-card:is(.kanban-task-bug, .kanban-deadline-overdue) {
+  --kanban-card-stripe: var(--kanban-red);
 }
-.prototype-kanban .kanban-deadline-done .kanban-deadline-label {
-  color: var(--kanban-due-safe);
+.prototype-kanban .kanban-task-card.kanban-deadline-done {
+  --kanban-card-stripe: var(--kanban-green);
 }
-.prototype-kanban .kanban-deadline-overdue .kanban-deadline-label {
-  color: var(--kanban-due-overdue);
+.prototype-kanban .kanban-task-card.kanban-deadline-done .kanban-deadline-label {
+  color: var(--kanban-feature);
 }
-.prototype-kanban :is(.kanban-deadline-today, .kanban-deadline-soon) .kanban-deadline-label {
-  color: var(--kanban-due-warning);
+.prototype-kanban .kanban-task-card.kanban-deadline-overdue .kanban-deadline-label {
+  color: var(--kanban-bug);
+}
+.prototype-kanban .kanban-task-card:is(.kanban-deadline-today, .kanban-deadline-soon) {
+  --kanban-card-stripe: var(--kanban-yellow);
+}
+.prototype-kanban .kanban-task-card:is(.kanban-deadline-today, .kanban-deadline-soon) .kanban-deadline-label {
+  color: var(--kanban-yellow);
 }
 
 .prototype-kanban .task-filters {

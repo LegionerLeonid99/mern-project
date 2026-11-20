@@ -213,6 +213,23 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 - `client/src/index.css` — Tailwind v4 entry plus MongoDB Atlas light/dark tokens, High Contrast (`data-contrast="high-contrast"`), Colorblind-Safe Kanban (`data-contrast="colorblind-safe"`), Reduce Motion (`data-reduce-motion="true"`), Fluid Layout Width (`data-layout-width="fluid"`), and Compact Card Density (`data-card-density="compact"`) rules.
 - `client/src/App.css` — Component/starter CSS rules for `.counter` and legacy starter classes.
 
+#### Kanban client
+
+- `client/src/pages/KanbanDemo.jsx` — Entry point for `#kanban`. Supplies a demo project and members to `KanbanPage`, which loads board data from the API.
+- `client/src/pages/KanbanPage.jsx` — Default export `KanbanPage({ projectId, projectName, members })`. Coordinates board loading, task and deliverable mutations, filters, and task dialogs.
+- `client/src/components/kanban/KanbanBoard.jsx` — Stage columns, task cards, drag-and-drop, and task feedback.
+- `client/src/components/kanban/TaskCard.jsx` — Default export `TaskCard` displays task, assignee, and deadline details. Named export `TaskType` renders Feature and Bug icons and labels. Deadline state takes priority over task type for the card stripe.
+- `client/src/components/kanban/TaskFilters.jsx` — Controlled search, assignee, type, and overdue filters.
+- `client/src/components/kanban/TaskModal.jsx` — Task creation, editing, stage changes, and deletion confirmation.
+- `client/src/components/kanban/DeliverablesBoard.jsx` — Deliverable link groups and editing controls. Group indicators use the shared Kanban green in both themes.
+- `client/src/components/kanban/kanban.css` — Scoped board and dialog styles. Update status colours here through `--kanban-green`, `--kanban-yellow`, and `--kanban-red`. Each uses `light-dark(light, dark)` and follows the shell's CSS `color-scheme`. “Kanban light green” means the first value of `--kanban-green`, and “Kanban dark green” means the second. Use the same convention for yellow and red. Deadline labels, card stripes, task-type labels and icons, and deliverable indicators consume these variables.
+- `client/src/api/tasks.js` — Project-scoped board loading, task CRUD, and deliverable saves.
+- `client/src/utils/deadline.js` — Deadline states and display labels based on local calendar dates.
+- `client/src/utils/kanban.js` — Board stages, deliverable types, default filters, demo data, and task and link helpers.
+- `client/src/utils/taskFilters.js` — Composes the board filters and checks overdue status.
+- `client/src/utils/useKanbanDialog.js` — Shared dialog hook for native dialog lifecycle and focus restoration.
+- `client/src/utils/kanban.test.js` — Node tests for deadline states, filters, and task Markdown. Run from the repository root with `node --test client/src/utils/kanban.test.js`.
+
 ### Server (`server/`)
 - `server/package.json` — CommonJS (`"type": "commonjs"`, `"main": "index.js"`). Deps: `cors@^2.8.6`, `dotenv@^18.0.10`, `express@^5.3.0`, `mongoose@^9.12.1`, `bcryptjs`, `jsonwebtoken`.
 - `server/models/Project.js` — Mongoose `Project` schema with `name`, `description`, `archived`, `order`, `lastVisitedAt`, `members`, `invites`, and task stats/delete methods.
@@ -222,6 +239,10 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 - `server/middleware/auth.js` — `signToken`/`verifyToken` (JWT via `JWT_SECRET`, 30-day expiry) and `attachUser(User)` middleware that reads `Authorization: Bearer *** and sets `req.user`. Must be mounted before every API router.
 - `server/routes/authRoutes.js` — Express router for `/api/auth`: `POST /register` (validation, duplicate email → 409), `POST /login` (bcrypt compare, updates `lastLoginAt`), `GET /me` (current user from JWT), `GET /recent` (public list of recently signed-in users via `toPublic()`, filtering smoke-test accounts when real accounts exist), `POST /forgot-password` (unknown email → generic `sent: true`; known user returns on-screen `resetToken`), `POST /reset-password` (validates single-use token + expiry, applies Signup password rules, clears token, returns fresh JWT), `GET /providers` (public OAuth config metadata), `POST /oauth/exchange` (redeems single-use exchange code), `GET /:provider`, and `GET /:provider/callback` (`gitlab` / `github`).
 - `server/routes/projectRoutes.js` — Express router for `/api/projects` returning all non-archived projects (`archived: { $ne: true }`), recording visits via `POST /api/projects/:id/visit`, migrating orphaned `demo-project` Kanban tasks/deliverables to the first database project, and querying `KanbanTask` counts using `String(p._id)`.
+- `server/kanban/models.js` — Mongoose schemas and models for project tasks and deliverables.
+- `server/kanban/router.js` — Exports `createKanbanRouter`. Handles `GET` and `POST /tasks`, `PATCH` and `DELETE /tasks/:taskId`, `GET /deliverables`, and `PUT /deliverables/:type` under the project mount.
+- `server/kanban/validation.js` — Stage and deliverable constants, task field validation, and deliverable link validation.
+- `server/kanban/router.test.js` — Node tests for input validation, HTTP CRUD, project isolation, deliverables, and database errors. Run from the repository root with `node --test server/kanban/router.test.js`.
 - `server/seed.js` — Idempotent MongoDB seeder (`node seed.js`) populating `users` (9 accounts; backfills `passwordHash` with `setPassword('password123')` for accounts seeded without one, so `demo@example.com` etc. can always sign in), `projects` (7 projects with staggered `lastVisitedAt`), `tasks` (26 seeded `KanbanTask` items across stages), and `deliverables` (28 `KanbanDeliverable` groups).
 - `server/scripts/api_smoke_visibility.py` — API smoke test (`python3 scripts/api_smoke_visibility.py`, needs the server on port 5001): registers a fresh user, asserts that the new account sees every project and its board tasks, and logs in as the seeded demo account (`demo@example.com` / `password123`).
 - `server/index.js` — Express 5 + Mongoose 9 entry point. Mounts `attachUser(User)` (before `/api/auth` and every other API router so `req.user` is available), `/api/auth`, `/api/projects` (`projectRoutes`), `/api/projects/:projectId` (`createKanbanRouter`), and `/api/tasks` (`GET`, `POST`, `PATCH /:taskId`, `DELETE /:taskId`), plus `GET /`, `GET /ping`, `GET /pages`, and page routes (`/Login`, `/Projects`, `/Kanban`, `/Members`, `/TasksDone`, `/TasksItems`, `/TasksDue`, `/Preferences` with live snapshot data on task routes).

@@ -169,6 +169,9 @@ code {
 /* Accessibility: Colorblind-safe Kanban palette (Deuteranopia / Protanopia) */
 :root[data-contrast="colorblind-safe"]:not([data-theme="dark"]) :is(.prototype-kanban, .prototype-dialog),
 :root[data-theme="light"][data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+  --kanban-green: #1d4ed8;
+  --kanban-yellow: #b45309;
+  --kanban-red: #be185d;
   --kanban-feature: #1d4ed8;
   --kanban-bug: #be185d;
   --kanban-due-safe: #1d4ed8;
@@ -177,6 +180,9 @@ code {
 }
 
 :root[data-theme="dark"][data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+  --kanban-green: #60a5fa;
+  --kanban-yellow: #fbbf24;
+  --kanban-red: #f472b6;
   --kanban-feature: #60a5fa;
   --kanban-bug: #f472b6;
   --kanban-due-safe: #60a5fa;
@@ -186,6 +192,9 @@ code {
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"])[data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+    --kanban-green: #60a5fa;
+    --kanban-yellow: #fbbf24;
+    --kanban-red: #f472b6;
     --kanban-feature: #60a5fa;
     --kanban-bug: #f472b6;
     --kanban-due-safe: #60a5fa;
