@@ -24,13 +24,13 @@ export default function StatCard({ icon, label, value, valueColor = DASHBOARD_CO
     <Tag
       {...interactiveProps}
       aria-label={ariaLabel}
-      style={{ display: 'block', width: '100%', minWidth: 0, textAlign: 'left', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
+      style={{ display: 'block', width: '100%', minWidth: 0, textAlign: 'left', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ width: 24, height: 24, borderRadius: 6, background: 'rgba(0,104,74,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+        <span style={{ width: 24, height: 24, borderRadius: 6, background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           {icon}
         </span>
-        <span style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'rgba(0,104,74,0.1)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
+        <span style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
           {pillLabel}
         </span>
       </div>

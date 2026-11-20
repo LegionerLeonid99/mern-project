@@ -6,7 +6,7 @@ import { DASHBOARD_COLORS } from './dashboardColors';
 // Icon-chip background colours, matching the wireframe's rgba values
 // exactly rather than reusing the flat hex tokens — these are
 // deliberately translucent so they sit correctly over the white card.
-const GREEN_BG = 'rgba(0,104,74,0.1)';
+const GREEN_BG = 'var(--accent-bg)';
 const BLUE_BG = 'rgba(51,79,215,0.1)';
 const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 
@@ -63,7 +63,7 @@ export default function ForYouSection() {
   const tasks = TASKS_BY_TAB[activeTab];
 
   return (
-    <section aria-label="For you" style={{ background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 8px' }}>
+    <section aria-label="For you" style={{ background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 8px' }}>
       <div style={{ marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>For you</h2>
         <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>Your work, prioritized for today</p>

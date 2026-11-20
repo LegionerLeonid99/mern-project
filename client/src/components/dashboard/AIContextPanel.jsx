@@ -1,5 +1,3 @@
-import { DASHBOARD_COLORS } from './dashboardColors';
-
 /**
  * "AI Context" summary panel — the app's key differentiator: a running
  * count of how many of the user's tasks have an AI prompt logged
@@ -10,8 +8,14 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * white bordered cards elsewhere on the dashboard), so it visually
  * stands apart from ordinary stat/content cards rather than looking
  * like one more of them. The fill layers a soft purple radial glow in
- * the top-left corner over the base linear gradient, giving it some
- * depth instead of reading as a single flat tint.
+ * the top-left corner over a linear gradient — but unlike the fixed
+ * "always dark" accent cards (ProjectProgressCard, the Invitations
+ * sidebar panel), this one keeps its original soft-lavender look in
+ * light mode and switches to a deep purple gradient in dark mode, via
+ * the --ai-ctx-* custom properties defined in index.css. That's what
+ * lets it look designed in light mode (pastel card, dark navy text)
+ * and still read cleanly in dark mode (deep gradient, white text)
+ * instead of one look leaking into the other theme.
  *
  * activeTaskCount/totalTaskCount and the "most recent" task list are
  * hardcoded for now — there's no backend route for AI-context data yet
@@ -35,35 +39,36 @@ export default function AIContextPanel({
     <section
       aria-label="AI context"
       style={{
-        background: 'radial-gradient(120% 140% at 10% 0%, rgba(192,132,252,0.28) 0%, rgba(192,132,252,0) 55%), linear-gradient(155deg, #EDE1FB 0%, #F3EBFC 40%, #F1F2F4 100%)',
+        background: 'var(--ai-ctx-bg)',
+        border: 'var(--ai-ctx-border)',
         borderRadius: 10,
         padding: 16,
       }}
     >
-      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>AI context</h2>
-      <p style={{ margin: '2px 0 0', fontSize: 12, color: DASHBOARD_COLORS.aiContextText }}>Tasks with a prompt logged</p>
+      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ai-ctx-heading)' }}>AI context</h2>
+      <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ai-ctx-text)' }}>Tasks with a prompt logged</p>
 
-      <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary, lineHeight: 1.1 }}>
+      <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1 }}>
         {activeTaskCount}{' '}
-        <span style={{ fontSize: 14, fontWeight: 600, color: DASHBOARD_COLORS.aiContextText }}>of {totalTaskCount} active tasks</span>
+        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} active tasks</span>
       </p>
 
-      <div style={{ height: 5, borderRadius: 3, background: 'rgba(147,51,234,0.14)', overflow: 'hidden', marginTop: 10 }}>
+      <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
         <div
-          style={{ height: '100%', width: `${percent}%`, borderRadius: 3, background: `linear-gradient(90deg, ${DASHBOARD_COLORS.accentPurpleLight} 0%, ${DASHBOARD_COLORS.accentPurpleDeep} 100%)` }}
+          style={{ height: '100%', width: `${percent}%`, borderRadius: 3, background: 'linear-gradient(90deg, #C084FC 0%, #9333EA 100%)' }}
         />
       </div>
 
       <div style={{ margin: '16px 0 0' }}>
-        <p style={{ margin: '0 0 3px', fontSize: 10, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: DASHBOARD_COLORS.aiContextLabel }}>
+        <p style={{ margin: '0 0 3px', fontSize: 10, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--ai-ctx-label)' }}>
           Most recent
         </p>
         {recentTasks.map((task, index) => (
           <div key={task.title} style={{ marginTop: index === 0 ? 0 : 10 }}>
-            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {task.title}
             </p>
-            <p style={{ margin: '2px 0 0', fontSize: 11.5, color: DASHBOARD_COLORS.aiContextText }}>
+            <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
               {task.project} · logged {task.loggedAgo}
             </p>
           </div>
@@ -74,7 +79,7 @@ export default function AIContextPanel({
         href="#"
         aria-label="View all tasks with AI context logged"
         onClick={onViewAllClick}
-        style={{ display: 'block', marginTop: 14, fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentPurpleDeep }}
+        style={{ display: 'block', marginTop: 14, fontSize: 12.5, fontWeight: 600, color: 'var(--ai-ctx-link)' }}
       >
         View all →
       </a>

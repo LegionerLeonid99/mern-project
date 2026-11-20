@@ -73,6 +73,7 @@ export default function StatCardsRow() {
         subtitle="From Project Alpha"
       />
       <StatCard
+        href="#projects"
         ariaLabel="Open active projects, 4 projects, 1 updated today"
         icon={<FolderIcon size={12} />}
         pillLabel="1 updated today"

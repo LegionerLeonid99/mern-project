@@ -29,7 +29,7 @@ export default function UpcomingCard({ deadlines = DEFAULT_DEADLINES, onViewAllC
   const visibleDeadlines = deadlines.slice(0, 3);
 
   return (
-    <section aria-label="Upcoming" style={{ display: 'flex', flexDirection: 'column', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: 18 }}>
+    <section aria-label="Upcoming" style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Upcoming</h2>
         <CalendarIcon />
@@ -41,7 +41,7 @@ export default function UpcomingCard({ deadlines = DEFAULT_DEADLINES, onViewAllC
           key={deadline.title}
           href="#"
           aria-label={`${deadline.title}, ${deadline.day} ${deadline.month}, ${deadline.time}, ${deadline.project}`}
-          style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(0,104,74,0.04)', border: '1px solid rgba(0,104,74,0.15)', borderRadius: 8, padding: '9px 10px', marginBottom: index === visibleDeadlines.length - 1 ? 0 : 10 }}
+          style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', borderRadius: 8, padding: '9px 10px', marginBottom: index === visibleDeadlines.length - 1 ? 0 : 10 }}
         >
           <div style={{ width: 32, flex: 'none', textAlign: 'center' }}>
             <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, lineHeight: 1.1 }}>{deadline.day}</p>
@@ -59,7 +59,7 @@ export default function UpcomingCard({ deadlines = DEFAULT_DEADLINES, onViewAllC
           type="button"
           aria-label="View all upcoming deadlines"
           onClick={onViewAllClick}
-          style={{ width: '100%', fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted, background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 7, padding: 9, cursor: 'pointer' }}
+          style={{ width: '100%', fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted, background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 7, padding: 9, cursor: 'pointer' }}
         >
           View all
         </button>
