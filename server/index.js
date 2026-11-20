@@ -1,3 +1,4 @@
+
 const express = require('express');
 
 const cors = require('cors');
@@ -5,6 +6,7 @@ const mongoose = require('mongoose');
 require('dotenv').config();
 
 const projectRoutes = require('./routes/projectRoutes'); // ADDED by Gustas
+const memberRoutes = require('./routes/memberRoutes'); // ADDED for Members backend
 
 const app = express();
 app.use(cors());
@@ -15,12 +17,16 @@ const kanbanModels = require('./kanban/models');
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/projects', projectRoutes); // ADDED by Gustas
 
+// Register project and member routes
+app.use('/api/projects', projectRoutes);
+app.use('/api/projects/:projectId/members', memberRoutes);
+
 app.get('/', (req, res) => {
   res.send('Server is running');
 });
 
 // Connection to the MongoDB
-mongoose.connect(process.env.MONGO_URI)
+mongoose.connect(process.env.MONGO_URI, { dbName: 'group10' })
   .then(() => console.log('MongoDB connected'))
   .catch((err) => console.error('MongoDB connection error:', err));
 

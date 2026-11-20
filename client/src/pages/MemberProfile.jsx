@@ -1,13 +1,14 @@
 
 import { useState } from 'react'
-import MemberRoleBadge from '../components/MemberRoleBadge'
+import MemberRoleBadge from '../components/members/MemberRoleBadge'
 import '../styles/MemberProfile.css'
 
 function MemberProfile({
   member,
   tasks = [],
   onBack,
-  projectName = 'Website Redesign',
+  projectName = 'Selected project',
+  tasksWarning = '',
 }) {
   const [statusFilter, setStatusFilter] = useState('All tasks')
 
@@ -22,12 +23,8 @@ function MemberProfile({
     .slice(0, 2)
     .toUpperCase()
 
-  // Get tasks assigned to this member
-  const memberTasks = tasks.filter((task) => {
-    const assigneeId = task.assigneeId ?? task.assignedToId
-
-    return String(assigneeId) === String(member.id)
-  })
+  // Tasks are already filtered for this member by the backend.
+  const memberTasks = tasks
 
   // Format task statuses for filtering
   function getStatus(task) {
@@ -37,27 +34,66 @@ function MemberProfile({
       .trim()
   }
 
-  // Filter assigned tasks by status
+  // Filter assigned tasks using the Kanban board statuses
   const filteredTasks = memberTasks.filter((task) => {
     if (statusFilter === 'All tasks') {
       return true
     }
 
-    if (statusFilter === 'Completed') {
-      return ['completed', 'done'].includes(getStatus(task))
+    const taskStatus = getStatus(task)
+
+    if (statusFilter === 'To Do') {
+      return ['todo', 'to do'].includes(taskStatus)
     }
 
-    return getStatus(task) === statusFilter.toLowerCase()
+    if (statusFilter === 'In Progress') {
+      return ['in progress', 'inprogress', 'doing'].includes(
+        taskStatus
+      )
+    }
+
+    if (statusFilter === 'Review') {
+      return ['review', 'in review', 'inreview'].includes(
+        taskStatus
+      )
+    }
+
+    if (statusFilter === 'Done') {
+      return ['done', 'completed'].includes(taskStatus)
+    }
+
+    return false
   })
 
-  // Use the same activity value as the Members table
+  // Format dates received from MongoDB
+  function formatDate(value) {
+    if (!value) return 'Not available'
+
+    const date = new Date(value)
+
+    if (Number.isNaN(date.getTime())) {
+      return String(value)
+    }
+
+    return date.toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+  }
+
+  const joinedDate =
+    member.joined || formatDate(member.joinedAt)
+
   const lastActivity =
     member.lastActivity ||
     member.activity ||
-    'No activity yet'
+    (member.lastActivityAt
+      ? formatDate(member.lastActivityAt)
+      : 'No activity yet')
 
   return (
-    <main className="member-profile-page">
+    <div className="member-profile-page">
       <div className="member-profile-container">
 
         {/* Breadcrumb */}
@@ -163,9 +199,7 @@ function MemberProfile({
           <div className="member-profile-meta">
             <p>
               <span>Joined:</span>{' '}
-              <strong>
-                {member.joined || member.joinedAt || 'Not available'}
-              </strong>
+              <strong>{joinedDate}</strong>
             </p>
 
             <p>
@@ -192,7 +226,7 @@ function MemberProfile({
               </p>
             </div>
 
-            {/* Task status filter */}
+            {/* Task status filter - matches Kanban board */}
             <div className="member-profile-filter">
               <label htmlFor="member-task-status">
                 Status
@@ -206,33 +240,48 @@ function MemberProfile({
                 }
               >
                 <option value="All tasks">All tasks</option>
-                <option value="In progress">In progress</option>
-                <option value="In review">In review</option>
-                <option value="Completed">Completed</option>
+                <option value="To Do">To Do</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Review">Review</option>
+                <option value="Done">Done</option>
               </select>
             </div>
           </div>
+
+          {/* Warning from backend if task data is unavailable */}
+          {tasksWarning && (
+            <p
+              role="status"
+              className="member-profile-tasks-description"
+            >
+              {tasksWarning}
+            </p>
+          )}
 
           {/* Task list or empty message */}
           {filteredTasks.length === 0 ? (
             <div className="member-profile-empty">
               <h3>
-                {memberTasks.length === 0
-                  ? 'No tasks assigned yet'
-                  : 'No matching tasks'}
+                {tasksWarning && memberTasks.length === 0
+                  ? 'Assigned tasks unavailable'
+                  : memberTasks.length === 0
+                    ? 'No tasks assigned yet'
+                    : 'No matching tasks'}
               </h3>
 
               <p>
-                {memberTasks.length === 0
-                  ? `${member.name} does not have any assigned tasks yet.`
-                  : 'Try selecting a different task status.'}
+                {tasksWarning && memberTasks.length === 0
+                  ? 'Task assignments cannot be confirmed for this member yet.'
+                  : memberTasks.length === 0
+                    ? `${member.name} does not have any assigned tasks yet.`
+                    : 'Try selecting a different task status.'}
               </p>
             </div>
           ) : (
             <div className="member-profile-task-list">
               {filteredTasks.map((task) => (
                 <article
-                  key={task.id}
+                  key={task.id || task._id}
                   className="member-profile-task-card"
                 >
                   <div>
@@ -255,7 +304,7 @@ function MemberProfile({
         </section>
 
       </div>
-    </main>
+    </div>
   )
 }
 
