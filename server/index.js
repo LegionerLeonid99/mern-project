@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 require('dotenv').config();
 
 const projectRoutes = require('./routes/projectRoutes'); // ADDED by Gustas
+const createDashboardRouter = require('./routes/dashboardRoutes');
 
 const app = express();
 app.use(cors());
@@ -13,6 +14,8 @@ app.use(express.json());
 const createKanbanRouter = require('./kanban/router');
 const kanbanModels = require('./kanban/models');
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
+app.use('/api/projects', projectRoutes);
+app.use('/api/dashboard', createDashboardRouter());
 
 app.get('/', (req, res) => {
   res.send('Server is running');

@@ -11,14 +11,18 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * stage), so this component doesn't need separate colour props for the
  * icon/pill; they're baked in here and shared across every card.
  *
- * Rendered as a <button> rather than the wireframe's <a href="#">, for
- * the same accessibility reason as InvitationsBar — there's no real
- * destination to link to yet.
+ * Rendered as a <button> when it has no real destination yet (same
+ * accessibility reason as InvitationsBar — no dead href="#"), or as a
+ * genuine <a href> when `href` is passed (e.g. "My tasks" linking to
+ * the Work items page).
  */
-export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel }) {
+export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel, href }) {
+  const Tag = href ? 'a' : 'button';
+  const interactiveProps = href ? { href } : { type: 'button' };
+
   return (
-    <button
-      type="button"
+    <Tag
+      {...interactiveProps}
       aria-label={ariaLabel}
       style={{ display: 'block', width: '100%', minWidth: 0, textAlign: 'left', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
     >
@@ -33,6 +37,6 @@ export default function StatCard({ icon, label, value, valueColor = DASHBOARD_CO
       <p style={{ margin: '8px 0 0', fontSize: 10.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted }}>{label}</p>
       <p style={{ margin: '1px 0 0', fontSize: 20, fontWeight: 700, color: valueColor, lineHeight: 1.2 }}>{value}</p>
       <p style={{ margin: '3px 0 0', fontSize: 10, color: DASHBOARD_COLORS.textFaint }}>{subtitle}</p>
-    </button>
+    </Tag>
   );
 }

@@ -1,26 +1,59 @@
+import { useEffect, useState } from 'react';
 import StatCard from './StatCard';
 import { CheckListIcon, ClockIcon, WarningIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
 
+// No Vite proxy is configured (see AGENTS.md), so API calls use the
+// absolute URL rather than a relative path.
+const API_BASE = 'http://localhost:5001';
+
 /**
- * Row of the four top-level dashboard stats. Values, pill labels and
- * subtitles are hardcoded for now — there's no backend route for tasks
- * or projects yet (see AGENTS.md), so this will be replaced with real
- * API data once that exists. The aria-label on each card spells out the
- * full context (count, project, status) for screen readers, since the
- * visual layout relies on position (icon/pill/number/subtitle) to
- * convey that same context sighted users pick up at a glance.
+ * Row of the four top-level dashboard stats. "My tasks" links to the
+ * Work items page and fetches its value/subtitle from
+ * `GET /api/dashboard/my-tasks` (reads the existing Project + Kanban
+ * Task models — current user is Demo User until real login exists, see
+ * AGENTS.md); it falls back to the hardcoded default if the request
+ * fails or hasn't resolved yet, so the card is never left blank.
+ *
+ * "Due this week", "Overdue" and "Active projects" are still hardcoded
+ * for now — the same `/api/dashboard/my-tasks` response already has
+ * due-this-week/overdue counts (see server/routes/dashboardRoutes.js)
+ * if those get wired up next; "Active projects" would need a separate
+ * call to `GET /api/projects`.
+ *
+ * The aria-label on each card spells out the full context (count,
+ * project, status) for screen readers, since the visual layout relies
+ * on position (icon/pill/number/subtitle) to convey that same context
+ * sighted users pick up at a glance.
  */
 export default function StatCardsRow() {
+  const [myTasks, setMyTasks] = useState({ total: 5, projectCount: 3 });
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetch(`${API_BASE}/api/dashboard/my-tasks`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : Promise.reject(response)))
+      .then((body) => {
+        if (body.ok) setMyTasks({ total: body.data.total, projectCount: body.data.projectCount });
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') console.error('Could not load My tasks count:', error);
+      });
+
+    return () => controller.abort();
+  }, []);
+
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
       <StatCard
-        ariaLabel="Open your task list, 5 tasks across 3 projects, 2 more than last week"
+        href="#tasksitems"
+        ariaLabel={`Open your task list, ${myTasks.total} tasks across ${myTasks.projectCount} projects`}
         icon={<CheckListIcon size={12} />}
         pillLabel="+2 this week"
         label="My tasks"
-        value={5}
-        subtitle="Across 3 projects"
+        value={myTasks.total}
+        subtitle={`Across ${myTasks.projectCount} projects`}
       />
       <StatCard
         ariaLabel="Open tasks due this week, 2 tasks, next due tomorrow"
