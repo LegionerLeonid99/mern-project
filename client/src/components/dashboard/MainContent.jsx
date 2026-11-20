@@ -12,10 +12,11 @@ import RecentActivity from './RecentActivity';
  * Uses a <div> rather than a second <main>, since App.jsx already
  * provides the page's single <main> landmark.
  *
- * Layout: WelcomeStrip and InvitationsBar stack first, then a flex
- * column holding StatCardsRow, a two-column row (ForYouSection on the
- * left, ProjectProgressCard + UpcomingCard stacked on the right), and
- * finally RecentActivity as its own full-width row underneath.
+ * Layout: WelcomeStrip renders first with InvitationsBar passed in as
+ * its top-right child, then a flex column holding StatCardsRow, a
+ * two-column row (ForYouSection on the left, ProjectProgressCard +
+ * UpcomingCard stacked on the right), and finally RecentActivity as its
+ * own full-width row underneath.
  *
  * userName/statusLine and the invitation/project data passed down are
  * hardcoded for now — no backend routes exist yet for users,
@@ -27,13 +28,13 @@ export default function MainContent() {
       <WelcomeStrip
         userName="Amira"
         statusLine="Here's an overview of your work and what needs attention."
-      />
-
-      <InvitationsBar
-        invitationCount={2}
-        projectNames={['Design Systems Guild', 'Marketing Site Revamp']}
-        onReviewClick={() => console.log('Review clicked')}
-      />
+      >
+        <InvitationsBar
+          invitationCount={2}
+          onReviewClick={() => console.log('Review clicked')}
+          onDismissClick={() => console.log('Dismiss invitations clicked')}
+        />
+      </WelcomeStrip>
 
       <div style={{ margin: '0 clamp(20px, 4vw, 56px) 0', display: 'flex', flexDirection: 'column', gap: 24 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>

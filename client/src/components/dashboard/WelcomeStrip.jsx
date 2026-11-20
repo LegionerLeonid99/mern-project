@@ -3,13 +3,14 @@ import { DASHBOARD_COLORS } from './dashboardColors';
 /**
  * Renders the dashboard's greeting strip: a small uppercase eyebrow label,
  * the "Welcome back, {userName}" heading, and a one-line status summary
- * underneath it.
+ * underneath it. Accepts an optional `children` node (e.g. the
+ * invitations pill) rendered in the top-right slot alongside the greeting.
  *
  * Styling is written as inline style objects rather than Tailwind classes
  * because several values here (11.5px, 0.6px letter-spacing, the clamp()
  * horizontal padding) don't map cleanly onto Tailwind's default scale.
  */
-export default function WelcomeStrip({ userName, statusLine }) {
+export default function WelcomeStrip({ userName, statusLine, children }) {
   return (
     <div style={{ padding: '40px clamp(20px, 4vw, 56px) 32px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap' }}>
       <div>
@@ -21,6 +22,7 @@ export default function WelcomeStrip({ userName, statusLine }) {
         </h1>
         <p style={{ margin: '6px 0 0', fontSize: 14, color: DASHBOARD_COLORS.textMuted }}>{statusLine}</p>
       </div>
+      {children}
     </div>
   );
 }
