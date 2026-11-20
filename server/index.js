@@ -15,6 +15,7 @@ app.use(express.json());
 const createKanbanRouter = require('./kanban/router');
 const kanbanModels = require('./kanban/models');
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
+app.use('/api/projects', projectRoutes); // ADDED by Gustas
 
 // Register project and member routes
 app.use('/api/projects', projectRoutes);

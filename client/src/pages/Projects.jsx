@@ -3,38 +3,23 @@
 // and has a "Manage Projects" mode (edit, reorder, archive, delete).
 
 import { useEffect, useState } from 'react';
+import Breadcrumb from '../components/Breadcrumb';
+import CreateProjectDialog from '../components/CreateProjectDialog';
+import ConfirmNameDialog from '../components/ConfirmNameDialog';
 import ProjectPopup from '../components/ProjectPopup';
+import { api } from '../api/projects';
+import { formatDate, formatDateTime } from '../utils/formatDate';
+import { SORT_OPTIONS, SHOW_OPTIONS, INACTIVE_AFTER_DAYS, getVisibleProjects } from '../utils/projectView';
+import ProjectBoard from './ProjectBoard';
 import './Projects.css';
-
-// Where the Express server runs. Set VITE_API_URL in client/.env to change it.
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 
 // Tailwind classes used in several places, kept here so the JSX stays readable.
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
-// Text buttons: white, then slightly grey on hover (the finger pointer comes from Projects.css).
-const textButton = `min-h-9 text-[var(--text-h)] hover:text-[var(--text)] ${focusRing}`;
-
-// Small helper for talking to the server. Returns the "data" part of our { ok, data } response.
-async function api(path = '', options = {}) {
-  let response;
-  try {
-    response = await fetch(`${API_URL}/api/projects${path}`, {
-      headers: { 'Content-Type': 'application/json' },
-      ...options,
-    });
-  } catch {
-    throw new Error('Could not reach the server. Is it running?');
-  }
-  const json = await response.json();
-  if (!json.ok) throw new Error(json.error);
-  return json.data;
-}
-
-// Turns a saved date into something like "12 Nov 2026".
-function formatDate(date) {
-  return new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
+// Text buttons: heading colour, then the accent colour on hover (the finger pointer comes from Projects.css).
+const textButton = `min-h-9 text-[var(--text-h)] hover:text-[var(--accent)] ${focusRing}`;
+// The Show and Sort by dropdowns.
+const selectClass = `min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`;
 
 // Small line icons (inline SVG, so no extra package). They are decoration only, so
 // aria-hidden hides them from screen readers. The buttons carry the readable names.
@@ -76,13 +61,13 @@ export default function Projects() {
   const [message, setMessage] = useState(''); // read out by screen readers
   const [managing, setManaging] = useState(false); // true while "Manage Projects" is on
   const [selectedId, setSelectedId] = useState(null); // project shown in the popup
+  const [boardId, setBoardId] = useState(null); // project whose Kanban board is open
   const [search, setSearch] = useState(''); // what is typed in the search box
+  const [sort, setSort] = useState('order'); // 'Sort by' choice (only changes how the list is shown)
+  const [show, setShow] = useState('all'); // 'Show' choice: all, active or inactive
 
-  // Create form
-  const [showCreate, setShowCreate] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [createError, setCreateError] = useState('');
+  const [showCreate, setShowCreate] = useState(false); // true while the create dialog is open
+  const [confirming, setConfirming] = useState(null); // { action: 'archive' or 'delete', project } while its dialog is open
 
   // Drag and drop (manage mode): which project is being dragged and where it would land
   const [draggingId, setDraggingId] = useState(null);
@@ -114,37 +99,40 @@ export default function Projects() {
     }
   };
 
-  // Remembers which project was picked so the other pages can use it, then opens the board.
+  // Remembers which project was picked so the other pages can use it, then opens its board.
+  // It also tells the server the project was visited (used for "last visited" and sorting later).
   const enterProject = (id, goToBoard = true) => {
     localStorage.setItem('activeProjectId', id);
-    if (goToBoard) window.location.assign('#tasksitems');
-  };
-
-  // Closes the popup. returnFocus is true when it was closed with the keyboard (Escape),
-  // so the focus goes back to the "+" button the user came from.
-  const closePopup = (returnFocus) => {
-    const closingId = selectedId;
-    setSelectedId(null);
-    if (returnFocus) document.getElementById(`plus-${closingId}`)?.focus();
-  };
-
-  // Create form: sends the new project to the server, then adds it to the bottom of the list.
-  const handleCreate = async (event) => {
-    event.preventDefault();
-    setCreateError('');
-    try {
-      const created = await api('', {
-        method: 'POST',
-        body: JSON.stringify({ name: newName, description: newDescription }),
-      });
-      setProjects([...projects, created]);
-      setNewName('');
-      setNewDescription('');
-      setShowCreate(false);
-      setMessage('Project created.');
-    } catch (err) {
-      setCreateError(err.message);
+    api(`/${id}/visit`, { method: 'POST' })
+      .then((visit) =>
+        setProjects((current) => current.map((p) => (p.id === id ? { ...p, lastVisitedAt: visit.lastVisitedAt } : p)))
+      )
+      .catch((err) => console.error('Could not save the visit:', err.message)); // a failed save must not stop the user from opening the project
+    if (goToBoard) {
+      setSelectedId(null); // close the popup so it is not still open when we come back
+      setBoardId(id);
     }
+  };
+
+  // Goes back from the board to the list. The projects are loaded again because
+  // tasks may have been added, finished or become overdue while the board was open.
+  const closeBoard = () => {
+    setBoardId(null);
+    api()
+      .then(setProjects)
+      .catch((err) => setError(err.message));
+  };
+
+  // Closes the popup. The popup's dialog hook gives the focus back to the "+" button by itself.
+  const closePopup = () => setSelectedId(null);
+
+  // Used by the create dialog: sends the new project (with its invites) to the server and adds
+  // it to the bottom of the list. It throws on failure so the dialog can show the message itself.
+  const handleCreate = async (fields) => {
+    const created = await api('', { method: 'POST', body: JSON.stringify(fields) });
+    setProjects([...projects, created]);
+    setShowCreate(false);
+    setMessage('Project created.');
   };
 
   // Opens the edit boxes for a project. field says which box gets the cursor first.
@@ -215,21 +203,26 @@ export default function Projects() {
     showMoved(draggedId);
   };
 
-  // Archive: hides the project from this list but keeps it in the database.
-  const handleArchive = (id) =>
-    run(async () => {
-      await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
-      setProjects(projects.filter((p) => p.id !== id));
-    }, 'Project archived.');
+  // Archive: hides the project from this list but keeps it in the database (see the Archived page).
+  // Both this and delete throw on failure, so the confirm dialog can show the message itself.
+  const archiveProject = async (id) => {
+    await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
+    setProjects(projects.filter((p) => p.id !== id));
+    setMessage('Project archived.');
+  };
 
-  // Delete: asks first, because this one cannot be undone.
-  const handleDelete = (id) => {
-    if (!window.confirm('Delete this project for good? This cannot be undone.')) return;
-    run(async () => {
-      await api(`/${id}`, { method: 'DELETE' });
-      setProjects(projects.filter((p) => p.id !== id));
-      setSelectedId(null);
-    }, 'Project deleted.');
+  // Delete: cannot be undone.
+  const deleteProject = async (id) => {
+    await api(`/${id}`, { method: 'DELETE' });
+    setProjects(projects.filter((p) => p.id !== id));
+    setSelectedId(null);
+    setMessage('Project deleted.');
+  };
+
+  // Archive and Delete first ask the user to type a phrase. This opens that dialog (the popup closes first).
+  const askToConfirm = (action, project) => {
+    setSelectedId(null);
+    setConfirming({ action, project });
   };
 
   // Used by the popup. It throws on failure so the popup can show the message itself.
@@ -238,10 +231,9 @@ export default function Projects() {
     setProjects(projects.map((p) => (p.id === id ? updated : p)));
   };
 
-  // The projects that match the search. While managing, the search is empty so this is every project.
-  const visibleProjects = projects.filter((project) =>
-    project.name.toLowerCase().includes(search.trim().toLowerCase())
-  );
+  // The projects to show. While managing, every project is shown in the saved order, because
+  // reordering needs the full list (the search, Show and Sort by are hidden then).
+  const visibleProjects = managing ? projects : getVisibleProjects(projects, { search, show, sort });
 
   // The white line that shows where the dragged project will land (above or below this row).
   const dropLine = (id) => {
@@ -251,23 +243,78 @@ export default function Projects() {
       : '[box-shadow:0_3px_0_0_var(--accent)]';
   };
 
-  return (
-    <main className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
-      <h1>Projects</h1>
+  // When a project has been entered, show its board instead of the list.
+  const boardProject = projects.find((project) => project.id === boardId);
+  if (boardProject) {
+    return <ProjectBoard project={boardProject} onBack={closeBoard} />;
+  }
 
-      {/* Toolbar: search on the left, Manage and Create on the right */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {/* Left side: the search box, or a short hint while managing */}
+  return (
+    <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
+      <Breadcrumb trail={[{ label: 'Projects' }]} />
+
+      {/* Title on the left, the buttons on the right (like the Members page) */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1>Projects</h1>
+
+        {/* Right side of the title row: Archived, Manage Projects and the main Create button */}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* A link, because it goes to another page. It looks like the button next to it. */}
+          <a
+            href="#archived"
+            className={`flex min-h-9 items-center whitespace-nowrap rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${focusRing}`}
+          >
+            Archived
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              setManaging(!managing);
+              setEditingId(null);
+              setSelectedId(null);
+              setSearch(''); // manage mode always shows every project, so the search and filter are cleared
+              setShow('all');
+              setSort('order');
+            }}
+            aria-pressed={managing}
+            className={`min-h-9 whitespace-nowrap rounded-md border px-4 hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${
+              managing
+                ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]' // lit up while manage mode is on
+                : 'border-[var(--border-strong)] text-[var(--text-h)]'
+            } ${focusRing}`}
+          >
+            {managing ? 'Done Managing' : 'Manage Projects'}
+          </button>
+
+        {/* The create button hides while managing, like the plus buttons */}
+        {!managing && (
+          /* The words and the + are one button, so the whole thing can be clicked.
+             The icon is hidden from screen readers, so the words give the button its name. */
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            aria-haspopup="dialog"
+            className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
+          >
+            Create a New Project
+            <PlusIcon />
+          </button>
+        )}
+        </div>
+      </div>
+
+      {/* Toolbar: the long search box with Show and Sort by (or a short hint while managing) */}
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         {managing ? (
-          <div className="text-xs text-[var(--text-dim)]">
+          <div className="text-xs text-[var(--text)]">
             <p>Drag the dots or use Up / Down to reorder.</p>
             <p>Click a name or description to edit it.</p>
           </div>
         ) : (
-          <>
-            {/* Search box (hidden while managing, because reordering needs the full list) */}
-            {projects.length > 0 && (
-              <div>
+          /* Search, Show and Sort by (hidden while managing, because reordering needs the full list) */
+          projects.length > 0 && (
+            <>
+              <div className="min-w-48 flex-1">
                 <label htmlFor="project-search" className="sr-only">Search projects by name</label>
                 <input
                   id="project-search"
@@ -275,80 +322,59 @@ export default function Projects() {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search projects"
-                  className={`min-h-9 w-64 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+                  className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
                 />
               </div>
-            )}
-          </>
+              <div className="flex items-center gap-2">
+                <label htmlFor="project-show">Show</label>
+                <select id="project-show" value={show} onChange={(event) => setShow(event.target.value)} className={selectClass}>
+                  {SHOW_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <label htmlFor="project-sort">Sort by</label>
+                <select id="project-sort" value={sort} onChange={(event) => setSort(event.target.value)} className={selectClass}>
+                  {SORT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )
         )}
-
-        {/* Right side: the two buttons. ml-auto keeps them on the right even when the search is missing. */}
-        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button
-            type="button"
-            onClick={() => {
-              setManaging(!managing);
-              setEditingId(null);
-              setSelectedId(null);
-              setSearch(''); // manage mode always shows every project, so the search is cleared
-            }}
-            aria-pressed={managing}
-            className={`min-h-9 whitespace-nowrap hover:text-[var(--text)] ${managing ? 'text-[var(--text)]' : 'text-[var(--text-h)]'} ${focusRing}`}
-          >
-            {managing ? 'Done Managing' : 'Manage Projects'}
-          </button>
-
-          {/* The create button hides while managing, like the plus buttons */}
-          {!managing && (
-            /* The words and the + are one button, so the whole thing can be clicked.
-               The icon is hidden from screen readers, so the words give the button its name. */
-            <button
-              type="button"
-              onClick={() => setShowCreate(!showCreate)}
-              aria-expanded={showCreate}
-              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--primary-bg)] px-4 text-white hover:bg-[var(--primary-hover)] ${focusRing}`}
-            >
-              Create a New Project
-              <PlusIcon />
-            </button>
-          )}
-        </div>
       </div>
 
-      {showCreate && !managing && (
-        <form onSubmit={handleCreate} noValidate className="mt-4 flex w-full max-w-md flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="new-name">Project name</label>
-            <input
-              id="new-name"
-              value={newName}
-              onChange={(event) => setNewName(event.target.value)}
-              maxLength={60}
-              aria-invalid={Boolean(createError)}
-              aria-describedby={createError ? 'create-error' : undefined}
-              className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="new-description">Description (optional)</label>
-            <input
-              id="new-description"
-              value={newDescription}
-              onChange={(event) => setNewDescription(event.target.value)}
-              maxLength={280}
-              className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-            />
-          </div>
-          {createError && (
-            <p id="create-error" role="alert" className="m-0 text-xs text-[var(--danger)]">
-              {createError}
-            </p>
-          )}
-          <div className="flex gap-4">
-            <button type="submit" className={textButton}>Create</button>
-            <button type="button" onClick={() => setShowCreate(false)} className={textButton}>Cancel</button>
-          </div>
-        </form>
+      {/* Explains the word "inactive" so the filter is not a mystery */}
+      {!managing && show !== 'all' && (
+        <p className="page-note">
+          {show === 'active' ? 'Active' : 'Inactive'} means {show === 'active' ? 'visited' : 'not visited'} in the last {INACTIVE_AFTER_DAYS} days.
+          A new project counts from the day it was created.
+        </p>
+      )}
+
+      {showCreate && <CreateProjectDialog onCreate={handleCreate} onClose={() => setShowCreate(false)} />}
+
+      {/* Archive and Delete: the user has to type the phrase before the button works. */}
+      {confirming && (
+        <ConfirmNameDialog
+          title={confirming.action === 'archive' ? 'Archive project' : 'Delete project'}
+          message={
+            confirming.action === 'archive'
+              ? `${confirming.project.name} moves to the Archived page. You can restore it from there.`
+              : `You are deleting ${confirming.project.name}. This cannot be undone.`
+          }
+          phrase={`${confirming.action} ${confirming.project.name}`}
+          confirmLabel={confirming.action === 'archive' ? 'Archive project' : 'Delete project permanently'}
+          danger={confirming.action === 'delete'}
+          onConfirm={async () => {
+            if (confirming.action === 'archive') await archiveProject(confirming.project.id);
+            else await deleteProject(confirming.project.id);
+            setConfirming(null);
+          }}
+          onClose={() => setConfirming(null)}
+        />
       )}
 
       {/* role="status" and role="alert" make screen readers announce changes */}
@@ -361,7 +387,9 @@ export default function Projects() {
       )}
 
       {!loading && projects.length > 0 && visibleProjects.length === 0 && (
-        <p role="status" className="page-note">No projects match "{search}".</p>
+        <p role="status" className="page-note">
+          {search.trim() ? `No projects match "${search}".` : 'No projects to show with this filter.'}
+        </p>
       )}
 
       <ul aria-label="Your projects" className="m-0 mt-6 list-none p-0">
@@ -380,7 +408,7 @@ export default function Projects() {
               }
             }}
             onDrop={(event) => managing && handleDrop(event, project.id)}
-            className={`pb-5 ${draggingId === project.id ? 'opacity-40' : ''} ${
+            className={`border-b border-[var(--border)] py-5 first:pt-0 last:border-b-0 last:pb-0 ${draggingId === project.id ? 'opacity-40' : ''} ${
               movedId === project.id ? 'moved-flash' : ''
             } ${dropLine(project.id)}`}
           >
@@ -452,9 +480,9 @@ export default function Projects() {
                 )}
               </div>
 
-              {/* The + button (hidden while managing). The popup opens right under it. */}
+              {/* The + button (hidden while managing). It opens the popup in the middle of the page. */}
               {!managing && (
-                <div className="relative">
+                <div>
                   <button
                     type="button"
                     id={`plus-${project.id}`}
@@ -462,7 +490,7 @@ export default function Projects() {
                     aria-label={`Overview of ${project.name}`}
                     aria-haspopup="dialog"
                     aria-expanded={selectedId === project.id}
-                    className={`flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--text-h)] hover:text-[var(--text)] ${focusRing}`}
+                    className={`flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--text-h)] hover:text-[var(--accent)] ${focusRing}`}
                   >
                     <PlusIcon />
                   </button>
@@ -472,7 +500,7 @@ export default function Projects() {
                       project={project}
                       onClose={closePopup}
                       onInvite={handleInvite}
-                      onDelete={handleDelete}
+                      onDelete={() => askToConfirm('delete', project)}
                       onEnter={enterProject}
                     />
                   )}
@@ -483,7 +511,14 @@ export default function Projects() {
             {/* You only see projects you are in, so you are always a member. Then the date and team size. */}
             <p className="project-meta">
               Member · Created <time dateTime={project.createdAt}>{formatDate(project.createdAt)}</time> ·{' '}
-              {project.members.length} {project.members.length === 1 ? 'member' : 'members'}
+              {project.members.length} {project.members.length === 1 ? 'member' : 'members'} ·{' '}
+              {project.lastVisitedAt ? (
+                <>
+                  Last visited <time dateTime={project.lastVisitedAt}>{formatDateTime(project.lastVisitedAt)}</time>
+                </>
+              ) : (
+                'Not visited yet'
+              )}
             </p>
             {/* While managing, the description is a button that opens the same edit boxes.
                 While this project is being edited, the description box above replaces it. */}
@@ -492,7 +527,7 @@ export default function Projects() {
                 type="button"
                 onClick={() => startEditing(project, 'description')}
                 aria-label={`Edit description of ${project.name}`}
-                className={`project-description block min-h-6 max-w-full text-left hover:text-[var(--text-h)] ${focusRing}`}
+                className={`project-description block min-h-6 max-w-full text-left hover:text-[var(--accent)] ${focusRing}`}
               >
                 {project.description || 'No description yet.'}
               </button>
@@ -508,11 +543,11 @@ export default function Projects() {
                 <button type="button" disabled={index === projects.length - 1} onClick={() => handleMove(index, 1)} aria-label={`Move ${project.name} down`} className={`${textButton} flex items-center gap-1 disabled:opacity-40`}>
                   Down <ArrowIcon direction="down" />
                 </button>
-                <button type="button" onClick={() => handleArchive(project.id)} aria-label={`Archive ${project.name}`} className={textButton}>Archive</button>
+                <button type="button" onClick={() => askToConfirm('archive', project)} aria-label={`Archive ${project.name}`} className={textButton}>Archive</button>
                 <button
                   type="button"
                   disabled={!project.canDelete}
-                  onClick={() => handleDelete(project.id)}
+                  onClick={() => askToConfirm('delete', project)}
                   aria-label={`Delete ${project.name}`}
                   className={`min-h-9 text-[var(--danger)] disabled:opacity-60 ${focusRing}`}
                 >
@@ -527,6 +562,6 @@ export default function Projects() {
         ))}
       </ul>
 
-    </main>
+    </div>
   );
 }
