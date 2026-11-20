@@ -9,6 +9,7 @@ import Login from './pages/Login'
 import Members from './pages/Members'
 import Preferences from './pages/Preferences'
 import Projects from './pages/Projects'
+import Archived from './pages/Archived'
 import Signup from './pages/Signup'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
@@ -26,6 +27,7 @@ const pages = {
   forgot: ForgotPassword,
   resetpassword: ResetPassword,
   projects: Projects,
+  archived: Archived,
   kanban: KanbanDemo,
   members: Members,
   tasksitems: TasksItems,
