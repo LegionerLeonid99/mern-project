@@ -54,6 +54,13 @@ const TABS = [
   { key: 'updated', label: 'Recently viewed' },
 ];
 
+// The tallest tab (currently "Assigned to me", 4 rows) sets how many row
+// slots every tab reserves, so switching tabs never changes this card's
+// height — see the filler rows below instead of a guessed pixel minHeight,
+// which drifted out of sync with the real row height and let the card (and
+// the sidebar stretched next to it) visibly resize/jump between tabs.
+const MAX_ROWS = Math.max(...Object.values(TASKS_BY_TAB).map((list) => list.length));
+
 export default function ForYouSection() {
   // Tab state lives here, not in a parent and not in Context, because
   // nothing outside this section needs to know which tab is active —
@@ -61,12 +68,13 @@ export default function ForYouSection() {
   // useState already covers this app's needs.
   const [activeTab, setActiveTab] = useState('assigned');
   const tasks = TASKS_BY_TAB[activeTab];
+  const fillerCount = MAX_ROWS - tasks.length;
 
   return (
     <section aria-label="For you" style={{ background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 8px' }}>
       <div style={{ marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>For you</h2>
-        <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>Your work, prioritized for today</p>
+        <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>Your work, prioritised for today</p>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, margin: '20px 0 22px', borderBottom: `1px solid ${DASHBOARD_COLORS.border}` }}>
@@ -91,11 +99,7 @@ export default function ForYouSection() {
         <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: DASHBOARD_COLORS.textFaint }}>Today</p>
       </div>
 
-      {/* minHeight keeps this card the same size no matter which tab is
-          open (Assigned has 4 rows, the others have 3) — it's also what
-          lets this card line up evenly with the sidebar next to it, since
-          the parent row uses align-items: stretch. */}
-      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 250 }}>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
         {tasks.map((task, index) => (
           // task.icon is a component reference (e.g. CheckListIcon), not
           // an element — wrapping it so TaskRow can call it with its own
@@ -104,8 +108,27 @@ export default function ForYouSection() {
             key={task.title}
             {...task}
             icon={({ size, color }) => <task.icon size={size} color={color} />}
-            showBorder={index !== tasks.length - 1}
+            showBorder={index !== MAX_ROWS - 1}
           />
+        ))}
+        {/* Empty, unfocusable slots that reproduce a real row's exact
+            padding/border so the shorter tabs ("Mentions", "Recently
+            viewed") take up the same height as the longest one instead
+            of shrinking the card around them. */}
+        {Array.from({ length: fillerCount }).map((_, i) => (
+          <div
+            key={`filler-${i}`}
+            aria-hidden="true"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 16,
+              padding: '14px 8px',
+              borderBottom: tasks.length + i !== MAX_ROWS - 1 ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none',
+            }}
+          >
+            <span style={{ width: 34, height: 34, flex: 'none' }} />
+          </div>
         ))}
       </div>
     </section>

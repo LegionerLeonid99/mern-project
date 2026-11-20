@@ -49,8 +49,11 @@ function avatarColor(name) {
 
 function ActivityRow({ item }) {
   return (
-    <li className="transition-colors hover:bg-[var(--code-bg)]">
-      <div className="flex gap-3 px-1 py-3 sm:px-0">
+    <li className="relative z-10">
+      <div className="flex gap-3 py-3">
+        {/* The avatar sits on top of the single continuous line the list
+            draws behind it (see Activity() below) — it doesn't carry its
+            own line segment, so there's no gap at the row boundary. */}
         <span
           aria-hidden="true"
           className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-[11px] font-semibold text-white"
@@ -59,11 +62,8 @@ function ActivityRow({ item }) {
           {item.initials}
         </span>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-            <p className="m-0 text-[13.5px] font-semibold text-[var(--text-h)]">{item.actor}</p>
-            <span className="shrink-0 text-xs text-[var(--text)]">{item.timestamp}</span>
-          </div>
+        <div className="min-w-0 flex-1 pb-2">
+          <p className="m-0 text-[13.5px] font-semibold text-[var(--text-h)]">{item.actor}</p>
           <p className="mt-0.5 text-[13px] text-[var(--text)]">{item.action}</p>
           <p className="mt-1 text-[13.5px] leading-5 text-[var(--text-h)]">
             <span className="font-semibold text-[var(--accent)]">{item.bold}</span>
@@ -71,6 +71,10 @@ function ActivityRow({ item }) {
             <span className="text-[var(--text)]"> · {item.meta}</span>
           </p>
         </div>
+
+        {/* Pinned to the row's far right, GitLab-style, rather than
+            tucked next to the actor name. */}
+        <span className="ml-auto shrink-0 pl-3 text-xs whitespace-nowrap text-[var(--text)]">{item.timestamp}</span>
       </div>
     </li>
   )
@@ -147,7 +151,13 @@ function Activity() {
             <p className="text-sm text-[var(--text)]">Nothing logged under this filter yet.</p>
           </div>
         ) : (
-          <ul className="m-0 list-none divide-y divide-[var(--border)] p-0">
+          <ul className="relative m-0 list-none p-0">
+            {/* One continuous line behind every avatar, rather than a
+                separate segment per row — that's what keeps it unbroken
+                from the first avatar to the last instead of stopping
+                short at each row's own padding. z-10 on each row (see
+                ActivityRow) draws the avatars on top of it. */}
+            <span aria-hidden="true" className="absolute top-7 bottom-7 left-4 z-0 w-0.5 bg-[var(--accent-border)]" />
             {filtered.map((item) => (
               <ActivityRow key={item.id} item={item} />
             ))}
