@@ -3,22 +3,19 @@ import Menu from './components/Menu'
 import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
+import Activity from './pages/Activity'
+import Home from './pages/Home'
+import Invitations from './pages/Invitations'
 import Login from './pages/Login'
 import Projects from './pages/Projects'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
 
-// Hash-routed placeholder pages (no router dependency): #login, #projects, #tasksitems, #tasksdone, #tasksdue
-const pages = { login: Login, projects: Projects, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue }
-
-const testLinkClass =
-  'min-h-9 inline-flex items-center text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+// Hash-routed placeholder pages (no router dependency): #home, #login, #projects, #tasksitems, #tasksdone, #tasksdue, #invitations, #activity
+const pages = { home: Home, login: Login, projects: Projects, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue, invitations: Invitations, activity: Activity }
 
 function App() {
-  const [count, setCount] = useState(0)
-  if (window.location.hash === '#projects') return <Projects />
-
   const hashKey = () => {
     const key = window.location.hash.slice(1).toLowerCase()
     return key in pages ? key : 'home'
@@ -51,29 +48,8 @@ function App() {
         <Menu />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
-          <main
-            className={`flex min-w-0 flex-1 flex-col items-center gap-6 p-6 md:p-8 ${
-              Page ? 'justify-start' : 'justify-center'
-            }`}
-          >
-          {Page ? (
+          <main className="flex min-w-0 flex-1 flex-col items-center">
             <Page />
-          ) : (
-            <>
-              <p className="text-2xl text-[var(--text-h)]">Hello from React!</p>
-              <button className="counter" onClick={() => setCount((c) => c + 1)}>
-                Count is: {count}
-              </button>
-              <nav aria-label="Test pages" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
-                <span className="text-[var(--text)]">Test pages:</span>
-                <a className={testLinkClass} href="#login">Login</a>
-                <a className={testLinkClass} href="#projects">Projects</a>
-                <a className={testLinkClass} href="#tasksitems">Tasks Items</a>
-                <a className={testLinkClass} href="#tasksdone">Tasks Done</a>
-                <a className={testLinkClass} href="#tasksdue">Tasks Due</a>
-              </nav>
-            </>
-          )}
           </main>
         </div>
       </div>

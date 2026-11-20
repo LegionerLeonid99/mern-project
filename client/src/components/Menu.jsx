@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import kardexLogo from "../assets/kardex-logo.png";
 
 // Line icons, 16px, stroke inherits currentColor (Toolfolio.com sidebar style)
 const iconProps = {
@@ -40,6 +41,19 @@ const calendarIcon = (
     </svg>
 );
 
+const invitationsIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+);
+
+const activityIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+    </svg>
+);
+
 const membersIcon = (
     <svg {...iconProps} aria-hidden="true">
         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -71,7 +85,11 @@ function getInitialTheme() {
 }
 
 function Menu() {
-    const initialTab = () => (window.location.hash.slice(1).toLowerCase() === "projects" ? "projects" : "home");
+    const dashboardTabs = ["home", "projects", "invitations", "activity"];
+    const initialTab = () => {
+        const key = window.location.hash.slice(1).toLowerCase();
+        return dashboardTabs.includes(key) ? key : "home";
+    };
     const [active, setActive] = useState(initialTab);
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
@@ -91,24 +109,25 @@ function Menu() {
     useEffect(() => {
         const onHashChange = () => {
             const key = window.location.hash.slice(1).toLowerCase();
-            if (key === "projects") {
+            if (dashboardTabs.includes(key)) {
                 setSelectedProject(null);
-                setActive("projects");
-            } else if (key === "" || key === "home") {
+                setActive(key);
+            } else if (key === "") {
                 setActive("home");
             }
         };
         window.addEventListener("hashchange", onHashChange);
         return () => window.removeEventListener("hashchange", onHashChange);
+        // dashboardTabs is a fixed array redeclared each render, not state —
+        // safe to leave out of the dependency list.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const navigateDashboard = (id) => {
         setSelectedProject(null);
         setActive(id);
-        if (id === "projects") {
-            window.location.hash = "#projects";
-        } else if (id === "home") {
-            window.location.hash = "#home";
+        if (dashboardTabs.includes(id)) {
+            window.location.hash = `#${id}`;
         }
     };
 
@@ -140,17 +159,15 @@ function Menu() {
                         setSelectedProject(null);
                         setActive("home");
                     }}
-                    aria-label={collapsed ? "CM6311 Home" : undefined}
-                    title={collapsed ? "CM6311" : undefined}
+                    aria-label={collapsed ? "KARDEX Home" : undefined}
+                    title={collapsed ? "KARDEX" : undefined}
                     className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
                         collapsed ? "w-full justify-center" : "min-w-0 flex-1"
                     }`}
                 >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                        G10
-                    </span>
+                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
                     {!collapsed && (
-                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                     )}
                 </a>
                 <button
@@ -292,6 +309,27 @@ function Menu() {
                         <div className="my-1 border-t border-[var(--border)]" />
                         <button
                             type="button"
+                            onClick={() => navigateDashboard("invitations")}
+                            title="Invitations"
+                            aria-label="Invitations"
+                            aria-current={active === "invitations" ? "page" : undefined}
+                            className={rowClass(active === "invitations")}
+                        >
+                            {invitationsIcon}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => navigateDashboard("activity")}
+                            title="Activity"
+                            aria-label="Activity"
+                            aria-current={active === "activity" ? "page" : undefined}
+                            className={rowClass(active === "activity")}
+                        >
+                            {activityIcon}
+                        </button>
+                        <div className="my-1 border-t border-[var(--border)]" />
+                        <button
+                            type="button"
                             onClick={() => navigateDashboard("calendar")}
                             title="Calendar"
                             aria-label="Calendar"
@@ -363,6 +401,26 @@ function Menu() {
                                 </div>
                             )}
                         </div>
+
+                        <button
+                            type="button"
+                            onClick={() => navigateDashboard("invitations")}
+                            aria-current={active === "invitations" ? "page" : undefined}
+                            className={rowClass(active === "invitations")}
+                        >
+                            {invitationsIcon}
+                            Invitations
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => navigateDashboard("activity")}
+                            aria-current={active === "activity" ? "page" : undefined}
+                            className={rowClass(active === "activity")}
+                        >
+                            {activityIcon}
+                            Activity
+                        </button>
 
                         <button
                             type="button"

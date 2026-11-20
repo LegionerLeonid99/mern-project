@@ -5,6 +5,7 @@ const defaultTokens = [
 ];
 
 // Served data endpoint: GET http://localhost:5001/TasksItems
+// Linked from the dashboard's "My tasks" stat card (StatCardsRow.jsx).
 function TasksItems() {
     return (
         <TaskWorkspace
@@ -12,8 +13,8 @@ function TasksItems() {
             defaultSort="created"
             defaultSortDir="desc"
             defaultTokens={defaultTokens}
-            pageTitle="Work items"
-            pageCrumb="Work items"
+            pageTitle="My tasks"
+            pageCrumb="My tasks"
             pageSubtitle="Open work items, scoped filters, and task tracking across your workspace."
             endpoint="GET /TasksItems"
         />

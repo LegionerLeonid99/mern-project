@@ -12,6 +12,8 @@ const pageMeta = {
     tasksitems: { crumb: "Tasks Items", blurb: "Tasks currently on the board." },
     tasksdone: { crumb: "Tasks Done", blurb: "Completed task history." },
     tasksdue: { crumb: "Tasks Due", blurb: "Scheduled task dates." },
+    invitations: { crumb: "Invitations", blurb: "Projects that have invited you to collaborate." },
+    activity: { crumb: "Activity", blurb: "Everything that's happened across your projects." },
 };
 
 const searchableItems = [
@@ -22,6 +24,8 @@ const searchableItems = [
     { id: "tasksitems", label: "Tasks Items", href: "#tasksitems", category: "Board", blurb: "Tasks currently on the board" },
     { id: "tasksdone", label: "Tasks Done", href: "#tasksdone", category: "Board", blurb: "Completed task history" },
     { id: "tasksdue", label: "Tasks Due", href: "#tasksdue", category: "Calendar", blurb: "Scheduled task dates" },
+    { id: "invitations", label: "Invitations", href: "#invitations", category: "Page", blurb: "Projects that have invited you to collaborate" },
+    { id: "activity", label: "Activity", href: "#activity", category: "Page", blurb: "Everything that's happened across your projects" },
 ];
 
 const pad2 = (n) => String(n).padStart(2, "0");
