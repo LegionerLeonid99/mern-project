@@ -13,10 +13,10 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  */
 export default function StatCardsRow() {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 32 }}>
+    <div style={{ display: 'flex', alignItems: 'stretch', gap: 12, flexWrap: 'wrap' }}>
       <StatCard
         ariaLabel="Open your task list, 5 tasks across 3 projects, 2 more than last week"
-        icon={<CheckListIcon />}
+        icon={<CheckListIcon size={12} />}
         pillLabel="+2 this week"
         label="My tasks"
         value={5}
@@ -24,7 +24,7 @@ export default function StatCardsRow() {
       />
       <StatCard
         ariaLabel="Open tasks due this week, 2 tasks, next due tomorrow"
-        icon={<ClockIcon />}
+        icon={<ClockIcon size={12} />}
         pillLabel="Next due tomorrow"
         label="Due this week"
         value={2}
@@ -32,7 +32,7 @@ export default function StatCardsRow() {
       />
       <StatCard
         ariaLabel="Open overdue tasks, 1 task in Project Alpha, needs attention"
-        icon={<WarningIcon />}
+        icon={<WarningIcon size={12} />}
         pillLabel="Needs attention"
         label="Overdue"
         value={1}
@@ -41,7 +41,7 @@ export default function StatCardsRow() {
       />
       <StatCard
         ariaLabel="Open active projects, 4 projects, 1 updated today"
-        icon={<FolderIcon />}
+        icon={<FolderIcon size={12} />}
         pillLabel="1 updated today"
         label="Active projects"
         value={4}
