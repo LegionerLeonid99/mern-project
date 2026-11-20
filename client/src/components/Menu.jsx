@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import kardexLogo from "../assets/kardex-logo.png";
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 import { authHeaders, clearSession, fetchMe, getSession } from "../api/auth";
 import {
@@ -68,6 +69,19 @@ const calendarIcon = (
     </svg>
 );
 
+const invitationsIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+);
+
+const activityIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+    </svg>
+);
+
 const membersIcon = (
     <svg {...iconProps} aria-hidden="true">
         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -110,6 +124,8 @@ const dashboardNavItems = [
     { id: "tasksitems", hash: "#tasksitems", label: "Tasks Items", icon: tasksItemsIcon },
     { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
+    { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
+    { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
     { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
 ];
 
@@ -123,10 +139,13 @@ const HASH_TO_ACTIVE = {
     "": "home",
     home: "home",
     projects: "projects",
+    archived: "projects",
     kanban: "kanban",
     tasksitems: "tasksitems",
     tasksdone: "tasksdone",
     members: "members",
+    invitations: "invitations",
+    activity: "activity",
     tasksdue: "calendar",
     preferences: "preferences",
 };
@@ -205,7 +224,15 @@ function Menu() {
             if (mapped) {
                 setActive(mapped);
             }
-            if (key === "projects" || key === "" || key === "home" || key === "preferences") {
+            if (
+                key === "projects" ||
+                key === "archived" ||
+                key === "" ||
+                key === "home" ||
+                key === "preferences" ||
+                key === "invitations" ||
+                key === "activity"
+            ) {
                 setSelectedProject(null);
             } else if (key === "kanban") {
                 setProjectTab("home");
@@ -295,17 +322,15 @@ function Menu() {
                         setSelectedProject(null);
                         setActive("home");
                     }}
-                    aria-label={collapsed ? "CM6311 Home" : undefined}
-                    title={collapsed ? "CM6311" : undefined}
+                    aria-label={collapsed ? "KARDEX Home" : undefined}
+                    title={collapsed ? "KARDEX" : undefined}
                     className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
                         collapsed ? "w-full justify-center" : "min-w-0 flex-1"
                     }`}
                 >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                        G10
-                    </span>
+                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
                     {!collapsed && (
-                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                     )}
                 </a>
                 <button

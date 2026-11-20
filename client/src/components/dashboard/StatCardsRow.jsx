@@ -95,51 +95,43 @@ export default function StatCardsRow() {
     : '3 on track, 1 at risk';
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 32 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
       <StatCard
+        href="#tasksitems"
         ariaLabel={`Open your task list, ${myTasksVal} open tasks`}
-        icon={<CheckListIcon />}
+        icon={<CheckListIcon size={12} />}
         pillLabel={liveStats ? `${liveStats.doneCount} done` : '+2 this week'}
         label="My tasks"
         value={myTasksVal}
         subtitle={myTasksSub}
-        onClick={() => {
-          window.location.hash = '#tasksitems';
-        }}
       />
       <StatCard
+        href="#tasksdue"
         ariaLabel={`Open tasks due this week, ${dueWeekVal} tasks`}
-        icon={<ClockIcon />}
+        icon={<ClockIcon size={12} />}
         pillLabel={liveStats ? 'Next 7 days' : 'Next due tomorrow'}
         label="Due this week"
         value={dueWeekVal}
         subtitle={dueWeekSub}
-        onClick={() => {
-          window.location.hash = '#tasksdue';
-        }}
       />
       <StatCard
+        href="#tasksdue"
         ariaLabel={`Open overdue tasks, ${overdueVal} tasks`}
-        icon={<WarningIcon />}
+        icon={<WarningIcon size={12} />}
         pillLabel={overdueVal > 0 ? 'Needs attention' : 'On track'}
         label="Overdue"
         value={overdueVal}
         valueColor={overdueVal > 0 ? DASHBOARD_COLORS.accentRed : DASHBOARD_COLORS.textPrimary}
         subtitle={overdueSub}
-        onClick={() => {
-          window.location.hash = '#tasksdue';
-        }}
       />
       <StatCard
+        href="#projects"
         ariaLabel={`Open active projects, ${projectsVal} projects`}
-        icon={<FolderIcon />}
+        icon={<FolderIcon size={12} />}
         pillLabel="Synced with DB"
         label="Active projects"
         value={projectsVal}
         subtitle={projectsSub}
-        onClick={() => {
-          window.location.hash = '#projects';
-        }}
       />
     </div>
   );

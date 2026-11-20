@@ -17,10 +17,13 @@ const API_BASE = (
 
 const pageMeta = {
     home: { crumb: "Home", blurb: "Workspace overview." },
-    login: { crumb: "Login", blurb: "Sign in to CM6311 — Group 10." },
+    login: { crumb: "Login", blurb: "Sign in to KARDEX." },
     projects: { crumb: "Projects", blurb: "All projects in this workspace." },
+    archived: { crumb: "Archived", blurb: "Archived projects you can restore anytime." },
     kanban: { crumb: "Kanban Board", blurb: "Organise tasks across workflow stages." },
     members: { crumb: "Members", blurb: "Project team members and roles." },
+    invitations: { crumb: "Invitations", blurb: "Projects that have invited you to collaborate." },
+    activity: { crumb: "Activity", blurb: "Everything that's happened across your projects." },
     tasksitems: { crumb: "Tasks Items", blurb: "Tasks currently on the board." },
     tasksdone: { crumb: "Tasks Done", blurb: "Completed task history." },
     tasksdue: { crumb: "Tasks Due", blurb: "Scheduled task dates." },
@@ -30,8 +33,11 @@ const pageMeta = {
 const baseSearchableItems = [
     { id: "home", label: "Home", href: "#home", category: "Page", blurb: "Workspace overview" },
     { id: "projects", label: "Projects", href: "#projects", category: "Page", blurb: "All projects in this workspace" },
+    { id: "archived", label: "Archived Projects", href: "#archived", category: "Page", blurb: "View and restore archived projects" },
     { id: "kanban", label: "Kanban Board", href: "#kanban", category: "Board", blurb: "Drag tasks across To Do, In Progress, Review, Done" },
     { id: "members", label: "Members", href: "#members", category: "Team", blurb: "Manage project members and roles" },
+    { id: "invitations", label: "Invitations", href: "#invitations", category: "Page", blurb: "Projects that have invited you to collaborate" },
+    { id: "activity", label: "Activity", href: "#activity", category: "Page", blurb: "Everything that's happened across your projects" },
     { id: "tasksitems", label: "Tasks Items", href: "#tasksitems", category: "Board", blurb: "Tasks currently on the board" },
     { id: "tasksdone", label: "Tasks Done", href: "#tasksdone", category: "Board", blurb: "Completed task history" },
     { id: "tasksdue", label: "Tasks Due", href: "#tasksdue", category: "Calendar", blurb: "Scheduled task dates" },

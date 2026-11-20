@@ -1,22 +1,16 @@
 import { DASHBOARD_COLORS } from './dashboardColors';
-import { PlusIcon } from './dashboardIcons';
 
 /**
- * Greeting strip at the top of the dashboard — covers the "Welcome"
- * user story (MVP).
+ * Renders the dashboard's greeting strip: a small uppercase eyebrow label,
+ * the "Welcome back, {userName}" heading, and a one-line status summary
+ * underneath it. Accepts an optional `children` node (e.g. the
+ * invitations pill) rendered in the top-right slot alongside the greeting.
  *
- * The "New task" button only renders here and reports clicks upward via
- * onNewTaskClick; it doesn't open the slide-over panel itself. That
- * panel (with the project picker) is its own separate "New Task" user
- * story, so wiring it up happens there rather than inside this component.
- *
- * Styling is written as inline style objects, matching the wireframe's
- * own markup almost line-for-line, rather than translated into Tailwind
- * classes — several values here (11.5px, 0.6px letter-spacing, the
- * clamp() padding) don't map cleanly onto Tailwind's default scale, and
- * copying the exact values keeps this pixel-accurate to the wireframe.
+ * Styling is written as inline style objects rather than Tailwind classes
+ * because several values here (11.5px, 0.6px letter-spacing, the clamp()
+ * horizontal padding) don't map cleanly onto Tailwind's default scale.
  */
-export default function WelcomeStrip({ userName, statusLine, onNewTaskClick }) {
+export default function WelcomeStrip({ userName, statusLine, children }) {
   return (
     <div style={{ padding: '40px clamp(20px, 4vw, 56px) 32px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap' }}>
       <div>
@@ -28,15 +22,7 @@ export default function WelcomeStrip({ userName, statusLine, onNewTaskClick }) {
         </h1>
         <p style={{ margin: '6px 0 0', fontSize: 14, color: DASHBOARD_COLORS.textMuted }}>{statusLine}</p>
       </div>
-      <button
-        type="button"
-        aria-label="Create a new task"
-        onClick={onNewTaskClick}
-        style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 700, color: '#fff', background: DASHBOARD_COLORS.accentGreen, border: 'none', borderRadius: 8, padding: '11px 20px', cursor: 'pointer', whiteSpace: 'nowrap', flex: 'none' }}
-      >
-        <PlusIcon />
-        New task
-      </button>
+      {children}
     </div>
   );
 }

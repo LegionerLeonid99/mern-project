@@ -3,7 +3,9 @@ import Menu from './components/Menu'
 import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
-import MainContent from './components/dashboard/MainContent'
+import Activity from './pages/Activity'
+import Home from './pages/Home'
+import Invitations from './pages/Invitations'
 import KanbanDemo from './pages/KanbanDemo'
 import Login from './pages/Login'
 import Members from './pages/Members'
@@ -20,7 +22,7 @@ import ResetPassword from './pages/ResetPassword'
 import { usePreferences } from './utils/preferences'
 
 const pages = {
-  home: MainContent,
+  home: Home,
   login: Login,
   signup: Signup,
   oauth: OAuthCallback,
@@ -30,6 +32,8 @@ const pages = {
   archived: Archived,
   kanban: KanbanDemo,
   members: Members,
+  invitations: Invitations,
+  activity: Activity,
   tasksitems: TasksItems,
   tasksdone: TasksDone,
   tasksdue: TasksDue,
@@ -37,6 +41,7 @@ const pages = {
 }
 
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
+const selfPaddedPages = new Set(['home', 'projects', 'archived', 'kanban', 'members', 'invitations', 'activity'])
 
 function resolvePageKey(fallback = 'home') {
   const raw = window.location.hash.slice(1)
@@ -100,7 +105,7 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [prefs.allowShortcuts, page])
 
-  const Page = pages[page] || MainContent
+  const Page = pages[page] || Home
   // Login, signup, forgot, resetpassword are standalone full-viewport pages: no sidebar, header, or footer.
   const chromeHidden = chromePages.has(page)
 
@@ -120,7 +125,7 @@ function App() {
         <Menu />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
-          <main className="flex min-w-0 flex-1 flex-col items-stretch justify-start gap-6 p-4 md:p-6">
+          <main className={`flex min-w-0 flex-1 flex-col items-stretch justify-start ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
             <Page />
           </main>
         </div>

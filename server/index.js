@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 require('dotenv').config();
 
 const projectRoutes = require('./routes/projectRoutes'); // ADDED by Gustas
+const createDashboardRouter = require('./routes/dashboardRoutes');
 const Project = require('./models/Project');
 const authRoutes = require('./routes/authRoutes');
 const User = require('./models/User');
@@ -26,6 +27,7 @@ app.use('/api/projects', projectRoutes);
 const createKanbanRouter = require('./kanban/router');
 const kanbanModels = require('./kanban/models');
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
+app.use('/api/dashboard', createDashboardRouter());
 
 async function getWorkspaceSnapshot() {
   const projects = await Project.find({ archived: { $ne: true } })

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchOAuthProviders, fetchRecentUsers, getSession, oauthStartUrl, saveSession, signIn } from "../api/auth";
+import kardexLogo from "../assets/kardex-logo.png";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -182,10 +183,8 @@ function Login() {
                     href="#home"
                     className="flex min-h-9 w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                        G10
-                    </span>
-                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                 </a>
 
                 <div className="my-auto py-2">
@@ -233,10 +232,8 @@ function Login() {
                         href="#home"
                         className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                            G10
-                        </span>
-                        <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                        <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                        <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                     </a>
                     <button
                         type="button"
