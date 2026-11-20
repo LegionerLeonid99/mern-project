@@ -8,11 +8,8 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * (commits/pushes) — the wireframe deliberately rewords every item
  * rather than copying GitLab's activity feed verbatim.
  *
- * Sized to match "For you"'s width (flex: 3 1 480px) rather than
- * spanning the full row — an invisible spacer the width of the sidebar
- * is added next to it by the parent (MainContent) so its right edge
- * lines up with "For you"'s instead of stretching across the sidebar's
- * space too.
+ * Stacked directly below ForYouSection in MainContent's left column, so
+ * it fills that column's width rather than setting its own.
  *
  * Both filter scopes are fixed at exactly 6 items each so the card's
  * height never changes when "Everyone" is switched to "Just me" —
@@ -73,7 +70,7 @@ function ActivityScopeDropdown({ scope, onChange }) {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label="Filter activity by who"
-        style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'rgba(0,104,74,0.1)', border: '1px solid rgba(0,104,74,0.2)', borderRadius: 7, padding: '6px 10px', cursor: 'pointer' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', borderRadius: 7, padding: '6px 10px', cursor: 'pointer' }}
       >
         {current.label}
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={DASHBOARD_COLORS.accentGreen} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
@@ -82,7 +79,7 @@ function ActivityScopeDropdown({ scope, onChange }) {
       {open && (
         <ul
           role="listbox"
-          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: '0 4px 12px rgba(0,30,43,0.1)', minWidth: 120 }}
+          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: '0 4px 12px rgba(0,30,43,0.1)', minWidth: 120 }}
         >
           {SCOPE_OPTIONS.map((opt) => (
             <li
@@ -97,9 +94,9 @@ function ActivityScopeDropdown({ scope, onChange }) {
                 borderRadius: 5,
                 cursor: 'pointer',
                 color: opt.value === scope ? DASHBOARD_COLORS.accentGreen : DASHBOARD_COLORS.textMuted,
-                background: opt.value === scope ? 'rgba(0,104,74,0.1)' : 'transparent',
+                background: opt.value === scope ? 'var(--accent-bg)' : 'transparent',
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(0,104,74,0.1)'; e.currentTarget.style.color = DASHBOARD_COLORS.accentGreen; }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--accent-bg)'; e.currentTarget.style.color = DASHBOARD_COLORS.accentGreen; }}
               onMouseLeave={(e) => {
                 if (opt.value !== scope) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = DASHBOARD_COLORS.textMuted; }
               }}
@@ -118,7 +115,7 @@ export default function RecentActivity({ onSeeAllClick }) {
   const items = scope === 'everyone' ? EVERYONE : JUST_ME;
 
   return (
-    <section aria-label="Recent activity" style={{ flex: '3 1 480px', minWidth: 0, background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
+    <section aria-label="Recent activity" style={{ background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Recent activity</h2>
@@ -151,7 +148,7 @@ export default function RecentActivity({ onSeeAllClick }) {
       </div>
 
       <a
-        href="#"
+        href="#activity"
         aria-label="See all activity"
         onClick={onSeeAllClick}
         style={{ display: 'block', marginTop: 20, fontSize: 12.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen }}

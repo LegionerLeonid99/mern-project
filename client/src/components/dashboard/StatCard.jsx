@@ -11,28 +11,32 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * stage), so this component doesn't need separate colour props for the
  * icon/pill; they're baked in here and shared across every card.
  *
- * Rendered as a <button> rather than the wireframe's <a href="#">, for
- * the same accessibility reason as InvitationsBar — there's no real
- * destination to link to yet.
+ * Rendered as a <button> when it has no real destination yet (same
+ * accessibility reason as InvitationsBar — no dead href="#"), or as a
+ * genuine <a href> when `href` is passed (e.g. "My tasks" linking to
+ * the Work items page).
  */
-export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel }) {
+export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel, href, onClick }) {
+  const Tag = href ? 'a' : 'button';
+  const interactiveProps = href ? { href, onClick } : { type: 'button', onClick };
+
   return (
-    <button
-      type="button"
+    <Tag
+      {...interactiveProps}
       aria-label={ariaLabel}
-      style={{ display: 'block', width: '100%', textAlign: 'left', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '22px 24px', cursor: 'pointer' }}
+      style={{ display: 'block', width: '100%', minWidth: 0, textAlign: 'left', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <span style={{ width: 28, height: 28, borderRadius: 7, background: 'rgba(0,104,74,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ width: 24, height: 24, borderRadius: 6, background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           {icon}
         </span>
-        <span style={{ fontSize: 10.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'rgba(0,104,74,0.1)', borderRadius: 5, padding: '3px 7px' }}>
+        <span style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
           {pillLabel}
         </span>
       </div>
-      <p style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted }}>{label}</p>
-      <p style={{ margin: '4px 0 0', fontSize: 28, fontWeight: 700, color: valueColor, lineHeight: 1 }}>{value}</p>
-      <p style={{ margin: '8px 0 0', fontSize: 12, color: DASHBOARD_COLORS.textFaint }}>{subtitle}</p>
-    </button>
+      <p style={{ margin: '8px 0 0', fontSize: 10.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted }}>{label}</p>
+      <p style={{ margin: '1px 0 0', fontSize: 20, fontWeight: 700, color: valueColor, lineHeight: 1.2 }}>{value}</p>
+      <p style={{ margin: '3px 0 0', fontSize: 10, color: DASHBOARD_COLORS.textFaint }}>{subtitle}</p>
+    </Tag>
   );
 }

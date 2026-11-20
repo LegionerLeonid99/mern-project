@@ -25,8 +25,10 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * if the markup structure changes later.
  */
 export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel }) {
+  const targetHash = metaLabel === 'Project' ? '#projects' : '#tasksitems';
+
   return (
-    <a href="#" aria-label={ariaLabel} style={{ display: 'block' }}>
+    <a href={targetHash} aria-label={ariaLabel} style={{ display: 'block' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
         <span style={{ width: 34, height: 34, borderRadius: 8, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           {icon({ size: 15, color: iconColor })}

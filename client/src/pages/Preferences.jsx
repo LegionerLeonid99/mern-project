@@ -1,0 +1,675 @@
+import { useId, useState } from "react";
+import { isMac } from "../utils/platform";
+import { usePreferences } from "../utils/preferences";
+
+const focusRing =
+    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
+
+const THEME_OPTIONS = [
+    {
+        id: "light",
+        label: "Light",
+        description: "Crisp white workspace with Forest Green accents.",
+        previewBg: "#ffffff",
+        previewSidebar: "#f9fbfa",
+        previewAccent: "#00684a",
+        previewBorder: "#e8edeb",
+    },
+    {
+        id: "dark",
+        label: "Dark",
+        description: "Low-glare charcoal canvas with Spring Green accents.",
+        previewBg: "#0f0f10",
+        previewSidebar: "#080808",
+        previewAccent: "#00ed64",
+        previewBorder: "#2e2e2e",
+    },
+    {
+        id: "system",
+        label: "Match system",
+        description: "Follows your OS light or dark appearance automatically.",
+        previewBg: "linear-gradient(135deg, #ffffff 50%, #0f0f10 50%)",
+        previewSidebar: "linear-gradient(135deg, #f9fbfa 50%, #080808 50%)",
+        previewAccent: "#00684a",
+        previewBorder: "#5c6c75",
+    },
+];
+
+const CONTRAST_OPTIONS = [
+    {
+        id: "standard",
+        label: "Standard (MongoDB LeafyGreen)",
+        description: "Balanced surface hierarchy and standard semantic Kanban colors.",
+    },
+    {
+        id: "high-contrast",
+        label: "High Contrast (WCAG AAA)",
+        description: "Maximum text contrast, pure canvas edges, and stronger control borders.",
+    },
+    {
+        id: "colorblind-safe",
+        label: "Colorblind-Safe Kanban (Deuteranopia / Protanopia)",
+        description:
+            "Replaces red/green Feature, Bug, and Deadline indicators with distinct blue, amber, and magenta hues.",
+    },
+];
+
+const LAYOUT_WIDTH_OPTIONS = [
+    {
+        id: "fixed",
+        label: "Fixed width (1152px)",
+        description: "Centered reading measure suited for focused lists, tasks, and forms.",
+    },
+    {
+        id: "fluid",
+        label: "Fluid full-width (100%)",
+        description: "Expands across the viewport so multi-column Kanban boards show more cards at once.",
+    },
+];
+
+const DENSITY_OPTIONS = [
+    {
+        id: "comfortable",
+        label: "Comfortable",
+        description: "Standard card padding and generous spacing between task cards.",
+    },
+    {
+        id: "compact",
+        label: "Compact",
+        description: "Tighter card padding to fit more Kanban tasks inside each column.",
+    },
+];
+
+const SHORTCUTS_LIST = [
+    { keys: isMac ? "⌘K" : "Ctrl+K", action: "Open workspace quick search", scope: "Global" },
+    { keys: "N", action: "Create new Kanban task (or open Kanban board)", scope: "Global / Board" },
+    { keys: "1", action: "Navigate to Home Dashboard", scope: "Global" },
+    { keys: "2", action: "Navigate to Projects", scope: "Global" },
+    { keys: "3", action: "Navigate to Kanban Board", scope: "Global" },
+    { keys: "P", action: "Open Preferences", scope: "Global" },
+];
+
+function SwitchRow({ id, label, description, checked, onToggle }) {
+    return (
+        <div className="flex items-start justify-between gap-4 py-3.5 first:pt-0 last:pb-0">
+            <div className="min-w-0 flex-1">
+                <label htmlFor={id} className="block cursor-pointer text-sm font-semibold text-[var(--text-h)]">
+                    {label}
+                </label>
+                <p id={`${id}-desc`} className="mt-0.5 text-xs leading-relaxed text-[var(--text)]">
+                    {description}
+                </p>
+            </div>
+            <button
+                id={id}
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                aria-describedby={`${id}-desc`}
+                onClick={() => onToggle(!checked)}
+                className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${focusRing} ${
+                    checked
+                        ? "border-[var(--accent-border)] bg-[var(--accent)]"
+                        : "border-[var(--border-strong)] bg-[var(--bg)]"
+                }`}
+            >
+                <span className="sr-only">{checked ? "Enabled" : "Disabled"}</span>
+                <span
+                    aria-hidden="true"
+                    className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                        checked
+                            ? "translate-x-5 bg-[var(--bg)]"
+                            : "translate-x-1 bg-[var(--text)]"
+                    }`}
+                />
+            </button>
+        </div>
+    );
+}
+
+function Preferences() {
+    const [prefs, updatePrefs, resetPrefs] = usePreferences();
+    const [statusMessage, setStatusMessage] = useState("");
+    const headingId = useId();
+    const landingSelectId = useId();
+
+    const applyUpdate = (partial, announcement) => {
+        updatePrefs(partial);
+        setStatusMessage(announcement);
+    };
+
+    const handleReset = () => {
+        resetPrefs();
+        setStatusMessage("Preferences reset to workspace defaults.");
+    };
+
+    return (
+        <section
+            aria-labelledby={headingId}
+            className={`layout-container mx-auto w-full space-y-8 text-left ${
+                prefs.layoutWidth === "fluid" ? "max-w-full" : "max-w-6xl"
+            }`}
+        >
+            {/* Header & Breadcrumb */}
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-5">
+                <div className="space-y-1.5">
+                    <nav aria-label="Preferences breadcrumb">
+                        <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+                            <li>
+                                <a
+                                    href="#home"
+                                    className={`rounded-sm hover:text-[var(--text-h)] hover:underline ${focusRing}`}
+                                >
+                                    Workspace
+                                </a>
+                            </li>
+                            <li aria-hidden="true">/</li>
+                            <li>
+                                <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+                                    Preferences
+                                </span>
+                            </li>
+                        </ol>
+                    </nav>
+                    <h1
+                        id={headingId}
+                        className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]"
+                    >
+                        Preferences
+                    </h1>
+                    <p className="text-sm text-[var(--text)]">
+                        Customize accessibility contrast themes, keyboard shortcuts, layout width, and Kanban board display.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    onClick={handleReset}
+                    className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                >
+                    Reset to defaults
+                </button>
+            </div>
+
+            {statusMessage && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-2.5 text-xs font-medium text-[var(--accent)]"
+                >
+                    <span>{statusMessage}</span>
+                    <button
+                        type="button"
+                        onClick={() => setStatusMessage("")}
+                        aria-label="Dismiss preference confirmation"
+                        className={`flex h-6 w-6 items-center justify-center rounded text-current hover:bg-[var(--social-bg)] ${focusRing}`}
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
+
+            {/* Section 1: Accessibility & Contrast Themes */}
+            <section
+                aria-labelledby="pref-accessibility-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 border-b border-[var(--border)] pb-4">
+                    <h2 id="pref-accessibility-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                        Accessibility &amp; Contrast Themes
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text)]">
+                        Tune appearance, WCAG contrast level, colorblind-safe Kanban status tokens, and motion sensitivity.
+                    </p>
+                </div>
+
+                {/* Color Mode */}
+                <fieldset className="m-0 border-0 p-0">
+                    <legend className="mb-3 text-sm font-semibold text-[var(--text-h)]">Color Mode</legend>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        {THEME_OPTIONS.map((option) => {
+                            const selected = prefs.theme === option.id;
+                            return (
+                                <label
+                                    key={option.id}
+                                    className={`relative flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                        selected
+                                            ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
+                                            : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
+                                    }`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="pref-theme"
+                                        value={option.id}
+                                        checked={selected}
+                                        onChange={() =>
+                                            applyUpdate({ theme: option.id }, `Color mode set to ${option.label}.`)
+                                        }
+                                        className="sr-only"
+                                    />
+                                    <div
+                                        aria-hidden="true"
+                                        className="flex h-12 overflow-hidden rounded border"
+                                        style={{ borderColor: option.previewBorder, background: option.previewBg }}
+                                    >
+                                        <div
+                                            className="w-6 shrink-0 border-r"
+                                            style={{
+                                                borderColor: option.previewBorder,
+                                                background: option.previewSidebar,
+                                            }}
+                                        />
+                                        <div className="flex flex-1 items-center gap-1.5 px-2.5">
+                                            <span
+                                                className="h-2.5 w-8 rounded-sm"
+                                                style={{ background: option.previewAccent }}
+                                            />
+                                            <span
+                                                className="h-2 w-10 rounded-sm opacity-30"
+                                                style={{ background: option.previewBorder }}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-sm font-semibold text-[var(--text-h)]">
+                                            {option.label}
+                                        </span>
+                                        {selected && (
+                                            <span className="rounded-sm bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--bg)]">
+                                                Active
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-xs leading-relaxed text-[var(--text)]">{option.description}</p>
+                                </label>
+                            );
+                        })}
+                    </div>
+                </fieldset>
+
+                {/* Contrast & Color Vision Preset */}
+                <fieldset className="mt-6 border-t border-[var(--border)] pt-5">
+                    <legend className="mb-3 pt-5 text-sm font-semibold text-[var(--text-h)]">
+                        Contrast &amp; Color Vision Preset
+                    </legend>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                        {CONTRAST_OPTIONS.map((option) => {
+                            const selected = prefs.contrastTheme === option.id;
+                            return (
+                                <label
+                                    key={option.id}
+                                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-lg border p-3.5 transition-colors ${
+                                        selected
+                                            ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
+                                            : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
+                                    }`}
+                                >
+                                    <div>
+                                        <input
+                                            type="radio"
+                                            name="pref-contrast"
+                                            value={option.id}
+                                            checked={selected}
+                                            onChange={() =>
+                                                applyUpdate(
+                                                    { contrastTheme: option.id },
+                                                    `Contrast preset changed to ${option.label}.`
+                                                )
+                                            }
+                                            className="sr-only"
+                                        />
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-sm font-semibold text-[var(--text-h)]">
+                                                {option.label}
+                                            </span>
+                                            {selected && (
+                                                <span className="shrink-0 rounded-sm bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--bg)]">
+                                                    Active
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="mt-1.5 text-xs leading-relaxed text-[var(--text)]">
+                                            {option.description}
+                                        </p>
+                                    </div>
+                                </label>
+                            );
+                        })}
+                    </div>
+
+                    {/* Live Kanban Badge Preview */}
+                    <div className="prototype-kanban !mt-4 !rounded-lg border border-[var(--border)] bg-[var(--bg)] !p-3.5">
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                            Live Kanban Badge Preview
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+                            <span className="rounded border border-[var(--kanban-feature)] px-2.5 py-1 font-mono text-[var(--kanban-feature)]">
+                                Feature
+                            </span>
+                            <span className="rounded border border-[var(--kanban-bug)] px-2.5 py-1 font-mono text-[var(--kanban-bug)]">
+                                Bug
+                            </span>
+                            <span className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-1 text-[var(--kanban-due-overdue)]">
+                                Overdue
+                            </span>
+                            <span className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-1 text-[var(--kanban-due-warning)]">
+                                Due soon
+                            </span>
+                            <span className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-1 text-[var(--kanban-due-safe)]">
+                                Completed
+                            </span>
+                        </div>
+                    </div>
+                </fieldset>
+
+                {/* Reduce Motion */}
+                <div className="mt-6 border-t border-[var(--border)] pt-4">
+                    <SwitchRow
+                        id="pref-reduce-motion"
+                        label="Reduce motion"
+                        description="Minimize sidebar transitions, modal fades, and Kanban drag/hover animations across the workspace."
+                        checked={prefs.reduceMotion}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { reduceMotion: val },
+                                val ? "Reduced motion enabled." : "Reduced motion disabled."
+                            )
+                        }
+                    />
+                </div>
+            </section>
+
+            {/* Section 2: Behaviour & Keyboard Shortcuts */}
+            <section
+                aria-labelledby="pref-behaviour-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 border-b border-[var(--border)] pb-4">
+                    <h2 id="pref-behaviour-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                        Behaviour &amp; Keyboard Shortcuts
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text)]">
+                        Configure keyboard navigation, task deletion safeguards, and your default starting view.
+                    </p>
+                </div>
+
+                <div className="divide-y divide-[var(--border)]">
+                    <SwitchRow
+                        id="pref-allow-shortcuts"
+                        label="Allow keyboard shortcuts"
+                        description="Enable global shortcuts for workspace search, quick route jumping, and creating Kanban tasks."
+                        checked={prefs.allowShortcuts}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { allowShortcuts: val },
+                                val ? "Keyboard shortcuts enabled." : "Keyboard shortcuts disabled."
+                            )
+                        }
+                    />
+
+                    {/* Shortcuts Reference Table */}
+                    <div className="py-4">
+                        <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                            <table className="w-full border-collapse text-left text-xs">
+                                <thead>
+                                    <tr className="border-b border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)]">
+                                        <th scope="col" className="px-3.5 py-2 font-semibold">
+                                            Shortcut
+                                        </th>
+                                        <th scope="col" className="px-3.5 py-2 font-semibold">
+                                            Action
+                                        </th>
+                                        <th scope="col" className="px-3.5 py-2 font-semibold">
+                                            Scope
+                                        </th>
+                                        <th scope="col" className="px-3.5 py-2 text-right font-semibold">
+                                            Status
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--border)]">
+                                    {SHORTCUTS_LIST.map((row) => (
+                                        <tr key={row.keys} className={prefs.allowShortcuts ? "" : "opacity-60"}>
+                                            <td className="px-3.5 py-2.5">
+                                                <kbd className="rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-h)]">
+                                                    {row.keys}
+                                                </kbd>
+                                            </td>
+                                            <td className="px-3.5 py-2.5 font-medium text-[var(--text-h)]">
+                                                {row.action}
+                                            </td>
+                                            <td className="px-3.5 py-2.5 text-[var(--text)]">{row.scope}</td>
+                                            <td className="px-3.5 py-2.5 text-right">
+                                                <span
+                                                    className={`inline-block rounded-sm px-2 py-0.5 text-[11px] font-semibold ${
+                                                        prefs.allowShortcuts
+                                                            ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+                                                            : "bg-[var(--social-bg)] text-[var(--text)]"
+                                                    }`}
+                                                >
+                                                    {prefs.allowShortcuts ? "Active" : "Disabled"}
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <SwitchRow
+                        id="pref-confirm-delete"
+                        label="Confirm before deleting tasks"
+                        description="Show a confirmation prompt before permanently deleting a task from the Kanban board."
+                        checked={prefs.confirmBeforeDelete}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { confirmBeforeDelete: val },
+                                val
+                                    ? "Confirmation prompt enabled for task deletion."
+                                    : "Confirmation prompt disabled for task deletion."
+                            )
+                        }
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 pt-4">
+                        <div className="min-w-0 flex-1">
+                            <label
+                                htmlFor={landingSelectId}
+                                className="block text-sm font-semibold text-[var(--text-h)]"
+                            >
+                                Default landing page
+                            </label>
+                            <p className="mt-0.5 text-xs text-[var(--text)]">
+                                Choose which workspace view opens when you visit the app without a route hash.
+                            </p>
+                        </div>
+                        <select
+                            id={landingSelectId}
+                            value={prefs.defaultLandingPage}
+                            onChange={(e) =>
+                                applyUpdate(
+                                    { defaultLandingPage: e.target.value },
+                                    `Default landing page updated.`
+                                )
+                            }
+                            className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--text-h)] ${focusRing}`}
+                        >
+                            <option value="home">Home Dashboard</option>
+                            <option value="kanban">Kanban Board</option>
+                            <option value="projects">Projects</option>
+                            <option value="tasksitems">Tasks Items</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            {/* Section 3: Layout Width & Kanban Board Display */}
+            <section
+                aria-labelledby="pref-layout-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 border-b border-[var(--border)] pb-4">
+                    <h2 id="pref-layout-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                        Layout Width &amp; Kanban Board Display
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text)]">
+                        Control container width, card density, and visible Kanban board metadata.
+                    </p>
+                </div>
+
+                {/* Layout Width */}
+                <fieldset className="m-0 border-0 p-0">
+                    <legend className="mb-3 text-sm font-semibold text-[var(--text-h)]">
+                        Workspace &amp; Board Layout Width
+                    </legend>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {LAYOUT_WIDTH_OPTIONS.map((option) => {
+                            const selected = prefs.layoutWidth === option.id;
+                            return (
+                                <label
+                                    key={option.id}
+                                    className={`flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                        selected
+                                            ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
+                                            : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
+                                    }`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="pref-layout-width"
+                                        value={option.id}
+                                        checked={selected}
+                                        onChange={() =>
+                                            applyUpdate(
+                                                { layoutWidth: option.id },
+                                                `Layout width set to ${option.label}.`
+                                            )
+                                        }
+                                        className="sr-only"
+                                    />
+                                    <div
+                                        aria-hidden="true"
+                                        className="flex h-10 items-center justify-center rounded border border-[var(--border)] bg-[var(--code-bg)] px-2"
+                                    >
+                                        <div
+                                            className={`grid h-5 grid-cols-4 gap-1 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] p-1 ${
+                                                option.id === "fixed" ? "w-2/3" : "w-full"
+                                            }`}
+                                        >
+                                            <span className="rounded-xs bg-[var(--accent)] opacity-80" />
+                                            <span className="rounded-xs bg-[var(--accent)] opacity-60" />
+                                            <span className="rounded-xs bg-[var(--accent)] opacity-40" />
+                                            <span className="rounded-xs bg-[var(--accent)] opacity-80" />
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-sm font-semibold text-[var(--text-h)]">
+                                            {option.label}
+                                        </span>
+                                        {selected && (
+                                            <span className="rounded-sm bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--bg)]">
+                                                Active
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-xs leading-relaxed text-[var(--text)]">{option.description}</p>
+                                </label>
+                            );
+                        })}
+                    </div>
+                </fieldset>
+
+                {/* Kanban Card Density */}
+                <fieldset className="mt-6 border-t border-[var(--border)] pt-5">
+                    <legend className="mb-3 pt-5 text-sm font-semibold text-[var(--text-h)]">
+                        Kanban Card Density
+                    </legend>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {DENSITY_OPTIONS.map((option) => {
+                            const selected = prefs.cardDensity === option.id;
+                            return (
+                                <label
+                                    key={option.id}
+                                    className={`flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3.5 transition-colors ${
+                                        selected
+                                            ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
+                                            : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
+                                    }`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="pref-card-density"
+                                        value={option.id}
+                                        checked={selected}
+                                        onChange={() =>
+                                            applyUpdate(
+                                                { cardDensity: option.id },
+                                                `Kanban card density set to ${option.label}.`
+                                            )
+                                        }
+                                        className="sr-only"
+                                    />
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-sm font-semibold text-[var(--text-h)]">
+                                            {option.label}
+                                        </span>
+                                        {selected && (
+                                            <span className="rounded-sm bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--bg)]">
+                                                Active
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-xs leading-relaxed text-[var(--text)]">{option.description}</p>
+                                </label>
+                            );
+                        })}
+                    </div>
+                </fieldset>
+
+                {/* Board Component Visibility Toggles */}
+                <div className="mt-6 divide-y divide-[var(--border)] border-t border-[var(--border)] pt-4">
+                    <SwitchRow
+                        id="pref-deliverables-banner"
+                        label="Show Deliverables & Anchor Links banner above Kanban columns"
+                        description="Display presentation, demo, report, and documentation quick links at the top of the Kanban board."
+                        checked={prefs.showDeliverablesBanner}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { showDeliverablesBanner: val },
+                                val ? "Deliverables banner shown on Kanban board." : "Deliverables banner hidden on Kanban board."
+                            )
+                        }
+                    />
+                    <SwitchRow
+                        id="pref-wip-limits"
+                        label="Show column task counts & WIP badges"
+                        description="Display task counts next to each Kanban stage heading (To Do, In Progress, Review, Done)."
+                        checked={prefs.showWipLimits}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { showWipLimits: val },
+                                val ? "Column task counts enabled." : "Column task counts hidden."
+                            )
+                        }
+                    />
+                    <SwitchRow
+                        id="pref-deadline-badges"
+                        label="Highlight overdue and upcoming deadlines on task cards"
+                        description="Show deadline labels and left-edge warning accents on Kanban task cards."
+                        checked={prefs.showDeadlineBadges}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { showDeadlineBadges: val },
+                                val ? "Deadline highlights enabled on cards." : "Deadline highlights hidden on cards."
+                            )
+                        }
+                    />
+                </div>
+            </section>
+        </section>
+    );
+}
+
+export default Preferences;

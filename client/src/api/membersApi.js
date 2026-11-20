@@ -1,6 +1,9 @@
+import { authHeaders } from './auth'
 
 const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001'
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
 ).replace(/\/$/, '')
 
 // Use the same API structure as the existing task code.
@@ -17,8 +20,10 @@ async function request(projectId, path, { method = 'GET', body, signal } = {}) {
       {
         method,
         signal,
+        headers: authHeaders(
+          body !== undefined ? { 'Content-Type': 'application/json' } : {}
+        ),
         ...(body !== undefined && {
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         }),
       }
@@ -27,7 +32,8 @@ async function request(projectId, path, { method = 'GET', body, signal } = {}) {
     if (error.name === 'AbortError') throw error
 
     throw new Error(
-      'Cannot reach the server. Check that the backend is running.'
+      'Cannot reach the server. Check that the backend is running.',
+      { cause: error }
     )
   }
 

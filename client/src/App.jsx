@@ -1,61 +1,118 @@
-
 import { useEffect, useState } from 'react'
 import Menu from './components/Menu'
+import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
+import Activity from './pages/Activity'
+import Home from './pages/Home'
+import Invitations from './pages/Invitations'
+import KanbanDemo from './pages/KanbanDemo'
 import Login from './pages/Login'
-import Projects from './pages/Projects'
-<<<<<<< HEAD
-import Archived from './pages/Archived'
-=======
 import Members from './pages/Members'
->>>>>>> origin/development
+import Preferences from './pages/Preferences'
+import Projects from './pages/Projects'
+import Archived from './pages/Archived'
+import Signup from './pages/Signup'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
-import KanbanDemo from './pages/KanbanDemo'
-import './App.css'
+import ForgotPassword from './pages/ForgotPassword'
+import OAuthCallback from './pages/OAuthCallback'
+import ResetPassword from './pages/ResetPassword'
+import { usePreferences } from './utils/preferences'
 
-<<<<<<< HEAD
-// Hash-routed placeholder pages (no router dependency): #login, #projects, #archived, #tasksitems, #tasksdone, #tasksdue
-const pages = { login: Login, projects: Projects, archived: Archived, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue }
-=======
-// Hash-routed placeholder pages (no router dependency): #login, #projects, #tasksitems, #tasksdone, #tasksdue
-const pages = { login: Login, projects: Projects, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue, kanban: KanbanDemo}
->>>>>>> origin/development
+const pages = {
+  home: Home,
+  login: Login,
+  signup: Signup,
+  oauth: OAuthCallback,
+  forgot: ForgotPassword,
+  resetpassword: ResetPassword,
+  projects: Projects,
+  archived: Archived,
+  kanban: KanbanDemo,
+  members: Members,
+  invitations: Invitations,
+  activity: Activity,
+  tasksitems: TasksItems,
+  tasksdone: TasksDone,
+  tasksdue: TasksDue,
+  preferences: Preferences,
+}
 
-const testLinkClass =
-  'min-h-9 inline-flex items-center text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
+const selfPaddedPages = new Set(['home', 'projects', 'archived', 'kanban', 'members', 'invitations', 'activity'])
+
+function resolvePageKey(fallback = 'home') {
+  const raw = window.location.hash.slice(1)
+  const key = raw.split('?')[0].toLowerCase()
+  if (!key) return fallback in pages ? fallback : 'home'
+  return key in pages ? key : 'home'
+}
 
 function App() {
-  const [count, setCount] = useState(0)
-
-  const hashKey = () => {
-    const key = window.location.hash.slice(1).toLowerCase()
-    return key in pages ? key : 'home'
-  }
-
-  const [page, setPage] = useState(hashKey)
+  const [prefs] = usePreferences()
+  const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
 
   useEffect(() => {
-    const onHashChange = () => setPage(hashKey())
+    const onHashChange = () => setPage(resolvePageKey(prefs.defaultLandingPage))
     window.addEventListener('hashchange', onHashChange)
-
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [])
+  }, [prefs.defaultLandingPage])
 
-  // Keep the existing standalone Projects page
-  if (page === 'projects') {
-    return <Projects />
-  }
+  useEffect(() => {
+    if (!prefs.allowShortcuts || chromePages.has(page)) return
+    const onKeyDown = (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (key === '1') {
+        event.preventDefault()
+        window.location.hash = '#home'
+      } else if (key === '2') {
+        event.preventDefault()
+        window.location.hash = '#projects'
+      } else if (key === '3') {
+        event.preventDefault()
+        window.location.hash = '#kanban'
+      } else if (key === 'p') {
+        event.preventDefault()
+        window.location.hash = '#preferences'
+      } else if (key === 'n') {
+        event.preventDefault()
+        if (window.location.hash.slice(1).toLowerCase() !== 'kanban') {
+          try {
+            sessionStorage.setItem('kanban_pending_new_task', '1')
+          } catch {
+            // ignore storage errors
+          }
+          window.location.hash = '#kanban'
+        } else {
+          window.dispatchEvent(new CustomEvent('kanban:new-task'))
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [prefs.allowShortcuts, page])
 
-  const Page = pages[page]
+  const Page = pages[page] || Home
+  // Login, signup, forgot, resetpassword are standalone full-viewport pages: no sidebar, header, or footer.
+  const chromeHidden = chromePages.has(page)
 
-  // Login uses its own layout
-  if (page === 'login') {
+  if (chromeHidden) {
     return (
       <div className="flex min-h-svh w-full flex-1 flex-col text-left">
-        <main className="flex min-w-0 flex-1 flex-col items-center justify-center p-4 sm:p-8">
+        <main className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
           <Page />
         </main>
       </div>
@@ -66,91 +123,16 @@ function App() {
     <div className="flex min-h-svh w-full flex-1 flex-col text-left">
       <div className="flex min-h-0 w-full flex-1">
         <Menu />
-
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
-
-          <main
-            className={`flex min-w-0 flex-1 flex-col items-center gap-6 p-6 md:p-8 ${
-              Page ? 'justify-start' : 'justify-center'
-            }`}
-          >
-          {Page ? (
+          <main className={`flex min-w-0 flex-1 flex-col items-stretch justify-start ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
             <Page />
-          ) : (
-            <>
-              <p className="text-2xl text-[var(--text-h)]">Hello from React!</p>
-              <button className="counter" onClick={() => setCount((c) => c + 1)}>
-                Count is: {count}
-              </button>
-              <nav aria-label="Test pages" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
-                <span className="text-[var(--text)]">Test pages:</span>
-                <a className={testLinkClass} href="#login">Login</a>
-                <a className={testLinkClass} href="#projects">Projects</a>
-                <a className={testLinkClass} href="#archived">Archived</a>
-                <a className={testLinkClass} href="#tasksitems">Tasks Items</a>
-                <a className={testLinkClass} href="#tasksdone">Tasks Done</a>
-                <a className={testLinkClass} href="#tasksdue">Tasks Due</a>
-              </nav>
-            </>
-          )}
-            {Page ? (
-              <Page />
-            ) : (
-              <>
-                <p className="text-2xl text-[var(--text-h)]">
-                  Hello from React!
-                </p>
-
-                <button
-                  className="counter"
-                  onClick={() => setCount((c) => c + 1)}
-                >
-                  Count is: {count}
-                </button>
-
-                <nav
-                  aria-label="Test pages"
-                  className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm"
-                >
-                  <span className="text-[var(--text)]">
-                    Test pages:
-                  </span>
-
-                  <a className={testLinkClass} href="#login">
-                    Login
-                  </a>
-
-                  <a className={testLinkClass} href="#projects">
-                    Projects
-                  </a>
-
-                  <a className={testLinkClass} href="#members">
-                    Members
-                  </a>
-
-                  <a className={testLinkClass} href="#tasksitems">
-                    Tasks Items
-                  </a>
-
-                  <a className={testLinkClass} href="#tasksdone">
-                    Tasks Done
-                  </a>
-
-                  <a className={testLinkClass} href="#tasksdue">
-                    Tasks Due
-                  </a>
-                </nav>
-              </>
-            )}
           </main>
         </div>
       </div>
-
       <Footer />
     </div>
   )
 }
 
 export default App
-

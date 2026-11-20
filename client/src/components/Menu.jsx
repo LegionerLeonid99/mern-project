@@ -1,5 +1,19 @@
+import { useCallback, useEffect, useState } from "react";
+import kardexLogo from "../assets/kardex-logo.png";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { authHeaders, clearSession, fetchMe, getSession } from "../api/auth";
+import {
+    MAX_SIDEBAR_PROJECTS,
+    getProjectVisitMap,
+    recordProjectVisit,
+    sortAndLimitRecentProjects,
+} from "../utils/recentProjects";
 
-import { useEffect, useState } from "react";
+const API_BASE = (
+    import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_URL ||
+    "http://localhost:5001"
+).replace(/\/$/, "");
 
 // Line icons, 16px, stroke inherits currentColor (Toolfolio.com sidebar style)
 const iconProps = {
@@ -34,10 +48,37 @@ const projectBoardIcon = (
     </svg>
 );
 
+const tasksItemsIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M9 6h11M9 12h11M9 18h11" />
+        <path d="M4 6h.01M4 12h.01M4 18h.01" />
+    </svg>
+);
+
+const tasksDoneIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m9 12 2 2 4-4" />
+    </svg>
+);
+
 const calendarIcon = (
     <svg {...iconProps} aria-hidden="true">
         <rect x="3" y="4" width="18" height="18" rx="2" />
         <path d="M16 2v4M8 2v4M3 10h18" />
+    </svg>
+);
+
+const invitationsIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+);
+
+const activityIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
     </svg>
 );
 
@@ -50,101 +91,212 @@ const membersIcon = (
     </svg>
 );
 
-// Real projects are loaded from the Projects API instead of hardcoded examples.
-const API_URL = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "http://localhost:5000").replace(/\/$/, "");
+const preferencesIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M4 8h9M17 8h3" />
+        <circle cx="15" cy="8" r="2" />
+        <path d="M4 16h3M11 16h9" />
+        <circle cx="9" cy="16" r="2" />
+    </svg>
+);
 
-const projectNavItems = [
-    { id: "home", label: "Home", icon: homeIcon },
-    { id: "members", label: "Members", icon: membersIcon },
-    { id: "calendar", label: "Calendar", icon: calendarIcon },
+const logInIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+        <path d="M10 17l5-5-5-5M15 12H3" />
+    </svg>
+);
+
+const logOutIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <path d="M16 17l5-5-5-5M21 12H9" />
+    </svg>
+);
+
+const FALLBACK_PROJECTS = [
+    { id: "project-a", name: "Project A", badge: "A" },
+    { id: "project-b", name: "Project B", badge: "B" },
 ];
 
-function getInitialTheme() {
-    try {
-        const saved = localStorage.getItem("theme");
-        if (saved === "light" || saved === "dark") return saved;
-    } catch {
-        // ignore storage errors
-    }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+const dashboardNavItems = [
+    { id: "kanban", hash: "#kanban", label: "Kanban Board", icon: projectBoardIcon },
+    { id: "tasksitems", hash: "#tasksitems", label: "Tasks Items", icon: tasksItemsIcon },
+    { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
+    { id: "members", hash: "#members", label: "Members", icon: membersIcon },
+    { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
+    { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
+    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+];
+
+const projectNavItems = [
+    { id: "home", hash: "#kanban", label: "Home", icon: homeIcon },
+    { id: "members", hash: "#members", label: "Members", icon: membersIcon },
+    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+];
+
+const HASH_TO_ACTIVE = {
+    "": "home",
+    home: "home",
+    projects: "projects",
+    archived: "projects",
+    kanban: "kanban",
+    tasksitems: "tasksitems",
+    tasksdone: "tasksdone",
+    members: "members",
+    invitations: "invitations",
+    activity: "activity",
+    tasksdue: "calendar",
+    preferences: "preferences",
+};
+
+function getHashKey() {
+    if (typeof window === "undefined") return "";
+    return window.location.hash.slice(1).toLowerCase();
+}
+
+// "Rhys Meredith" -> "RM" (for the small avatar in the sidebar footer)
+function getInitials(name) {
+    return (name || "")
+        .split(/\s+/)
+        .map((part) => part[0])
+        .filter(Boolean)
+        .slice(0, 2)
+        .join("")
+        .toUpperCase();
 }
 
 function Menu() {
-    const initialTab = () => (window.location.hash.slice(1).toLowerCase() === "projects" ? "projects" : "home");
-    const [active, setActive] = useState(initialTab);
+    const [active, setActive] = useState(() => HASH_TO_ACTIVE[getHashKey()] || "home");
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
-    const [projectsList, setProjectsList] = useState([]);
-    const [projectsError, setProjectsError] = useState("");
+    const [allProjects, setAllProjects] = useState(FALLBACK_PROJECTS);
+    const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
     const [projectTab, setProjectTab] = useState("home");
-    const [theme, setTheme] = useState(getInitialTheme);
+    const [prefs, updatePrefs] = usePreferences();
+    const [session, setSession] = useState(getSession); // signed-in user, or null
 
-    useEffect(() => {
-        let cancelled = false;
-        async function loadProjects() {
-            try {
-                const response = await fetch(`${API_URL}/api/projects`);
-                const json = await response.json();
-                if (!response.ok || !json.ok || !Array.isArray(json.data)) {
-                    throw new Error(json.error || "Could not load projects.");
-                }
-                if (cancelled) return;
-                const loaded = json.data.map((project) => ({
-                    id: project.id || project._id,
-                    name: project.name,
-                    badge: (project.name || "P").trim().charAt(0).toUpperCase(),
-                }));
-                setProjectsList(loaded);
-                const activeId = localStorage.getItem("activeProjectId");
-                setSelectedProject(loaded.find((project) => project.id === activeId) || null);
-                setProjectsError("");
-            } catch (error) {
-                if (!cancelled) setProjectsError(error.message || "Could not load projects.");
+    const effectiveTheme = resolveEffectiveTheme(prefs.theme);
+    const projectsList = sortAndLimitRecentProjects(allProjects, MAX_SIDEBAR_PROJECTS, visitMap);
+
+    const loadSidebarProjects = useCallback(async (signal) => {
+        try {
+            const response = await fetch(`${API_BASE}/api/projects`, {
+                headers: authHeaders(),
+                signal,
+            });
+            const json = await response.json();
+            if (response.ok && json.ok && Array.isArray(json.data) && json.data.length > 0) {
+                setAllProjects(
+                    json.data.map((p) => ({
+                        id: p.id,
+                        name: p.name,
+                        badge: (p.name || "P").trim()[0].toUpperCase(),
+                        lastVisitedAt: p.lastVisitedAt,
+                        createdAt: p.createdAt,
+                    }))
+                );
+            } else if (response.ok && json.ok && Array.isArray(json.data) && json.data.length === 0) {
+                setAllProjects(FALLBACK_PROJECTS);
+            }
+        } catch (err) {
+            if (err.name !== "AbortError") {
+                // keep fallback list if server is offline
             }
         }
-        loadProjects();
-        return () => { cancelled = true; };
     }, []);
 
     useEffect(() => {
-        document.documentElement.dataset.theme = theme;
-        try {
-            localStorage.setItem("theme", theme);
-        } catch {
-            // ignore storage errors
-        }
-    }, [theme]);
+        const controller = new AbortController();
+        queueMicrotask(() => {
+            if (!controller.signal.aborted) loadSidebarProjects(controller.signal);
+        });
+        return () => controller.abort();
+    }, [loadSidebarProjects]);
 
     useEffect(() => {
+        const onProjectsRefresh = () => loadSidebarProjects();
+        const onVisitsRefresh = () => setVisitMap(getProjectVisitMap());
         const onHashChange = () => {
-            const key = window.location.hash.slice(1).toLowerCase();
-            if (key === "projects") {
-                setSelectedProject(null);
-                setActive("projects");
-            } else if (key === "" || key === "home") {
-                setActive("home");
+            const key = getHashKey();
+            const mapped = HASH_TO_ACTIVE[key];
+            if (mapped) {
+                setActive(mapped);
             }
+            if (
+                key === "projects" ||
+                key === "archived" ||
+                key === "" ||
+                key === "home" ||
+                key === "preferences" ||
+                key === "invitations" ||
+                key === "activity"
+            ) {
+                setSelectedProject(null);
+            } else if (key === "kanban") {
+                setProjectTab("home");
+            } else if (key === "members") {
+                setProjectTab("members");
+            } else if (key === "tasksdue") {
+                setProjectTab("calendar");
+            }
+            loadSidebarProjects();
         };
         window.addEventListener("hashchange", onHashChange);
-        return () => window.removeEventListener("hashchange", onHashChange);
+        window.addEventListener("projectschange", onProjectsRefresh);
+        window.addEventListener("projectvisitschange", onVisitsRefresh);
+        window.addEventListener("activeprojectchange", onVisitsRefresh);
+        return () => {
+            window.removeEventListener("hashchange", onHashChange);
+            window.removeEventListener("projectschange", onProjectsRefresh);
+            window.removeEventListener("projectvisitschange", onVisitsRefresh);
+            window.removeEventListener("activeprojectchange", onVisitsRefresh);
+        };
+    }, [loadSidebarProjects]);
+
+    // On load, check a saved token against GET /api/auth/me. This refreshes the
+    // shown user and signs the browser out automatically when the token expired.
+    useEffect(() => {
+        if (!getSession()?.token) return undefined;
+        const controller = new AbortController();
+        fetchMe({ signal: controller.signal })
+            .then((user) => {
+                if (!user) setSession(null);
+                else setSession((s) => (s ? { ...s, user } : s));
+            })
+            .catch(() => {}); // offline: keep the locally stored user
+        return () => controller.abort();
     }, []);
 
-    const navigateDashboard = (id) => {
+    const navigateDashboard = (id, hash) => {
         setSelectedProject(null);
         setActive(id);
-        if (id === "projects") {
-            window.location.hash = "#projects";
-        } else if (id === "home") {
-            window.location.hash = "#home";
-        }
+        window.location.hash = hash;
     };
 
     const selectProject = (project) => {
-        localStorage.setItem("activeProjectId", project.id);
+        recordProjectVisit(project.id, project.name);
         setSelectedProject(project);
         setProjectTab("home");
-        window.location.hash = "#tasksitems";
+        setActive("kanban");
+        window.location.assign("#kanban");
+    };
+
+    const navigateProjectItem = (item) => {
+        setProjectTab(item.id);
+        window.location.assign(item.hash);
+    };
+
+    const handleBackToProjects = () => {
+        setSelectedProject(null);
+        setActive("projects");
+        window.location.hash = "#projects";
+    };
+
+    const toggleTheme = () => {
+        const nextTheme = effectiveTheme === "dark" ? "light" : "dark";
+        updatePrefs({ theme: nextTheme });
     };
 
     const rowClass = (isActive) =>
@@ -170,17 +322,15 @@ function Menu() {
                         setSelectedProject(null);
                         setActive("home");
                     }}
-                    aria-label={collapsed ? "CM6311 Home" : undefined}
-                    title={collapsed ? "CM6311" : undefined}
+                    aria-label={collapsed ? "KARDEX Home" : undefined}
+                    title={collapsed ? "KARDEX" : undefined}
                     className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
                         collapsed ? "w-full justify-center" : "min-w-0 flex-1"
                     }`}
                 >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                        G10
-                    </span>
+                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
                     {!collapsed && (
-                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                     )}
                 </a>
                 <button
@@ -218,7 +368,7 @@ function Menu() {
                         <div>
                             <button
                                 type="button"
-                                onClick={() => setSelectedProject(null)}
+                                onClick={handleBackToProjects}
                                 title="All Projects"
                                 aria-label="Back to All Projects"
                                 className={rowClass(false)}
@@ -238,13 +388,7 @@ function Menu() {
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => {
-                                        setProjectTab(item.id);
-                                        // ADDED: open Members page
-                                        if (item.id === "members") {
-                                            window.location.hash = "#members";
-                                        }
-                                    }}
+                                    onClick={() => navigateProjectItem(item)}
                                     title={item.label}
                                     aria-label={item.label}
                                     aria-current={projectTab === item.id ? "page" : undefined}
@@ -258,7 +402,7 @@ function Menu() {
                         <div>
                             <button
                                 type="button"
-                                onClick={() => setSelectedProject(null)}
+                                onClick={handleBackToProjects}
                                 className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
                                 <svg {...iconProps} aria-hidden="true">
@@ -278,13 +422,7 @@ function Menu() {
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => {
-                                        setProjectTab(item.id);
-                                        // ADDED: open Members page
-                                        if (item.id === "members") {
-                                            window.location.hash = "#members";
-                                        }
-                                    }}
+                                    onClick={() => navigateProjectItem(item)}
                                     aria-current={projectTab === item.id ? "page" : undefined}
                                     className={rowClass(projectTab === item.id)}
                                 >
@@ -298,7 +436,7 @@ function Menu() {
                     <div>
                         <button
                             type="button"
-                            onClick={() => navigateDashboard("home")}
+                            onClick={() => navigateDashboard("home", "#home")}
                             title="Home"
                             aria-label="Home"
                             aria-current={active === "home" ? "page" : undefined}
@@ -308,7 +446,7 @@ function Menu() {
                         </button>
                         <button
                             type="button"
-                            onClick={() => navigateDashboard("projects")}
+                            onClick={() => navigateDashboard("projects", "#projects")}
                             title="Projects"
                             aria-label="Projects"
                             aria-current={active === "projects" ? "page" : undefined}
@@ -332,22 +470,25 @@ function Menu() {
                             </button>
                         ))}
                         <div className="my-1 border-t border-[var(--border)]" />
-                        <button
-                            type="button"
-                            onClick={() => navigateDashboard("calendar")}
-                            title="Calendar"
-                            aria-label="Calendar"
-                            aria-current={active === "calendar" ? "page" : undefined}
-                            className={rowClass(active === "calendar")}
-                        >
-                            {calendarIcon}
-                        </button>
+                        {dashboardNavItems.map((item) => (
+                            <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => navigateDashboard(item.id, item.hash)}
+                                title={item.label}
+                                aria-label={item.label}
+                                aria-current={active === item.id ? "page" : undefined}
+                                className={rowClass(active === item.id)}
+                            >
+                                {item.icon}
+                            </button>
+                        ))}
                     </div>
                 ) : (
                     <div>
                         <button
                             type="button"
-                            onClick={() => navigateDashboard("home")}
+                            onClick={() => navigateDashboard("home", "#home")}
                             aria-current={active === "home" ? "page" : undefined}
                             className={rowClass(active === "home")}
                         >
@@ -365,7 +506,7 @@ function Menu() {
                             >
                                 <button
                                     type="button"
-                                    onClick={() => navigateDashboard("projects")}
+                                    onClick={() => navigateDashboard("projects", "#projects")}
                                     aria-current={active === "projects" ? "page" : undefined}
                                     className="flex min-h-9 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-sm font-[450] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
@@ -389,9 +530,6 @@ function Menu() {
                                 </button>
                             </div>
 
-                            {projectsError && (
-                                <p role="alert" className="px-3 py-2 text-xs text-[var(--danger)]">{projectsError}</p>
-                            )}
                             {projectsOpen && (
                                 <div className="py-0.5">
                                     {projectsList.map((project) => (
@@ -409,28 +547,87 @@ function Menu() {
                             )}
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={() => navigateDashboard("calendar")}
-                            aria-current={active === "calendar" ? "page" : undefined}
-                            className={rowClass(active === "calendar")}
-                        >
-                            {calendarIcon}
-                            Calendar
-                        </button>
+                        {dashboardNavItems.map((item) => (
+                            <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => navigateDashboard(item.id, item.hash)}
+                                aria-current={active === item.id ? "page" : undefined}
+                                className={rowClass(active === item.id)}
+                            >
+                                {item.icon}
+                                {item.label}
+                            </button>
+                        ))}
                     </div>
                 )}
             </nav>
 
             <div className="mt-auto border-t border-[var(--border)] py-2">
+                {session?.user ? (
+                    <>
+                        <div
+                            className={`flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--text-h)] ${collapsed ? "justify-center" : ""}`}
+                            title={`${session.user.name} (${session.user.email})`}
+                        >
+                            <span
+                                aria-hidden="true"
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                            >
+                                {getInitials(session.user.name)}
+                            </span>
+                            {collapsed ? <span className="sr-only">{session.user.name}</span> : (
+                                <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                clearSession();
+                                setSession(null);
+                                window.location.hash = "#login";
+                            }}
+                            title={collapsed ? "Log out" : undefined}
+                            aria-label={collapsed ? "Log out" : undefined}
+                            className={rowClass(false)}
+                        >
+                            {logOutIcon}
+                            {collapsed ? <span className="sr-only">Log out</span> : "Log out"}
+                        </button>
+                    </>
+                ) : (
+                    <a
+                        href="#login"
+                        title={collapsed ? "Sign in" : undefined}
+                        aria-label={collapsed ? "Sign in" : undefined}
+                        className={rowClass(false)}
+                    >
+                        {logInIcon}
+                        {collapsed ? <span className="sr-only">Sign in</span> : "Sign in"}
+                    </a>
+                )}
+                <a
+                    href="#preferences"
+                    onClick={() => {
+                        setSelectedProject(null);
+                        setActive("preferences");
+                    }}
+                    title={collapsed ? "Preferences" : undefined}
+                    aria-label={collapsed ? "Preferences" : undefined}
+                    aria-current={active === "preferences" ? "page" : undefined}
+                    className={rowClass(active === "preferences")}
+                >
+                    {preferencesIcon}
+                    {collapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
+                </a>
                 <button
                     type="button"
-                    onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-                    title={collapsed ? (theme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                    aria-label={collapsed ? (theme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                    onClick={toggleTheme}
+                    title={collapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                    aria-label={collapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
                     className={rowClass(false)}
                 >
-                    {theme === "dark" ? (
+                    {effectiveTheme === "dark" ? (
                         <svg {...iconProps} aria-hidden="true">
                             <circle cx="12" cy="12" r="4" />
                             <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -441,22 +638,13 @@ function Menu() {
                         </svg>
                     )}
                     {collapsed ? (
-                        <span className="sr-only">{theme === "dark" ? "Light theme" : "Dark theme"}</span>
-                    ) : theme === "dark" ? (
+                        <span className="sr-only">{effectiveTheme === "dark" ? "Light theme" : "Dark theme"}</span>
+                    ) : effectiveTheme === "dark" ? (
                         "Light theme"
                     ) : (
                         "Dark theme"
                     )}
                 </button>
-                <a
-                    href="#login"
-                    title={collapsed ? "Log out" : undefined}
-                    aria-label={collapsed ? "Log out" : undefined}
-                    className={rowClass(false)}
-                >
-                    <svg {...iconProps} aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg>
-                    {collapsed ? <span className="sr-only">Log out</span> : "Log out"}
-                </a>
             </div>
         </aside>
     );

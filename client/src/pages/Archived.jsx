@@ -34,6 +34,7 @@ export default function Archived() {
       await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: false }) });
       setProjects(projects.filter((p) => p.id !== id));
       setMessage('Project restored.');
+      window.dispatchEvent(new Event('projectschange'));
     } catch (err) {
       setError(err.message);
     }

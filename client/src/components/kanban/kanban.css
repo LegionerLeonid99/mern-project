@@ -7,6 +7,9 @@
   --kanban-red: light-dark(#970606, #db3030);
   --kanban-feature: var(--kanban-green);
   --kanban-bug: var(--kanban-red);
+  --kanban-due-safe: var(--kanban-green);
+  --kanban-due-warning: var(--kanban-yellow);
+  --kanban-due-overdue: var(--kanban-red);
 }
 
 :root[data-theme='dark'] :is(.prototype-kanban, .prototype-dialog) {
@@ -36,6 +39,13 @@
   max-width: 100%;
   padding: 24px;
   text-align: left;
+}
+:root[data-layout-width="fixed"] .prototype-kanban {
+  max-width: 72rem;
+  margin-inline: auto;
+}
+:root[data-layout-width="fluid"] .prototype-kanban {
+  max-width: 100%;
 }
 .prototype-kanban *,
 .prototype-dialog * {

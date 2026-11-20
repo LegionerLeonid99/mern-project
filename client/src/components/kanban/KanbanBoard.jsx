@@ -12,6 +12,8 @@ export default function KanbanBoard({
   busy = false,
   feedback,
   onDismissFeedback,
+  showWipLimits = true,
+  showDeadlineBadges = true,
 }) {
   const dragging = useRef(null);
   const suppressClick = useRef(false);
@@ -72,12 +74,14 @@ export default function KanbanBoard({
                 {stage.label}
               </h3>
               <div className="flex items-center gap-2">
-                <span
-                  className="font-mono text-xs text-[var(--text)]"
-                  aria-label={`${columnTasks.length} tasks`}
-                >
-                  {columnTasks.length}
-                </span>
+                {showWipLimits && (
+                  <span
+                    className="font-mono text-xs text-[var(--text)]"
+                    aria-label={`${columnTasks.length} tasks`}
+                  >
+                    {columnTasks.length}
+                  </span>
+                )}
                 <button
                   type="button"
                   disabled={busy}
@@ -114,6 +118,7 @@ export default function KanbanBoard({
                       members={members}
                       now={now}
                       busy={busy}
+                      showDeadlineBadges={showDeadlineBadges}
                       onEdit={(selected) => {
                         if (!suppressClick.current) onEdit(selected);
                       }}

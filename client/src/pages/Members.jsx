@@ -1,12 +1,17 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { authHeaders, getSession } from '../api/auth'
 import MembersTable from '../components/members/MembersTable'
 import InviteMemberModal from '../components/members/InviteMemberModal'
 import MemberProfile from './MemberProfile'
 import '../styles/Members.css'
 
 // Use the same selected project ID saved by Projects.jsx.
-const API_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '')
 
 const assignableRoles = [
   'Member',
@@ -46,25 +51,44 @@ function formatMember(member) {
   }
 }
 
-async function membersRequest(projectId, path = '', options = {}) {
+async function membersRequestRaw(projectId, path = '', options = {}) {
   const response = await fetch(
-    `${API_URL.replace(/\/$/, '')}/api/projects/${encodeURIComponent(projectId)}/members${path}`,
+    `${API_URL}/api/projects/${encodeURIComponent(projectId)}/members${path}`,
     {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...options.headers },
+      headers: authHeaders({ 'Content-Type': 'application/json', ...options.headers }),
     }
   )
   const result = await response.json()
   if (!response.ok || !result.ok) {
     throw new Error(result.error || 'The Members request failed.')
   }
+  return result
+}
+
+async function membersRequest(projectId, path = '', options = {}) {
+  const result = await membersRequestRaw(projectId, path, options)
   return result.data
 }
 
+function readStoredProjectId() {
+  try {
+    return localStorage.getItem('activeProjectId') || ''
+  } catch {
+    return ''
+  }
+}
+
 function Members() {
-  const [projectId] = useState(() => localStorage.getItem('activeProjectId'))
+  const [projectId, setProjectId] = useState(readStoredProjectId)
   const [members, setMembers] = useState([])
-  const [projectName, setProjectName] = useState('Selected project')
+  const [projectName, setProjectName] = useState(() => {
+    try {
+      return localStorage.getItem('activeProjectName') || 'Selected project'
+    } catch {
+      return 'Selected project'
+    }
+  })
   const [currentUserRole, setCurrentUserRole] = useState('Member')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -80,45 +104,90 @@ function Members() {
   const [memberToRemove, setMemberToRemove] = useState(null)
   const [selectedMemberId, setSelectedMemberId] = useState(null)
   const [profileTasks, setProfileTasks] = useState([])
+  const [profileTasksWarning, setProfileTasksWarning] = useState('')
 
-  useEffect(() => {
-    if (!projectId) {
-      setMessage('Please open a project from the Projects page first.')
-      setLoading(false)
-      return
-    }
+  const loadWorkspaceMembers = useCallback(async (signal) => {
+    try {
+      const projRes = await fetch(`${API_URL}/api/projects`, {
+        headers: authHeaders(),
+        signal,
+      })
+      const projectResponse = await projRes.json()
+      if (signal?.aborted) return
 
-    let cancelled = false
-    async function loadMembers() {
-      try {
-        const [loadedMembers, projectResponse] = await Promise.all([
-          membersRequest(projectId),
-          fetch(`${API_URL.replace(/\/$/, '')}/api/projects`).then((response) => response.json()),
-        ])
-        if (cancelled) return
-        setMembers(loadedMembers.map(formatMember))
-        // The backend currently uses this same temporary identity until login is ready.
-        const demoMember = loadedMembers.find((member) => member.email === 'demo@example.com')
-        setCurrentUserRole(displayRole(demoMember?.role || 'member'))
-        if (projectResponse.ok && Array.isArray(projectResponse.data)) {
-          const project = projectResponse.data.find((item) => item.id === projectId)
-          if (project) {
-            setProjectName(project.name)
-            const current = project.members?.find(
-              (member) => member.email === 'demo@example.com'
-            )
-            setCurrentUserRole(displayRole(current?.role || 'member'))
-          }
+      const projectsList =
+        projRes.ok && projectResponse.ok && Array.isArray(projectResponse.data)
+          ? projectResponse.data
+          : []
+
+      const storedId = readStoredProjectId()
+      const activeProject =
+        projectsList.find((item) => item.id === storedId) || projectsList[0] || null
+
+      const resolvedId = activeProject ? activeProject.id : storedId
+      if (!resolvedId) {
+        setMembers([])
+        setMessage('Please create or open a project from the Projects page first.')
+        return
+      }
+
+      if (activeProject && activeProject.id !== storedId) {
+        try {
+          localStorage.setItem('activeProjectId', activeProject.id)
+          localStorage.setItem('activeProjectName', activeProject.name)
+        } catch {
+          // ignore storage errors
         }
-      } catch (error) {
-        if (!cancelled) setMessage(error.message)
-      } finally {
-        if (!cancelled) setLoading(false)
+      }
+
+      setProjectId(resolvedId)
+      if (activeProject) {
+        setProjectName(activeProject.name)
+      }
+
+      const loadedMembers = await membersRequest(resolvedId, '', { signal })
+      if (signal?.aborted) return
+
+      setMembers(loadedMembers.map(formatMember))
+      setMessage('')
+
+      const actorEmail = (getSession()?.user?.email || 'demo@example.com').toLowerCase()
+      const currentFromMembers = loadedMembers.find(
+        (member) => member.email?.toLowerCase() === actorEmail
+      )
+      const currentFromProject = activeProject?.members?.find(
+        (member) => member.email?.toLowerCase() === actorEmail
+      )
+      setCurrentUserRole(
+        displayRole(currentFromMembers?.role || currentFromProject?.role || 'member')
+      )
+    } catch (error) {
+      if (error.name !== 'AbortError' && !signal?.aborted) {
+        setMessage(error.message)
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false)
       }
     }
-    loadMembers()
-    return () => { cancelled = true }
-  }, [projectId])
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) loadWorkspaceMembers(controller.signal)
+    })
+    const onRefresh = () => loadWorkspaceMembers()
+    window.addEventListener('activeprojectchange', onRefresh)
+    window.addEventListener('projectschange', onRefresh)
+    window.addEventListener('storage', onRefresh)
+    return () => {
+      controller.abort()
+      window.removeEventListener('activeprojectchange', onRefresh)
+      window.removeEventListener('projectschange', onRefresh)
+      window.removeEventListener('storage', onRefresh)
+    }
+  }, [loadWorkspaceMembers])
 
   const canManageMembers = currentUserRole === 'Owner'
   const selectedMember = members.find((member) => member.id === selectedMemberId)
@@ -137,12 +206,14 @@ function Members() {
   async function handleViewProfile(member) {
     setSelectedMemberId(member.id)
     setProfileTasks([])
+    setProfileTasksWarning('')
     try {
-      const tasks = await membersRequest(
+      const result = await membersRequestRaw(
         projectId,
         `/${encodeURIComponent(member.id)}/tasks`
       )
-      setProfileTasks(tasks)
+      setProfileTasks(Array.isArray(result.data) ? result.data : [])
+      setProfileTasksWarning(result.meta?.warning || '')
     } catch (error) {
       setMessage(error.message)
     }
@@ -251,6 +322,7 @@ function Members() {
         member={selectedMember}
         tasks={profileTasks}
         projectName={projectName}
+        tasksWarning={profileTasksWarning}
         onBack={() => setSelectedMemberId(null)}
       />
     )
@@ -271,7 +343,7 @@ function Members() {
                 Projects
               </a>
               <span className="members-breadcrumb-divider">/</span>
-              <a href="#tasksitems" style={{ color: 'inherit', textDecoration: 'none' }}>
+              <a href="#kanban" style={{ color: 'inherit', textDecoration: 'none' }}>
                 {projectName}
               </a>
               <span className="members-breadcrumb-divider">/</span>

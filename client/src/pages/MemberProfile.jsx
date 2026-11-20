@@ -101,7 +101,7 @@ function MemberProfile({
           className="member-profile-breadcrumb"
           aria-label="Breadcrumb"
         >
-          <span>Projects</span>
+          <a href="#projects" className="member-profile-breadcrumb-link">Projects</a>
 
           <span
             className="member-profile-breadcrumb-divider"

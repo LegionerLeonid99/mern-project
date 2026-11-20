@@ -81,6 +81,7 @@ export default function TaskCard({
   dragging = false,
   onDragStart,
   onDragEnd,
+  showDeadlineBadges = true,
 }) {
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
@@ -91,7 +92,7 @@ export default function TaskCard({
       draggable={!busy}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      className={`kanban-task-card relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] p-4 [overflow-wrap:anywhere] kanban-deadline-${state} ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
+      className={`kanban-task-card relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] p-4 [overflow-wrap:anywhere] ${showDeadlineBadges ? `kanban-deadline-${state}` : ''} ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
     >
       <div className="flex items-baseline justify-between gap-3">
         <h4 className="min-w-0 flex-1 text-base font-semibold leading-snug">{task.title}</h4>
@@ -100,13 +101,19 @@ export default function TaskCard({
         </span>
       </div>
       <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">{task.description}</p>
-      <div className="mt-5 grid grid-cols-2 items-center gap-3 border-t border-[var(--border)] pt-3">
+      <div
+        className={`mt-5 grid items-center gap-3 border-t border-[var(--border)] pt-3 ${
+          showDeadlineBadges ? 'grid-cols-2' : 'grid-cols-1'
+        }`}
+      >
         <div className="min-w-0">
           <AssigneeBadge user={members.find((item) => item.id === task.assigneeUserId)} />
         </div>
-        <p className="kanban-deadline-label min-w-0 text-right text-xs leading-relaxed">
-          {dateLabel}
-        </p>
+        {showDeadlineBadges && (
+          <p className="kanban-deadline-label min-w-0 text-right text-xs leading-relaxed">
+            {dateLabel}
+          </p>
+        )}
       </div>
       <button
         type="button"

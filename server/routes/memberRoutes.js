@@ -11,6 +11,7 @@ const router = express.Router({ mergeParams: true });
 const CURRENT_USER = { email: 'demo@example.com' };
 
 const ROLES = [
+  'admin',
   'member',
   'developer',
   'observer',
@@ -66,14 +67,17 @@ router.use(async (req, res, next) => {
       return sendError(res, 404, 'Project not found.');
     }
 
-    const currentMember = getMember(project, CURRENT_USER.email);
+    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
+    const currentMember =
+      getMember(project, actorEmail) ||
+      (req.user ? null : getMember(project, CURRENT_USER.email));
 
-    if (!currentMember) {
+    if (!currentMember && req.method !== 'GET') {
       return sendError(res, 403, 'You are not a member of this project.');
     }
 
     req.project = project;
-    req.currentMember = currentMember;
+    req.currentMember = currentMember || { email: actorEmail, role: 'observer' };
     next();
   } catch (error) {
     next(error);
@@ -150,7 +154,11 @@ router.get('/:memberId/tasks', async (req, res, next) => {
       return sendError(res, 404, 'Member not found.');
     }
 
-    if (!member.userId) {
+    const matchers = [member.userId, member.email, member.name]
+      .filter(Boolean)
+      .map((value) => String(value));
+
+    if (matchers.length === 0) {
       return res.json({
         ok: true,
         data: [],
@@ -162,7 +170,7 @@ router.get('/:memberId/tasks', async (req, res, next) => {
 
     const tasks = await Task.find({
       projectId: String(req.project._id),
-      assigneeUserId: String(member.userId),
+      assigneeUserId: { $in: matchers },
     }).lean();
 
     res.json({ ok: true, data: tasks });
@@ -230,8 +238,11 @@ router.delete('/:memberId', requireOwner, async (req, res, next) => {
       return sendError(res, 403, 'The project owner cannot be removed.');
     }
 
-    // Do not remove members whose task identity cannot be checked.
-    if (!member.userId) {
+    const matchers = [member.userId, member.email, member.name]
+      .filter(Boolean)
+      .map((value) => String(value));
+
+    if (matchers.length === 0) {
       return sendError(
         res,
         409,
@@ -241,7 +252,7 @@ router.delete('/:memberId', requireOwner, async (req, res, next) => {
 
     const assignedTask = await Task.exists({
       projectId: String(req.project._id),
-      assigneeUserId: String(member.userId),
+      assigneeUserId: { $in: matchers },
     });
 
     if (assignedTask) {

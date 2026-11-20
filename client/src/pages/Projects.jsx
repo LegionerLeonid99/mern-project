@@ -10,8 +10,25 @@ import ProjectPopup from '../components/ProjectPopup';
 import { api } from '../api/projects';
 import { formatDate, formatDateTime } from '../utils/formatDate';
 import { SORT_OPTIONS, SHOW_OPTIONS, INACTIVE_AFTER_DAYS, getVisibleProjects } from '../utils/projectView';
+import { PROJECT_VISITS_KEY, getProjectVisitMap } from '../utils/recentProjects';
 import ProjectBoard from './ProjectBoard';
 import './Projects.css';
+
+function saveLocalProjectVisit(id, name) {
+  try {
+    localStorage.setItem('activeProjectId', String(id));
+    if (name) {
+      localStorage.setItem('activeProjectName', name);
+    }
+    const visitMap = getProjectVisitMap();
+    visitMap[String(id)] = Date.now();
+    localStorage.setItem(PROJECT_VISITS_KEY, JSON.stringify(visitMap));
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new Event('activeprojectchange'));
+  window.dispatchEvent(new Event('projectvisitschange'));
+}
 
 // Tailwind classes used in several places, kept here so the JSX stays readable.
 const focusRing =
@@ -83,7 +100,18 @@ export default function Projects() {
   // Load the projects once when the page opens.
   useEffect(() => {
     api()
-      .then(setProjects)
+      .then((list) => {
+        setProjects(list);
+        if (list.length > 0) {
+          const currentId = localStorage.getItem('activeProjectId');
+          const matched = list.find((p) => p.id === currentId);
+          if (!matched) {
+            localStorage.setItem('activeProjectId', list[0].id);
+            localStorage.setItem('activeProjectName', list[0].name);
+            window.dispatchEvent(new Event('activeprojectchange'));
+          }
+        }
+      })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, []);
@@ -102,11 +130,13 @@ export default function Projects() {
   // Remembers which project was picked so the other pages can use it, then opens its board.
   // It also tells the server the project was visited (used for "last visited" and sorting later).
   const enterProject = (id, goToBoard = true) => {
-    localStorage.setItem('activeProjectId', id);
+    const picked = projects.find((p) => p.id === id);
+    saveLocalProjectVisit(id, picked?.name);
     api(`/${id}/visit`, { method: 'POST' })
-      .then((visit) =>
-        setProjects((current) => current.map((p) => (p.id === id ? { ...p, lastVisitedAt: visit.lastVisitedAt } : p)))
-      )
+      .then((visit) => {
+        setProjects((current) => current.map((p) => (p.id === id ? { ...p, lastVisitedAt: visit.lastVisitedAt } : p)));
+        window.dispatchEvent(new Event('projectschange'));
+      })
       .catch((err) => console.error('Could not save the visit:', err.message)); // a failed save must not stop the user from opening the project
     if (goToBoard) {
       setSelectedId(null); // close the popup so it is not still open when we come back
@@ -133,6 +163,7 @@ export default function Projects() {
     setProjects([...projects, created]);
     setShowCreate(false);
     setMessage('Project created.');
+    window.dispatchEvent(new Event('projectschange'));
   };
 
   // Opens the edit boxes for a project. field says which box gets the cursor first.
@@ -150,6 +181,7 @@ export default function Projects() {
       const updated = await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ name: editName, description: editDescription }) });
       setProjects(projects.map((p) => (p.id === id ? updated : p)));
       setEditingId(null);
+      window.dispatchEvent(new Event('projectschange'));
     }, 'Project updated.');
   };
 
@@ -160,6 +192,7 @@ export default function Projects() {
     run(async () => {
       try {
         await api('/reorder', { method: 'PATCH', body: JSON.stringify({ ids: reordered.map((p) => p.id) }) });
+        window.dispatchEvent(new Event('projectschange'));
       } catch (err) {
         setProjects(before);
         throw err;
@@ -209,6 +242,7 @@ export default function Projects() {
     await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
     setProjects(projects.filter((p) => p.id !== id));
     setMessage('Project archived.');
+    window.dispatchEvent(new Event('projectschange'));
   };
 
   // Delete: cannot be undone.
@@ -217,6 +251,7 @@ export default function Projects() {
     setProjects(projects.filter((p) => p.id !== id));
     setSelectedId(null);
     setMessage('Project deleted.');
+    window.dispatchEvent(new Event('projectschange'));
   };
 
   // Archive and Delete first ask the user to type a phrase. This opens that dialog (the popup closes first).
@@ -229,6 +264,7 @@ export default function Projects() {
   const handleInvite = async (id, email) => {
     const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email }) });
     setProjects(projects.map((p) => (p.id === id ? updated : p)));
+    window.dispatchEvent(new Event('projectschange'));
   };
 
   // The projects to show. While managing, every project is shown in the saved order, because
