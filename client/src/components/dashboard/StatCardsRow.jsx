@@ -13,7 +13,7 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  */
 export default function StatCardsRow() {
   return (
-    <div style={{ display: 'flex', alignItems: 'stretch', gap: 12, flexWrap: 'wrap' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
       <StatCard
         ariaLabel="Open your task list, 5 tasks across 3 projects, 2 more than last week"
         icon={<CheckListIcon size={12} />}

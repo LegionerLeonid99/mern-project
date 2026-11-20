@@ -8,11 +8,8 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * (commits/pushes) — the wireframe deliberately rewords every item
  * rather than copying GitLab's activity feed verbatim.
  *
- * Sized to match "For you"'s width (flex: 3 1 480px) rather than
- * spanning the full row — an invisible spacer the width of the sidebar
- * is added next to it by the parent (MainContent) so its right edge
- * lines up with "For you"'s instead of stretching across the sidebar's
- * space too.
+ * Stacked directly below ForYouSection in MainContent's left column, so
+ * it fills that column's width rather than setting its own.
  *
  * Both filter scopes are fixed at exactly 6 items each so the card's
  * height never changes when "Everyone" is switched to "Just me" —
@@ -118,7 +115,7 @@ export default function RecentActivity({ onSeeAllClick }) {
   const items = scope === 'everyone' ? EVERYONE : JUST_ME;
 
   return (
-    <section aria-label="Recent activity" style={{ flex: '3 1 480px', minWidth: 0, background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
+    <section aria-label="Recent activity" style={{ background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Recent activity</h2>

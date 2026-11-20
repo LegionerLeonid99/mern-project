@@ -20,7 +20,7 @@ export default function StatCard({ icon, label, value, valueColor = DASHBOARD_CO
     <button
       type="button"
       aria-label={ariaLabel}
-      style={{ display: 'block', flex: '1 1 180px', minWidth: 0, textAlign: 'left', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
+      style={{ display: 'block', width: '100%', minWidth: 0, textAlign: 'left', background: '#fff', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <span style={{ width: 24, height: 24, borderRadius: 6, background: 'rgba(0,104,74,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>

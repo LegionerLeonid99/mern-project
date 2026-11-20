@@ -13,10 +13,14 @@ import RecentActivity from './RecentActivity';
  * provides the page's single <main> landmark.
  *
  * Layout: WelcomeStrip renders first with InvitationsBar passed in as
- * its top-right child, then a flex column holding StatCardsRow, a
- * two-column row (ForYouSection on the left, ProjectProgressCard +
- * UpcomingCard stacked on the right), and finally RecentActivity as its
- * own full-width row underneath.
+ * its top-right child, then a flex column holding StatCardsRow and a
+ * second row below it. Both StatCardsRow and that second row use the
+ * same 4-column grid (same column count and gap), so their column
+ * edges line up exactly: the second row's left side (ForYouSection
+ * stacked above RecentActivity) spans the first 3 columns — the same
+ * width as the first 3 stat cards combined — and its right side
+ * (ProjectProgressCard stacked above UpcomingCard) spans the 4th
+ * column, lining up under the "Active projects" stat card.
  *
  * userName/statusLine and the invitation/project data passed down are
  * hardcoded for now — no backend routes exist yet for users,
@@ -40,10 +44,13 @@ export default function MainContent() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
           <StatCardsRow />
 
-          <div style={{ display: 'flex', gap: 32, alignItems: 'stretch', flexWrap: 'wrap' }}>
-            <ForYouSection />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, alignItems: 'stretch' }}>
+            <div style={{ gridColumn: 'span 3', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
+              <ForYouSection />
+              <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
+            </div>
 
-            <div style={{ flex: '1 1 220px', minWidth: 220, maxWidth: 280, display: 'flex', flexDirection: 'column', gap: 36 }}>
+            <div style={{ gridColumn: 'span 1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
               <ProjectProgressCard />
               <UpcomingCard
                 eventDay="22"
@@ -54,11 +61,6 @@ export default function MainContent() {
                 onViewCalendarClick={() => console.log('View calendar clicked')}
               />
             </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
-            <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
-            <div aria-hidden="true" style={{ flex: '1 1 220px', minWidth: 220, maxWidth: 280 }} />
           </div>
 
         </div>
