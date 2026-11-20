@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import kardexLogo from "../assets/kardex-logo.png";
 
 // Line icons, 16px, stroke inherits currentColor (Toolfolio.com sidebar style)
 const iconProps = {
@@ -140,17 +141,15 @@ function Menu() {
                         setSelectedProject(null);
                         setActive("home");
                     }}
-                    aria-label={collapsed ? "CM6311 Home" : undefined}
-                    title={collapsed ? "CM6311" : undefined}
+                    aria-label={collapsed ? "KARDEX Home" : undefined}
+                    title={collapsed ? "KARDEX" : undefined}
                     className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
                         collapsed ? "w-full justify-center" : "min-w-0 flex-1"
                     }`}
                 >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                        G10
-                    </span>
+                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
                     {!collapsed && (
-                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                     )}
                 </a>
                 <button
