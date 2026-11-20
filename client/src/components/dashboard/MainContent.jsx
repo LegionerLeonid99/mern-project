@@ -49,7 +49,7 @@ export default function MainContent() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, alignItems: 'stretch' }}>
             <div style={{ gridColumn: 'span 3', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
               <ForYouSection />
-              <RecentActivity onSeeAllClick={() => console.log('See all activity clicked')} />
+              <RecentActivity onSeeAllClick={() => { window.location.hash = 'activity'; }} />
             </div>
 
             <div style={{ gridColumn: 'span 1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
