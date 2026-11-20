@@ -21,15 +21,34 @@ const projectSchema = new mongoose.Schema(
     lastVisitedAt: { type: Date, default: null },
 
     // The people in the project. The creator is saved as the "owner".
-    // The role list holds every role already saved in the shared database by the team.
-    // When the team agrees the final roles, we can change this one list.
     members: [
       {
         name: { type: String, required: true },
         email: { type: String, required: true, trim: true, lowercase: true },
+
+        // Links members to users and assigned Kanban tasks.
+        userId: { type: String, default: null },
+
+        // Optional details for the Member Profile page.
+        username: { type: String, trim: true, default: '' },
+        joinedAt: { type: Date, default: Date.now },
+        lastActivityAt: { type: Date, default: null },
+
         role: {
           type: String,
-          enum: ['owner', 'admin', 'developer', 'observer', 'designer', 'tester', 'member'],
+          enum: [
+            'owner',
+            'admin',
+            'member',
+            'developer',
+            'observer',
+            'designer',
+            'senior developer',
+            'junior developer',
+            'ui designer',
+            'tester',
+            'project manager',
+          ],
           default: 'member',
         },
         _id: false,
@@ -38,6 +57,31 @@ const projectSchema = new mongoose.Schema(
 
     // Emails that have been invited but have not joined yet.
     invites: [{ type: String, trim: true, lowercase: true }],
+
+    // Store the selected role for each invitation.
+    inviteDetails: [
+      {
+        email: { type: String, required: true, trim: true, lowercase: true },
+        role: {
+          type: String,
+          enum: [
+            'admin',
+            'member',
+            'developer',
+            'observer',
+            'designer',
+            'senior developer',
+            'junior developer',
+            'ui designer',
+            'tester',
+            'project manager',
+          ],
+          default: 'member',
+        },
+        invitedAt: { type: Date, default: Date.now },
+        _id: false,
+      },
+    ],
 
     // PLACEHOLDER task numbers. The Kanban board has its own Task model, so until
     // that exists these stay as plain numbers (you can edit them in Compass to test).
