@@ -9,11 +9,15 @@ export const DASHBOARD_COLORS = {
   textPrimary: '#001E2B',       // main headings, titles, task titles
   textMuted: '#5C6C75',         // secondary text, inactive tab labels
   textFaint: '#8a909c',         // subtitles, timestamps, placeholder copy
+  aiContextText: '#6b6f8a',     // AI context panel's secondary text (subtitle, stat suffix, meta line)
+  aiContextLabel: '#9b8fb8',    // AI context panel's "Most recent" eyebrow label
   accentGreen: '#00684A',       // primary brand green — icons, borders, active states
   accentGreenBright: '#00ED64', // brighter green used only for the Project Alpha progress bar
   accentBlue: '#5B8DEF',        // Portfolio Site progress bar
   accentBluePurpleMention: '#334FD7', // mentions/comments icon colour
   accentPurple: '#A78BFA',      // CM6311 Group progress bar
+  accentPurpleDeep: '#9333EA',  // AI context progress bar (end) and "View all" link
+  accentPurpleLight: '#C084FC', // AI context progress bar (start)
   accentRed: '#C0152F',         // overdue due-date text only (see TaskRow)
   border: '#E4E8EA',            // card borders
   rowBorder: '#F3F5F6',         // thin divider between task rows

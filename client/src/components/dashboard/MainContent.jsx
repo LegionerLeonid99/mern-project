@@ -2,6 +2,7 @@ import WelcomeStrip from './WelcomeStrip';
 import InvitationsBar from './InvitationsBar';
 import StatCardsRow from './StatCardsRow';
 import ForYouSection from './ForYouSection';
+import AIContextPanel from './AIContextPanel';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
@@ -19,8 +20,9 @@ import RecentActivity from './RecentActivity';
  * edges line up exactly: the second row's left side (ForYouSection
  * stacked above RecentActivity) spans the first 3 columns — the same
  * width as the first 3 stat cards combined — and its right side
- * (ProjectProgressCard stacked above UpcomingCard) spans the 4th
- * column, lining up under the "Active projects" stat card.
+ * (AIContextPanel, then ProjectProgressCard, then UpcomingCard,
+ * stacked in that order) spans the 4th column, lining up under the
+ * "Active projects" stat card.
  *
  * userName/statusLine and the invitation/project data passed down are
  * hardcoded for now — no backend routes exist yet for users,
@@ -51,6 +53,7 @@ export default function MainContent() {
             </div>
 
             <div style={{ gridColumn: 'span 1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
+              <AIContextPanel onViewAllClick={() => console.log('View all AI context clicked')} />
               <ProjectProgressCard />
               <UpcomingCard
                 eventDay="22"
