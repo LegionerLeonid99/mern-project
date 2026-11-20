@@ -32,7 +32,8 @@ async function request(projectId, path, { method = 'GET', body, signal } = {}) {
     if (error.name === 'AbortError') throw error
 
     throw new Error(
-      'Cannot reach the server. Check that the backend is running.'
+      'Cannot reach the server. Check that the backend is running.',
+      { cause: error }
     )
   }
 

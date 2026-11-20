@@ -10,9 +10,25 @@ import ProjectPopup from '../components/ProjectPopup';
 import { api } from '../api/projects';
 import { formatDate, formatDateTime } from '../utils/formatDate';
 import { SORT_OPTIONS, SHOW_OPTIONS, INACTIVE_AFTER_DAYS, getVisibleProjects } from '../utils/projectView';
-import { PROJECT_VISITS_KEY } from '../utils/recentProjects';
+import { PROJECT_VISITS_KEY, getProjectVisitMap } from '../utils/recentProjects';
 import ProjectBoard from './ProjectBoard';
 import './Projects.css';
+
+function saveLocalProjectVisit(id, name) {
+  try {
+    localStorage.setItem('activeProjectId', String(id));
+    if (name) {
+      localStorage.setItem('activeProjectName', name);
+    }
+    const visitMap = getProjectVisitMap();
+    visitMap[String(id)] = Date.now();
+    localStorage.setItem(PROJECT_VISITS_KEY, JSON.stringify(visitMap));
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new Event('activeprojectchange'));
+  window.dispatchEvent(new Event('projectvisitschange'));
+}
 
 // Tailwind classes used in several places, kept here so the JSX stays readable.
 const focusRing =
@@ -115,21 +131,7 @@ export default function Projects() {
   // It also tells the server the project was visited (used for "last visited" and sorting later).
   const enterProject = (id, goToBoard = true) => {
     const picked = projects.find((p) => p.id === id);
-    try {
-      localStorage.setItem('activeProjectId', String(id));
-      if (picked?.name) {
-        localStorage.setItem('activeProjectName', picked.name);
-      }
-      const raw = localStorage.getItem(PROJECT_VISITS_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      const visitMap = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-      visitMap[String(id)] = Date.now();
-      localStorage.setItem(PROJECT_VISITS_KEY, JSON.stringify(visitMap));
-    } catch {
-      // ignore storage errors
-    }
-    window.dispatchEvent(new Event('activeprojectchange'));
-    window.dispatchEvent(new Event('projectvisitschange'));
+    saveLocalProjectVisit(id, picked?.name);
     api(`/${id}/visit`, { method: 'POST' })
       .then((visit) => {
         setProjects((current) => current.map((p) => (p.id === id ? { ...p, lastVisitedAt: visit.lastVisitedAt } : p)));
