@@ -42,7 +42,7 @@ export default function MainContent() {
         />
       </WelcomeStrip>
 
-      <div style={{ margin: '0 clamp(20px, 4vw, 56px) 0', display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', display: 'flex', flexDirection: 'column', gap: 24 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
           <StatCardsRow />
 
@@ -55,14 +55,7 @@ export default function MainContent() {
             <div style={{ gridColumn: 'span 1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
               <AIContextPanel onViewAllClick={() => console.log('View all AI context clicked')} />
               <ProjectProgressCard />
-              <UpcomingCard
-                eventDay="22"
-                eventMonth="Nov"
-                eventTitle="Portfolio review"
-                eventTime="10:30 AM"
-                eventProject="Portfolio Site"
-                onViewCalendarClick={() => console.log('View calendar clicked')}
-              />
+              <UpcomingCard onViewAllClick={() => console.log('View all upcoming deadlines clicked')} />
             </div>
           </div>
 

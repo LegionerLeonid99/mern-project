@@ -16,6 +16,7 @@ export const DASHBOARD_COLORS = {
   accentBlue: '#5B8DEF',        // Portfolio Site progress bar
   accentBluePurpleMention: '#334FD7', // mentions/comments icon colour
   accentPurple: '#A78BFA',      // CM6311 Group progress bar
+  accentAmber: '#F5A623',       // a 4th project progress bar, distinct from the other three
   accentPurpleDeep: '#9333EA',  // AI context progress bar (end) and "View all" link
   accentPurpleLight: '#C084FC', // AI context progress bar (start)
   accentRed: '#C0152F',         // overdue due-date text only (see TaskRow)

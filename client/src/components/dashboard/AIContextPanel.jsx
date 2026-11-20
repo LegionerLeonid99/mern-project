@@ -6,10 +6,12 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * against them, a progress bar for that ratio, and a shortcut to the
  * two most recently logged ones.
  *
- * Rendered as a flat gradient-filled <section> with no border (unlike
- * the white bordered cards elsewhere on the dashboard), so it visually
+ * Rendered as a gradient-filled <section> with no border (unlike the
+ * white bordered cards elsewhere on the dashboard), so it visually
  * stands apart from ordinary stat/content cards rather than looking
- * like one more of them.
+ * like one more of them. The fill layers a soft purple radial glow in
+ * the top-left corner over the base linear gradient, giving it some
+ * depth instead of reading as a single flat tint.
  *
  * activeTaskCount/totalTaskCount and the "most recent" task list are
  * hardcoded for now — there's no backend route for AI-context data yet
@@ -32,7 +34,11 @@ export default function AIContextPanel({
   return (
     <section
       aria-label="AI context"
-      style={{ background: 'linear-gradient(145deg, #F3EBFC 0%, #F1F2F4 100%)', borderRadius: 10, padding: 16 }}
+      style={{
+        background: 'radial-gradient(120% 140% at 10% 0%, rgba(192,132,252,0.28) 0%, rgba(192,132,252,0) 55%), linear-gradient(155deg, #EDE1FB 0%, #F3EBFC 40%, #F1F2F4 100%)',
+        borderRadius: 10,
+        padding: 16,
+      }}
     >
       <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>AI context</h2>
       <p style={{ margin: '2px 0 0', fontSize: 12, color: DASHBOARD_COLORS.aiContextText }}>Tasks with a prompt logged</p>
