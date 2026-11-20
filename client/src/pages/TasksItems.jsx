@@ -1,8 +1,6 @@
 import TaskWorkspace from "../components/TaskWorkspace";
 
-const defaultTokens = [
-    { id: "assignee-daniil", key: "Assignee", op: "=", value: "Daniil Osadcenco", initials: "DO" },
-];
+const defaultTokens = [];
 
 // Served data endpoint: GET http://localhost:5001/TasksItems
 // Linked from the dashboard's "My tasks" stat card (StatCardsRow.jsx).

@@ -39,7 +39,7 @@ export default function UpcomingCard({ deadlines = DEFAULT_DEADLINES, onViewAllC
       {visibleDeadlines.map((deadline, index) => (
         <a
           key={deadline.title}
-          href="#"
+          href="#tasksdue"
           aria-label={`${deadline.title}, ${deadline.day} ${deadline.month}, ${deadline.time}, ${deadline.project}`}
           style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', borderRadius: 8, padding: '9px 10px', marginBottom: index === visibleDeadlines.length - 1 ? 0 : 10 }}
         >

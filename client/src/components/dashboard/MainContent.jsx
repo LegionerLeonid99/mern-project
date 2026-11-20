@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import WelcomeStrip from './WelcomeStrip';
 import InvitationsBar from './InvitationsBar';
 import StatCardsRow from './StatCardsRow';
@@ -6,6 +7,7 @@ import AIContextPanel from './AIContextPanel';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
+import { getSessionIdentity } from '../../utils/preferences';
 
 /**
  * Renders the full #home dashboard body inside App.jsx's own <main>
@@ -23,23 +25,28 @@ import RecentActivity from './RecentActivity';
  * (AIContextPanel, then ProjectProgressCard, then UpcomingCard,
  * stacked in that order) spans the 4th column, lining up under the
  * "Active projects" stat card.
- *
- * userName/statusLine and the invitation/project data passed down are
- * hardcoded for now — no backend routes exist yet for users,
- * invitations, projects or tasks.
  */
 export default function MainContent() {
+  // Greet the signed-in account (or the locally saved profile name).
+  const identity = getSessionIdentity();
+  const greetingName = (identity?.name || 'there').trim().split(/\s+/)[0];
+  const [invitationsDismissed, setInvitationsDismissed] = useState(false);
+
   return (
     <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
       <WelcomeStrip
-        userName="Amira"
+        userName={greetingName}
         statusLine="Here's an overview of your work and what needs attention."
       >
-        <InvitationsBar
-          invitationCount={2}
-          onReviewClick={() => { window.location.hash = 'invitations'; }}
-          onDismissClick={() => console.log('Dismiss invitations clicked')}
-        />
+        {!invitationsDismissed && (
+          <InvitationsBar
+            invitationCount={2}
+            onReviewClick={() => {
+              window.location.hash = '#invitations';
+            }}
+            onDismissClick={() => setInvitationsDismissed(true)}
+          />
+        )}
       </WelcomeStrip>
 
       <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -49,13 +56,27 @@ export default function MainContent() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, alignItems: 'stretch' }}>
             <div style={{ gridColumn: 'span 3', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
               <ForYouSection />
-              <RecentActivity onSeeAllClick={() => { window.location.hash = 'activity'; }} />
+              <RecentActivity
+                onSeeAllClick={(e) => {
+                  e.preventDefault();
+                  window.location.hash = '#activity';
+                }}
+              />
             </div>
 
             <div style={{ gridColumn: 'span 1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
-              <AIContextPanel onViewAllClick={() => console.log('View all AI context clicked')} />
+              <AIContextPanel
+                onViewAllClick={(e) => {
+                  e.preventDefault();
+                  window.location.hash = '#tasksitems';
+                }}
+              />
               <ProjectProgressCard />
-              <UpcomingCard onViewAllClick={() => console.log('View all upcoming deadlines clicked')} />
+              <UpcomingCard
+                onViewAllClick={() => {
+                  window.location.hash = '#tasksdue';
+                }}
+              />
             </div>
           </div>
 

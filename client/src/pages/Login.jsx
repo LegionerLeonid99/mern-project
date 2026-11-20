@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { fetchOAuthProviders, fetchRecentUsers, getSession, oauthStartUrl, saveSession, signIn } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
 // slim sign-in column adapted from Dribbble "Sign in : Sign up" by Masud Rana,
-// https://dribbble.com/shots/17808725-Sign-in-Sign-up). Accounts are mocked
-// (GET /Login stays a stub).
+// https://dribbble.com/shots/17808725-Sign-in-Sign-up). Sign-in is wired to the
+// real API (POST /api/auth/login); accounts live in the MongoDB database.
 
 const iconProps = {
     width: 16,
@@ -56,12 +57,30 @@ const welcomeFeatures = [
     },
 ];
 
-// Mock users for the "Recent logins" cards — display only, never clickable.
-const mockUsers = [
-    { id: "mock-rm", name: "Rhys Meredith", initials: "RM", email: "c23990001@cardiff.ac.uk", lastSeen: "Active now", active: true },
-    { id: "mock-cb", name: "Carys Bowen", initials: "CB", email: "c23990002@cardiff.ac.uk", lastSeen: "Signed in yesterday", active: false },
-    { id: "mock-dp", name: "Dylan Pritchard", initials: "DP", email: "c23990003@cardiff.ac.uk", lastSeen: "Signed in 3 days ago", active: false },
-];
+function getInitials(name, email) {
+    const parts = String(name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return String(email || "U").slice(0, 2).toUpperCase();
+}
+
+function formatLastLogin(isoDate) {
+    if (!isoDate) return "Member";
+    const diffMs = Date.now() - new Date(isoDate).getTime();
+    if (!Number.isFinite(diffMs) || diffMs < 0) return "Recently";
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 5) return "Active now";
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days === 1) return "Yesterday";
+    if (days < 7) return `${days}d ago`;
+    return new Date(isoDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
 
 function getInitialTheme() {
     try {
@@ -73,13 +92,57 @@ function getInitialTheme() {
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+function readOAuthErrorFromHash() {
+    const query = window.location.hash.split("?")[1] || "";
+    return new URLSearchParams(query).get("oauthError") || "";
+}
+
 function Login() {
-    const [email, setEmail] = useState("");
+    const existingSession = getSession(); // a saved session keeps you signed in
+    const [email, setEmail] = useState(existingSession?.user?.email || "");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
-    const [status, setStatus] = useState("Mock screen — sign-in is not connected to a database yet.");
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState(() => {
+        const oauthError = readOAuthErrorFromHash();
+        if (oauthError) return oauthError;
+        return existingSession?.user
+            ? `You are already signed in as ${existingSession.user.name}. Sign in again to switch accounts.`
+            : "Sign in with your CM6311 account, or create a new one below.";
+    });
+    const [providers, setProviders] = useState(null);
+    const [recentUsers, setRecentUsers] = useState([]);
+    const [loadingRecent, setLoadingRecent] = useState(true);
+    const passwordInputRef = useRef(null);
     const [theme, setTheme] = useState(getInitialTheme);
+
+    useEffect(() => {
+        if (window.location.hash.includes("oauthError=")) {
+            window.history.replaceState(null, "", "#login");
+        }
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetchOAuthProviders({ signal: controller.signal })
+            .then((data) => setProviders(data))
+            .catch(() => {});
+        return () => controller.abort();
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetchRecentUsers({ limit: 3, signal: controller.signal })
+            .then((users) => setRecentUsers(users))
+            .catch((err) => {
+                if (err.name !== "AbortError") setRecentUsers([]);
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setLoadingRecent(false);
+            });
+        return () => controller.abort();
+    }, []);
 
     useEffect(() => {
         document.documentElement.dataset.theme = theme;
@@ -93,17 +156,28 @@ function Login() {
     const inputClass =
         "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
-    const submitSignIn = (e) => {
+    const submitSignIn = async (e) => {
         e.preventDefault();
-        setStatus(`Demo sign-in for ${email} — no accounts are stored yet.`);
+        setBusy(true);
+        setStatus("Signing in…");
+        try {
+            const { user, token } = await signIn({ email: email.trim(), password });
+            saveSession({ user, token }, remember); // tick box decides where the token is kept
+            setStatus(`Signed in as ${user.name}. Opening home…`);
+            window.location.hash = "#home";
+        } catch (error) {
+            setStatus(error.message || "Sign-in failed. Please try again.");
+        } finally {
+            setBusy(false);
+        }
     };
 
     return (
-        <div className="mx-auto grid w-full max-w-5xl items-stretch gap-8 lg:grid-cols-[1fr_minmax(0,32rem)]">
+        <div className="grid w-full flex-1 items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
             {/* Left welcome & value-proposition panel (AnchorFlow reference). */}
             <aside
                 aria-label="Workspace overview"
-                className="flex flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8"
+                className="flex w-full flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8 lg:p-10"
             >
                 <a
                     href="#home"
@@ -147,10 +221,10 @@ function Login() {
                 </p>
             </aside>
 
-            {/* Right column: normal slim sign-in flow. */}
+            {/* Right column: compact sign-in flow centered in the right half. */}
             <section
                 aria-labelledby="login-title"
-                className="mx-auto flex w-full max-w-md flex-col gap-4 text-left sm:max-w-lg"
+                className="mx-auto flex w-full max-w-md flex-col justify-center gap-4 text-left sm:max-w-lg"
             >
                 {/* Top row: workspace identity (left) + utility theme control (right). */}
                 <div className="flex items-center justify-between gap-4">
@@ -193,59 +267,72 @@ function Login() {
                     </p>
                 </div>
 
-                {/* Separate standalone cards for recent logins. */}
+                {/* Minimalistic cards for recent logins from the database. */}
                 <div>
                     <h2 className="!m-0 !text-xs !font-semibold uppercase !tracking-wide text-[var(--text)]">
                         Recent logins
                     </h2>
                     <ul
-                        className="m-0 mt-2.5 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-4"
-                        aria-label="Recent logins (mock accounts — display only)"
+                        className="m-0 mt-2 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4"
+                        aria-label="Recent logins"
                     >
-                        {mockUsers.map((user) => (
-                            <li
-                                key={user.id}
-                                className="flex select-none flex-col items-center rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 text-center shadow-[var(--shadow)]"
+                        {loadingRecent
+                            ? [0, 1, 2].map((slot) => (
+                                  <li
+                                      key={slot}
+                                      aria-hidden="true"
+                                      className="h-11 animate-pulse rounded-md border border-[var(--border)] bg-[var(--code-bg)]"
+                                  />
+                              ))
+                            : recentUsers.map((user) => {
+                                  const isSelected = email.trim().toLowerCase() === user.email.toLowerCase();
+                                  return (
+                                      <li key={user.id}>
+                                          <button
+                                              type="button"
+                                              aria-pressed={isSelected}
+                                              title={`${user.name} (${user.email})`}
+                                              onClick={() => {
+                                                  setEmail(user.email);
+                                                  setStatus(`Selected ${user.name}. Enter your password to sign in.`);
+                                                  passwordInputRef.current?.focus();
+                                              }}
+                                              className={`flex min-h-11 w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                                  isSelected
+                                                      ? "border-[var(--accent)] bg-[var(--accent-bg)]"
+                                                      : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
+                                              }`}
+                                          >
+                                              <span
+                                                  aria-hidden="true"
+                                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[11px] font-semibold text-[var(--accent)]"
+                                              >
+                                                  {getInitials(user.name, user.email)}
+                                              </span>
+                                              <span className="min-w-0 flex-1">
+                                                  <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                      {user.name}
+                                                  </span>
+                                                  <span className="block truncate text-[11px] text-[var(--text)]">
+                                                      {formatLastLogin(user.lastLoginAt)}
+                                                  </span>
+                                              </span>
+                                          </button>
+                                      </li>
+                                  );
+                              })}
+                        <li>
+                            <a
+                                href="#signup"
+                                className="flex h-full min-h-11 w-full items-center justify-center gap-2 rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--code-bg)] px-2.5 py-2 text-xs font-medium text-[var(--text)] no-underline transition-colors hover:border-[var(--accent)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
-                                <span className="relative block h-10 w-10">
-                                    <span
-                                        className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-semibold text-[var(--accent)]"
-                                        aria-hidden="true"
-                                    >
-                                        {user.initials}
-                                    </span>
-                                    {user.active && (
-                                        <span
-                                            aria-hidden="true"
-                                            className="absolute -top-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--code-bg)] bg-[var(--accent)]"
-                                        />
-                                    )}
-                                </span>
-                                <p className="mt-2 w-full truncate text-[13px] font-medium text-[var(--text-h)]">
-                                    {user.name}
-                                </p>
-                                <p className="mt-0.5 w-full truncate text-[11px] text-[var(--text)]">{user.email}</p>
-                                <p className="mt-1 w-full truncate text-[11px] text-[var(--text)]">
-                                    {user.lastSeen}
-                                </p>
-                            </li>
-                        ))}
-                        <li
-                            aria-hidden="true"
-                            className="flex select-none flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--code-bg)] p-3 text-center text-[var(--text)] shadow-[var(--shadow)]"
-                        >
-                            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)]">
-                                <svg {...iconProps} aria-hidden="true" width={18} height={18}>
+                                <svg {...iconProps} aria-hidden="true" width={14} height={14}>
                                     <path d="M12 5v14M5 12h14" />
                                 </svg>
-                            </span>
-                            <p className="text-[13px] font-medium">Add account</p>
+                                <span>Add account</span>
+                            </a>
                         </li>
                     </ul>
-                    <p className="mt-2.5 text-xs text-[var(--text)]">
-                        <span className="font-semibold text-[var(--text-h)]">Sign up / Help:</span> Mock accounts only —
-                        real accounts will use <code className="!px-1 !py-0.5 !text-xs">GET /Login</code>.
-                    </p>
                 </div>
 
                 {/* Divider between recent-login cards and manual entry. */}
@@ -289,6 +376,7 @@ function Login() {
                             <div className="relative">
                                 <input
                                     id="login-password"
+                                    ref={passwordInputRef}
                                     type={showPassword ? "text" : "password"}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
@@ -333,24 +421,24 @@ function Login() {
                                     Remember for 30 days
                                 </label>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setStatus("Password reset is not available yet — mock screen.")}
+                            <a
+                                href="#forgot"
                                 className="inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
                                 Forgot password?
-                            </button>
+                            </a>
                         </div>
                         <div className="flex flex-col gap-2 pt-1">
                             <button
                                 type="submit"
-                                className="min-h-10 rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                disabled={busy}
+                                className="min-h-10 rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-wait disabled:opacity-60"
                             >
-                                Sign in
+                                {busy ? "Signing in…" : "Sign in"}
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setStatus("Sign-up is not available yet — mock screen.")}
+                                onClick={() => { window.location.hash = "#signup"; }}
                                 className="min-h-10 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
                                 Create new account
@@ -364,39 +452,47 @@ function Login() {
                         <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
 
-                    <div className="mt-3 flex items-center justify-center gap-3">
+                    <div className="mt-3 grid grid-cols-2 gap-2.5">
                         {[
                             {
-                                label: "Google",
+                                id: "gitlab",
+                                defaultLabel: "Cardiff GitLab",
+                                defaultHost: "git.cardiff.ac.uk",
                                 path: (
-                                    <path d="M12 11.2v2.6h4.1a4.2 4.2 0 0 1-4.1 3.2 5.2 5.2 0 1 1 0-10.4c1.3 0 2.5.5 3.4 1.3l1.7-1.7A7.2 7.2 0 1 0 12 19.2a6.6 6.6 0 0 0 6.9-6.6c0-.5 0-.9-.1-1.4Z" />
+                                    <path d="m22 13.3-1-3.1-2-6.2a.5.5 0 0 0-.9 0l-2 6.2H7.9l-2-6.2a.5.5 0 0 0-.9 0l-2 6.2-1 3.1a1 1 0 0 0 .4 1.1L12 21l9.6-6.6a1 1 0 0 0 .4-1.1Z" />
                                 ),
                             },
                             {
-                                label: "Facebook",
+                                id: "github",
+                                defaultLabel: "GitHub",
+                                defaultHost: "github.com",
                                 path: (
-                                    <path d="M13.5 21v-7h2.4l.4-2.9h-2.8V9.3c0-.8.2-1.4 1.4-1.4h1.5V5.2c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.8v2.2H8v2.9h2.5v7Z" />
+                                    <>
+                                        <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+                                        <path d="M9 18c-4.51 2-5-2-7-2" />
+                                    </>
                                 ),
                             },
-                            {
-                                label: "X",
-                                path: (
-                                    <path d="M4 4l7.1 9.3L4.4 20h2.5l5.3-5.6L16.5 20H20l-7.4-9.7L19.4 4h-2.5l-5 5.3L7.5 4Z" />
-                                ),
-                            },
-                        ].map((social) => (
-                            <button
-                                key={social.label}
-                                type="button"
-                                onClick={() => setStatus(`${social.label} sign-in is not connected yet — mock screen.`)}
-                                aria-label={`Continue with ${social.label}`}
-                                className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                            >
-                                <svg {...iconProps} aria-hidden="true" strokeWidth={1.4}>
-                                    {social.path}
-                                </svg>
-                            </button>
-                        ))}
+                        ].map((provider) => {
+                            const meta = providers?.[provider.id];
+                            const label = meta?.label || provider.defaultLabel;
+                            const host = meta?.baseUrl ? meta.baseUrl.replace(/^https?:\/\//, "") : provider.defaultHost;
+                            return (
+                                <button
+                                    key={provider.id}
+                                    type="button"
+                                    onClick={() => window.location.assign(oauthStartUrl(provider.id, "login"))}
+                                    title={`Sign in via ${host}`}
+                                    aria-label={`Continue with ${label}`}
+                                    className="flex min-h-10 items-center justify-center gap-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    <svg {...iconProps} aria-hidden="true" strokeWidth={1.6}>
+                                        {provider.path}
+                                    </svg>
+                                    <span>{label}</span>
+                                </button>
+                            );
+                        })}
                     </div>
 
                     <p
@@ -410,8 +506,9 @@ function Login() {
 
                 {/* Fine print (reference: legal line at the bottom). */}
                 <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
-                    Demo screen — credentials are shown only in this browser and are never sent or stored. No accounts,
-                    boards, or data are affected.
+                    Sign-in is live: your email goes to <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/login</code>{" "}
+                    and your account lives in our MongoDB Atlas database. Passwords are stored as bcrypt hashes, never
+                    as plain text.
                 </p>
             </section>
         </div>

@@ -16,9 +16,9 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * genuine <a href> when `href` is passed (e.g. "My tasks" linking to
  * the Work items page).
  */
-export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel, href }) {
+export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel, href, onClick }) {
   const Tag = href ? 'a' : 'button';
-  const interactiveProps = href ? { href } : { type: 'button' };
+  const interactiveProps = href ? { href, onClick } : { type: 'button', onClick };
 
   return (
     <Tag

@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { authHeaders } from "../api/auth";
+import { usePreferences } from "../utils/preferences";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -16,7 +18,22 @@ const iconProps = {
     strokeLinejoin: "round",
 };
 
-const PROJECTS = ["Project A", "Project B", "Project Alpha", "Project Beta"];
+const API_BASE = (
+    import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_URL ||
+    "http://localhost:5001"
+).replace(/\/$/, "");
+
+const SEED_STORAGE_KEY = "cm6311_workspace_tasks_v1";
+
+const DEFAULT_PROJECTS = ["Project A", "Project B", "Project Alpha", "Project Beta"];
+
+const STAGE_LABELS = {
+    todo: "To Do",
+    "in-progress": "In Progress",
+    review: "In Review",
+    done: "Done",
+};
 
 const ASSIGNEES = [
     { name: "Daniil Osadcenco", initials: "DO" },
@@ -62,35 +79,37 @@ const FILTER_PRESETS = [
     },
 ];
 
-const ADD_FILTER_OPTIONS = [
-    ...ASSIGNEES.map((a) => ({
-        id: `assignee-${a.initials.toLowerCase()}`,
-        group: "Assignee",
-        key: "Assignee",
-        op: "=",
-        value: a.name,
-        initials: a.initials,
-    })),
-    ...PROJECTS.map((p) => ({
-        id: `project-${p.toLowerCase().replace(/\s+/g, "-")}`,
-        group: "Project",
-        key: "Project",
-        op: "=",
-        value: p,
-        initials: null,
-    })),
-    ...PRIORITIES.map((p) => ({
-        id: `priority-${p.toLowerCase()}`,
-        group: "Priority",
-        key: "Priority",
-        op: "=",
-        value: p,
-        initials: null,
-    })),
-    { id: "due-week", group: "Due", key: "Due", op: "=", value: "Due this week", initials: null },
-    { id: "due-overdue", group: "Due", key: "Due", op: "=", value: "Overdue", initials: null },
-    { id: "due-upcoming", group: "Due", key: "Due", op: "=", value: "Due & overdue", initials: null },
-];
+function buildFilterOptions(projectNames) {
+    return [
+        ...ASSIGNEES.map((a) => ({
+            id: `assignee-${a.initials.toLowerCase()}`,
+            group: "Assignee",
+            key: "Assignee",
+            op: "=",
+            value: a.name,
+            initials: a.initials,
+        })),
+        ...projectNames.map((p) => ({
+            id: `project-${p.toLowerCase().replace(/\s+/g, "-")}`,
+            group: "Project",
+            key: "Project",
+            op: "=",
+            value: p,
+            initials: null,
+        })),
+        ...PRIORITIES.map((p) => ({
+            id: `priority-${p.toLowerCase()}`,
+            group: "Priority",
+            key: "Priority",
+            op: "=",
+            value: p,
+            initials: null,
+        })),
+        { id: "due-week", group: "Due", key: "Due", op: "=", value: "Due this week", initials: null },
+        { id: "due-overdue", group: "Due", key: "Due", op: "=", value: "Overdue", initials: null },
+        { id: "due-upcoming", group: "Due", key: "Due", op: "=", value: "Due & overdue", initials: null },
+    ];
+}
 
 function getTodayIso() {
     const now = new Date();
@@ -429,6 +448,71 @@ function DueBadge({ task, todayIso, weekEndIso }) {
     );
 }
 
+function getInitials(name) {
+    if (!name || typeof name !== "string") return "UN";
+    return (
+        name
+            .trim()
+            .split(/\s+/)
+            .map((p) => p[0])
+            .slice(0, 2)
+            .join("")
+            .toUpperCase() || "UN"
+    );
+}
+
+function loadSeedTasks() {
+    try {
+        const raw = localStorage.getItem(SEED_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+        }
+    } catch {
+        // ignore storage errors
+    }
+    const seeded = buildInitialTasks();
+    try {
+        localStorage.setItem(SEED_STORAGE_KEY, JSON.stringify(seeded));
+    } catch {
+        // ignore storage errors
+    }
+    return seeded;
+}
+
+function saveSeedTasks(list) {
+    try {
+        localStorage.setItem(SEED_STORAGE_KEY, JSON.stringify(list));
+    } catch {
+        // ignore storage errors
+    }
+    window.dispatchEvent(new Event("seedtaskschange"));
+}
+
+function mapDbTask(t, todayIso) {
+    const id = String(t._id || t.id);
+    const assignee = t.assigneeUserId || "Unassigned";
+    const status = t.status === "done" ? "closed" : "open";
+    return {
+        id,
+        dbId: id,
+        isDbTask: true,
+        key: `DB-${id.slice(-4).toUpperCase()}`,
+        title: t.title,
+        project: t.projectName || "Workspace",
+        projectId: t.projectId,
+        status,
+        priority: t.type === "bug" ? "High" : "Medium",
+        assignee,
+        assigneeInitials: getInitials(assignee),
+        dueDate: t.dueDate || null,
+        dueNote: null,
+        createdAt: t.createdDate || (t.createdAt ? String(t.createdAt).slice(0, 10) : todayIso),
+        updatedAt: t.updatedAt ? String(t.updatedAt).slice(0, 10) : t.createdDate || todayIso,
+        stage: STAGE_LABELS[t.status] || "To Do",
+    };
+}
+
 function TaskWorkspace({
     defaultTab = "open",
     defaultSort = "created",
@@ -439,10 +523,13 @@ function TaskWorkspace({
     pageSubtitle = "",
     endpoint = "GET /TasksItems",
 }) {
+    const [prefs] = usePreferences();
     const todayIso = getTodayIso();
     const weekEndIso = offsetIsoDate(7);
 
-    const [tasks, setTasks] = useState(buildInitialTasks);
+    const [seedTasks, setSeedTasks] = useState(loadSeedTasks);
+    const [dbTasks, setDbTasks] = useState([]);
+    const [dbProjects, setDbProjects] = useState([]);
     const [activeTab, setActiveTab] = useState(defaultTab);
     const [tokens, setTokens] = useState(defaultTokens);
     const [searchQuery, setSearchQuery] = useState("");
@@ -480,6 +567,89 @@ function TaskWorkspace({
     const newAssigneeId = useId();
     const newDueId = useId();
     const tabListBaseId = useId();
+
+    const syncWorkspaceFromApi = useCallback(
+        async (signal) => {
+            try {
+                const [tasksRes, projectsRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/tasks`, { headers: authHeaders(), signal }),
+                    fetch(`${API_BASE}/api/projects`, { headers: authHeaders(), signal }),
+                ]);
+                let fetchedProjects = [];
+                if (projectsRes.ok) {
+                    const projJson = await projectsRes.json();
+                    if (projJson.ok && Array.isArray(projJson.data)) {
+                        fetchedProjects = projJson.data;
+                        setDbProjects(fetchedProjects);
+                        if (fetchedProjects.length > 0) {
+                            setSelectedCreateProject((curr) =>
+                                fetchedProjects.some((p) => p.name === curr) ? curr : fetchedProjects[0].name
+                            );
+                        }
+                    }
+                }
+                if (tasksRes.ok) {
+                    const taskJson = await tasksRes.json();
+                    if (taskJson.ok && taskJson.data) {
+                        const apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
+                        setDbTasks(apiTasks.map((t) => mapDbTask(t, todayIso)));
+                        if (
+                            fetchedProjects.length === 0 &&
+                            Array.isArray(taskJson.data.projects) &&
+                            taskJson.data.projects.length > 0
+                        ) {
+                            setDbProjects(taskJson.data.projects);
+                            setSelectedCreateProject((curr) =>
+                                taskJson.data.projects.some((p) => p.name === curr)
+                                    ? curr
+                                    : taskJson.data.projects[0].name
+                            );
+                        }
+                    }
+                }
+            } catch (err) {
+                if (err.name !== "AbortError") {
+                    // keep local seed tasks available when backend is offline
+                }
+            }
+        },
+        [todayIso]
+    );
+
+    useEffect(() => {
+        const controller = new AbortController();
+        queueMicrotask(() => {
+            if (!controller.signal.aborted) syncWorkspaceFromApi(controller.signal);
+        });
+        return () => controller.abort();
+    }, [syncWorkspaceFromApi]);
+
+    useEffect(() => {
+        const onRefresh = () => syncWorkspaceFromApi();
+        const onSeedSync = () => setSeedTasks(loadSeedTasks());
+        const onStorage = (event) => {
+            if (!event.key || event.key === SEED_STORAGE_KEY) {
+                setSeedTasks(loadSeedTasks());
+            }
+        };
+        window.addEventListener("taskschange", onRefresh);
+        window.addEventListener("projectschange", onRefresh);
+        window.addEventListener("seedtaskschange", onSeedSync);
+        window.addEventListener("storage", onStorage);
+        return () => {
+            window.removeEventListener("taskschange", onRefresh);
+            window.removeEventListener("projectschange", onRefresh);
+            window.removeEventListener("seedtaskschange", onSeedSync);
+            window.removeEventListener("storage", onStorage);
+        };
+    }, [syncWorkspaceFromApi]);
+
+    const projectOptions = Array.from(
+        new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS])
+    );
+    const addFilterOptions = buildFilterOptions(projectOptions);
+    const seenTaskIds = new Set(dbTasks.map((t) => t.id));
+    const tasks = [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -563,28 +733,71 @@ function TaskWorkspace({
         setStatusMessage(`Applied preset filter: ${preset.label}.`);
     };
 
-    const toggleTaskStatus = (taskId) => {
-        let updatedLabel = "";
-        setTasks((prev) =>
-            prev.map((task) => {
-                if (task.id !== taskId) return task;
-                const nextStatus = task.status === "open" ? "closed" : "open";
-                updatedLabel = `${task.key} marked ${nextStatus}.`;
-                return {
-                    ...task,
-                    status: nextStatus,
-                    stage: nextStatus === "closed" ? "Done" : "In Progress",
-                    updatedAt: todayIso,
-                };
-            })
-        );
-        if (updatedLabel) setStatusMessage(updatedLabel);
+    const toggleTaskStatus = async (taskId) => {
+        const target = tasks.find((t) => t.id === taskId);
+        if (!target) return;
+        const nextStatus = target.status === "open" ? "closed" : "open";
+        const nextStage = nextStatus === "closed" ? "Done" : "To Do";
+
+        if (target.isDbTask) {
+            const nextKanbanStatus = nextStatus === "closed" ? "done" : "todo";
+            setDbTasks((prev) =>
+                prev.map((task) =>
+                    task.id === taskId
+                        ? { ...task, status: nextStatus, stage: nextStage, updatedAt: todayIso }
+                        : task
+                )
+            );
+            setStatusMessage(`${target.key} marked ${nextStatus}.`);
+            try {
+                const res = await fetch(`${API_BASE}/api/tasks/${encodeURIComponent(target.dbId)}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json", ...authHeaders() },
+                    body: JSON.stringify({ status: nextKanbanStatus }),
+                });
+                const json = await res.json();
+                if (!res.ok || !json.ok) {
+                    throw new Error(json.error || "Could not update task status.");
+                }
+                window.dispatchEvent(new Event("taskschange"));
+            } catch (err) {
+                setDbTasks((prev) =>
+                    prev.map((task) => (task.id === taskId ? target : task))
+                );
+                setStatusMessage(err.message || "Failed to update task status.");
+            }
+            return;
+        }
+
+        const nextSeed = seedTasks.map((task) => {
+            if (task.id !== taskId) return task;
+            return {
+                ...task,
+                status: nextStatus,
+                stage: nextStatus === "closed" ? "Done" : "In Progress",
+                updatedAt: todayIso,
+            };
+        });
+        setSeedTasks(nextSeed);
+        saveSeedTasks(nextSeed);
+        setStatusMessage(`${target.key} marked ${nextStatus}.`);
     };
 
     const updateTaskPriority = (taskId, priority) => {
-        setTasks((prev) =>
-            prev.map((task) => (task.id === taskId ? { ...task, priority, updatedAt: todayIso } : task))
+        const target = tasks.find((t) => t.id === taskId);
+        if (!target) return;
+        if (target.isDbTask) {
+            setDbTasks((prev) =>
+                prev.map((task) => (task.id === taskId ? { ...task, priority, updatedAt: todayIso } : task))
+            );
+            setStatusMessage(`Updated priority to ${priority}.`);
+            return;
+        }
+        const nextSeed = seedTasks.map((task) =>
+            task.id === taskId ? { ...task, priority, updatedAt: todayIso } : task
         );
+        setSeedTasks(nextSeed);
+        saveSeedTasks(nextSeed);
         setStatusMessage(`Updated priority to ${priority}.`);
     };
 
@@ -596,7 +809,7 @@ function TaskWorkspace({
         setTimeout(() => newTitleInputRef.current?.focus(), 0);
     };
 
-    const handleCreateTask = (e) => {
+    const handleCreateTask = async (e) => {
         e.preventDefault();
         const trimmedTitle = newTitle.trim();
         if (!trimmedTitle) {
@@ -604,12 +817,43 @@ function TaskWorkspace({
             newTitleInputRef.current?.focus();
             return;
         }
+        const assigneeObj = ASSIGNEES.find((a) => a.name === newAssignee) || ASSIGNEES[0];
+        const matchedProject = dbProjects.find((p) => p.name === selectedCreateProject);
+
+        try {
+            const res = await fetch(`${API_BASE}/api/tasks`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...authHeaders() },
+                body: JSON.stringify({
+                    title: trimmedTitle,
+                    projectId: matchedProject?.id,
+                    projectName: selectedCreateProject,
+                    assignee: assigneeObj.name,
+                    dueDate: newDueDate || todayIso,
+                    status: "todo",
+                    type: newPriority === "High" ? "bug" : "feature",
+                }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) throw new Error(json.error || "Could not create task.");
+            const mapped = mapDbTask(json.data, todayIso);
+            setDbTasks((prev) => [mapped, ...prev]);
+            setNewTitle("");
+            setTitleError("");
+            setCreateFormOpen(false);
+            setActiveTab("open");
+            setStatusMessage(`Created #${mapped.key} in ${selectedCreateProject}.`);
+            window.dispatchEvent(new Event("taskschange"));
+            return;
+        } catch {
+            // Fall back to local persistence when backend is unavailable
+        }
+
         const numericSuffix =
-            tasks.reduce((max, item) => {
+            seedTasks.reduce((max, item) => {
                 const parsed = Number.parseInt(item.key.split("-")[1], 10);
                 return Number.isNaN(parsed) ? max : Math.max(max, parsed);
             }, 107) + 1;
-        const assigneeObj = ASSIGNEES.find((a) => a.name === newAssignee) || ASSIGNEES[0];
         const newKey = `G10-${numericSuffix}`;
         const createdItem = {
             id: newKey.toLowerCase(),
@@ -626,7 +870,9 @@ function TaskWorkspace({
             updatedAt: todayIso,
             stage: "To Do",
         };
-        setTasks((prev) => [createdItem, ...prev]);
+        const nextSeed = [createdItem, ...seedTasks];
+        setSeedTasks(nextSeed);
+        saveSeedTasks(nextSeed);
         setNewTitle("");
         setTitleError("");
         setCreateFormOpen(false);
@@ -645,7 +891,7 @@ function TaskWorkspace({
         if (colonIdx > 0) {
             const rawKey = raw.slice(0, colonIdx).trim().toLowerCase();
             const rawVal = raw.slice(colonIdx + 1).trim().toLowerCase();
-            const matchedOption = ADD_FILTER_OPTIONS.find(
+            const matchedOption = addFilterOptions.find(
                 (opt) => opt.key.toLowerCase() === rawKey && opt.value.toLowerCase().includes(rawVal)
             );
             if (matchedOption) {
@@ -658,30 +904,58 @@ function TaskWorkspace({
         setStatusMessage(`Filtered by “${raw}” — ${visibleTasks.length} results.`);
     };
 
-    const handleMarkVisibleClosed = () => {
-        const visibleIds = new Set(visibleTasks.filter((t) => t.status === "open").map((t) => t.id));
-        if (visibleIds.size === 0) {
+    const handleMarkVisibleClosed = async () => {
+        const visibleOpen = visibleTasks.filter((t) => t.status === "open");
+        if (visibleOpen.length === 0) {
             setActionsMenuOpen(false);
             setStatusMessage("No open items in current view to close.");
             return;
         }
-        setTasks((prev) =>
-            prev.map((task) =>
-                visibleIds.has(task.id) ? { ...task, status: "closed", stage: "Done", updatedAt: todayIso } : task
-            )
-        );
+        const dbOpen = visibleOpen.filter((t) => t.isDbTask);
+        const seedIds = new Set(visibleOpen.filter((t) => !t.isDbTask).map((t) => t.id));
+
+        if (seedIds.size > 0) {
+            const nextSeed = seedTasks.map((task) =>
+                seedIds.has(task.id) ? { ...task, status: "closed", stage: "Done", updatedAt: todayIso } : task
+            );
+            setSeedTasks(nextSeed);
+            saveSeedTasks(nextSeed);
+        }
+
+        if (dbOpen.length > 0) {
+            const dbIdSet = new Set(dbOpen.map((t) => t.id));
+            setDbTasks((prev) =>
+                prev.map((task) =>
+                    dbIdSet.has(task.id) ? { ...task, status: "closed", stage: "Done", updatedAt: todayIso } : task
+                )
+            );
+            await Promise.all(
+                dbOpen.map((t) =>
+                    fetch(`${API_BASE}/api/tasks/${encodeURIComponent(t.dbId)}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json", ...authHeaders() },
+                        body: JSON.stringify({ status: "done" }),
+                    }).catch(() => null)
+                )
+            );
+            window.dispatchEvent(new Event("taskschange"));
+        }
+
         setActionsMenuOpen(false);
-        setStatusMessage(`Closed ${visibleIds.size} visible open work item${visibleIds.size > 1 ? "s" : ""}.`);
+        setStatusMessage(`Closed ${visibleOpen.length} visible open work item${visibleOpen.length > 1 ? "s" : ""}.`);
     };
 
     const handleResetDemo = () => {
-        setTasks(buildInitialTasks());
+        const reset = buildInitialTasks();
+        setSeedTasks(reset);
+        saveSeedTasks(reset);
         setTokens(defaultTokens);
         setSearchQuery("");
         setActiveTab(defaultTab);
         setSortBy(defaultSort);
         setSortDir(defaultSortDir);
         setActionsMenuOpen(false);
+        syncWorkspaceFromApi();
         setStatusMessage("Reset demo work items to defaults.");
     };
 
@@ -706,7 +980,12 @@ function TaskWorkspace({
     };
 
     return (
-        <section aria-labelledby="work-items-heading" className="w-full max-w-6xl space-y-6 text-left">
+        <section
+            aria-labelledby="work-items-heading"
+            className={`layout-container mx-auto w-full space-y-6 text-left ${
+                prefs.layoutWidth === "fluid" ? "max-w-full" : "max-w-6xl"
+            }`}
+        >
             {/* GitLab Work Items Workspace */}
             <div className="space-y-3">
                 {/* Breadcrumb trail */}
@@ -777,7 +1056,7 @@ function TaskWorkspace({
                                 <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                     Create work item in
                                 </p>
-                                {PROJECTS.map((project) => (
+                                {projectOptions.map((project) => (
                                     <button
                                         key={project}
                                         type="button"
@@ -851,7 +1130,7 @@ function TaskWorkspace({
                                     onChange={(e) => setSelectedCreateProject(e.target.value)}
                                     className="min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
-                                    {PROJECTS.map((project) => (
+                                    {projectOptions.map((project) => (
                                         <option key={project} value={project}>
                                             {project}
                                         </option>
@@ -1140,7 +1419,7 @@ function TaskWorkspace({
                                                 <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                                     {group}
                                                 </p>
-                                                {ADD_FILTER_OPTIONS.filter((opt) => opt.group === group).map((opt) => (
+                                                {addFilterOptions.filter((opt) => opt.group === group).map((opt) => (
                                                     <button
                                                         key={opt.id}
                                                         type="button"
@@ -1450,7 +1729,7 @@ function TaskWorkspace({
                                     )}
                                     <button
                                         type="button"
-                                        onClick={() => openCreateForProject("Project A")}
+                                        onClick={() => openCreateForProject(projectOptions[0])}
                                         className="min-h-9 rounded-sm bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                                     >
                                         New work item

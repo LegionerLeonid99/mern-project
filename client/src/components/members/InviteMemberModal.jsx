@@ -1,6 +1,18 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+// ADDED: Descriptions for all available project roles.
+const roleDescriptions = {
+  Developer: 'Can create, update and work on project tasks.',
+  Observer: 'Can view project progress without making changes.',
+  Designer: 'Responsible for project design work.',
+  'Senior Developer': 'Responsible for advanced development tasks and technical guidance.',
+  'Junior Developer': 'Responsible for development tasks with team guidance.',
+  'UI Designer': 'Responsible for designing user interfaces.',
+  Tester: 'Responsible for testing features and reporting issues.',
+  'Project Manager': 'Responsible for coordinating project activities and progress.',
+}
+
 function InviteMemberModal({ onClose, onInvite, error }) {
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('Developer')
@@ -161,12 +173,19 @@ function InviteMemberModal({ onClose, onInvite, error }) {
             >
               <option value="Developer">Developer</option>
               <option value="Observer">Observer</option>
+
+              {/* ADDED: Six new project roles */}
+              <option value="Designer">Designer</option>
+              <option value="Senior Developer">Senior Developer</option>
+              <option value="Junior Developer">Junior Developer</option>
+              <option value="UI Designer">UI Designer</option>
+              <option value="Tester">Tester</option>
+              <option value="Project Manager">Project Manager</option>
             </select>
 
+            {/* UPDATED: Description changes based on selected role */}
             <p className="mt-2 text-xs leading-[18px] text-gray-500">
-              {role === 'Developer'
-                ? 'Can create, update and work on project tasks.'
-                : 'Can view project progress without making changes.'}
+              {roleDescriptions[role]}
             </p>
           </div>
 

@@ -1,212 +1,318 @@
 
-import { useState } from 'react'
-import MembersTable from '../components/MembersTable'
-import InviteMemberModal from '../components/InviteMemberModal'
+import { useCallback, useEffect, useState } from 'react'
+import { authHeaders, getSession } from '../api/auth'
+import MembersTable from '../components/members/MembersTable'
+import InviteMemberModal from '../components/members/InviteMemberModal'
 import MemberProfile from './MemberProfile'
 import '../styles/Members.css'
 
-// Temporary members until the backend is connected
-const initialMembers = [
-  {
-    id: 1,
-    name: 'Aiysha',
-    username: 'aiysha01',
-    email: 'aiysha@example.com',
-    role: 'Owner',
-    joined: '12 Nov 2026',
-    activity: 'Today',
-  },
-  {
-    id: 2,
-    name: 'Amirah',
-    username: 'amirah02',
-    email: 'amirah@example.com',
-    role: 'Developer',
-    joined: '13 Nov 2026',
-    activity: 'Yesterday',
-  },
-  {
-    id: 3,
-    name: 'Seerat',
-    username: 'seerat03',
-    email: 'seerat@example.com',
-    role: 'Developer',
-    joined: '14 Nov 2026',
-    activity: 'Not available',
-  },
-  {
-    id: 4,
-    name: 'Fatimah',
-    username: 'fatimah04',
-    email: 'fatimah@example.com',
-    role: 'Observer',
-    joined: '15 Nov 2026',
-    activity: 'Not available',
-  },
+// Use the same selected project ID saved by Projects.jsx.
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '')
+
+const assignableRoles = [
+  'Member',
+  'Developer',
+  'Observer',
+  'Designer',
+  'Senior Developer',
+  'Junior Developer',
+  'UI Designer',
+  'Tester',
+  'Project Manager',
 ]
 
-// Temporary project details
-const projectName = 'Website Redesign'
-const currentUserRole = 'Owner'
-const assignableRoles = ['Developer', 'Observer']
+function displayRole(role) {
+  if (!role) return 'Member'
+  return role.toLowerCase() === 'ui designer'
+    ? 'UI Designer'
+    : role.replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+function formatDate(value) {
+  if (!value) return 'Not available'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? 'Not available'
+    : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+function formatMember(member) {
+  return {
+    ...member,
+    id: member.id || member.email,
+    username: member.username || '',
+    role: displayRole(member.role),
+    joined: formatDate(member.joinedAt),
+    activity: formatDate(member.lastActivityAt),
+  }
+}
+
+async function membersRequestRaw(projectId, path = '', options = {}) {
+  const response = await fetch(
+    `${API_URL}/api/projects/${encodeURIComponent(projectId)}/members${path}`,
+    {
+      ...options,
+      headers: authHeaders({ 'Content-Type': 'application/json', ...options.headers }),
+    }
+  )
+  const result = await response.json()
+  if (!response.ok || !result.ok) {
+    throw new Error(result.error || 'The Members request failed.')
+  }
+  return result
+}
+
+async function membersRequest(projectId, path = '', options = {}) {
+  const result = await membersRequestRaw(projectId, path, options)
+  return result.data
+}
+
+function readStoredProjectId() {
+  try {
+    return localStorage.getItem('activeProjectId') || ''
+  } catch {
+    return ''
+  }
+}
 
 function Members() {
-  const [members, setMembers] = useState(initialMembers)
+  const [projectId, setProjectId] = useState(readStoredProjectId)
+  const [members, setMembers] = useState([])
+  const [projectName, setProjectName] = useState(() => {
+    try {
+      return localStorage.getItem('activeProjectName') || 'Selected project'
+    } catch {
+      return 'Selected project'
+    }
+  })
+  const [currentUserRole, setCurrentUserRole] = useState('Member')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [message, setMessage] = useState('')
 
-  // Invite member
   const [isInviteOpen, setIsInviteOpen] = useState(false)
   const [inviteError, setInviteError] = useState('')
   const [invitedEmails, setInvitedEmails] = useState([])
 
-  // Change member role
   const [memberToEdit, setMemberToEdit] = useState(null)
   const [newRole, setNewRole] = useState('Developer')
-
-  // Remove member
   const [memberToRemove, setMemberToRemove] = useState(null)
-
-  // Selected member profile
   const [selectedMemberId, setSelectedMemberId] = useState(null)
+  const [profileTasks, setProfileTasks] = useState([])
+  const [profileTasksWarning, setProfileTasksWarning] = useState('')
+
+  const loadWorkspaceMembers = useCallback(async (signal) => {
+    try {
+      const projRes = await fetch(`${API_URL}/api/projects`, {
+        headers: authHeaders(),
+        signal,
+      })
+      const projectResponse = await projRes.json()
+      if (signal?.aborted) return
+
+      const projectsList =
+        projRes.ok && projectResponse.ok && Array.isArray(projectResponse.data)
+          ? projectResponse.data
+          : []
+
+      const storedId = readStoredProjectId()
+      const activeProject =
+        projectsList.find((item) => item.id === storedId) || projectsList[0] || null
+
+      const resolvedId = activeProject ? activeProject.id : storedId
+      if (!resolvedId) {
+        setMembers([])
+        setMessage('Please create or open a project from the Projects page first.')
+        return
+      }
+
+      if (activeProject && activeProject.id !== storedId) {
+        try {
+          localStorage.setItem('activeProjectId', activeProject.id)
+          localStorage.setItem('activeProjectName', activeProject.name)
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      setProjectId(resolvedId)
+      if (activeProject) {
+        setProjectName(activeProject.name)
+      }
+
+      const loadedMembers = await membersRequest(resolvedId, '', { signal })
+      if (signal?.aborted) return
+
+      setMembers(loadedMembers.map(formatMember))
+      setMessage('')
+
+      const actorEmail = (getSession()?.user?.email || 'demo@example.com').toLowerCase()
+      const currentFromMembers = loadedMembers.find(
+        (member) => member.email?.toLowerCase() === actorEmail
+      )
+      const currentFromProject = activeProject?.members?.find(
+        (member) => member.email?.toLowerCase() === actorEmail
+      )
+      setCurrentUserRole(
+        displayRole(currentFromMembers?.role || currentFromProject?.role || 'member')
+      )
+    } catch (error) {
+      if (error.name !== 'AbortError' && !signal?.aborted) {
+        setMessage(error.message)
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) loadWorkspaceMembers(controller.signal)
+    })
+    const onRefresh = () => loadWorkspaceMembers()
+    window.addEventListener('activeprojectchange', onRefresh)
+    window.addEventListener('projectschange', onRefresh)
+    window.addEventListener('storage', onRefresh)
+    return () => {
+      controller.abort()
+      window.removeEventListener('activeprojectchange', onRefresh)
+      window.removeEventListener('projectschange', onRefresh)
+      window.removeEventListener('storage', onRefresh)
+    }
+  }, [loadWorkspaceMembers])
 
   const canManageMembers = currentUserRole === 'Owner'
-
-  const selectedMember = members.find(
-    (member) => member.id === selectedMemberId
-  )
+  const selectedMember = members.find((member) => member.id === selectedMemberId)
 
   function canManageMember(member) {
     return canManageMembers && member.role !== 'Owner'
   }
 
-  // Filter members by name, username or email
   const search = searchTerm.trim().toLowerCase()
+  const filteredMembers = members.filter((member) =>
+    member.name.toLowerCase().includes(search) ||
+    member.username.toLowerCase().includes(search) ||
+    member.email.toLowerCase().includes(search)
+  )
 
-  const filteredMembers = members.filter((member) => {
-    return (
-      member.name.toLowerCase().includes(search) ||
-      member.username.toLowerCase().includes(search) ||
-      member.email.toLowerCase().includes(search)
-    )
-  })
-
-  function handleViewProfile(member) {
+  async function handleViewProfile(member) {
     setSelectedMemberId(member.id)
+    setProfileTasks([])
+    setProfileTasksWarning('')
+    try {
+      const result = await membersRequestRaw(
+        projectId,
+        `/${encodeURIComponent(member.id)}/tasks`
+      )
+      setProfileTasks(Array.isArray(result.data) ? result.data : [])
+      setProfileTasksWarning(result.meta?.warning || '')
+    } catch (error) {
+      setMessage(error.message)
+    }
   }
 
-  // Open invite modal
   function openInviteModal() {
     if (!canManageMembers) return
-
     setInviteError('')
     setMessage('')
     setIsInviteOpen(true)
   }
 
-  // Record a demo invitation
-  function handleInvite(invitation) {
+  async function handleInvite(invitation) {
     const email = invitation.email.trim().toLowerCase()
-
     if (!canManageMembers) {
       setInviteError('You do not have permission to invite members.')
       return
     }
-
     if (!email) {
       setInviteError('Please enter an email address.')
       return
     }
-
     if (!assignableRoles.includes(invitation.role)) {
       setInviteError('You cannot assign this role.')
       return
     }
-
-    const alreadyMember = members.some(
-      (member) => member.email.toLowerCase() === email
-    )
-
-    const alreadyInvited = invitedEmails.includes(email)
-
-    if (alreadyMember || alreadyInvited) {
-      setInviteError(
-        'This email is already a project member or has been invited.'
-      )
+    if (members.some((member) => member.email === email) || invitedEmails.includes(email)) {
+      setInviteError('This email is already a project member or has been invited.')
       return
     }
-
-    setInvitedEmails((previous) => [...previous, email])
-    setInviteError('')
-    setIsInviteOpen(false)
-
-    setMessage(
-      `Demo invitation recorded for ${email}. No email was sent.`
-    )
+    setSaving(true)
+    try {
+      await membersRequest(projectId, '/invite', {
+        method: 'POST',
+        body: JSON.stringify({ email, role: invitation.role.toLowerCase() }),
+      })
+      setInvitedEmails((previous) => [...previous, email])
+      setInviteError('')
+      setIsInviteOpen(false)
+      setMessage(`Invitation saved for ${email}. No email was sent.`)
+    } catch (error) {
+      setInviteError(error.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
-  // Open change role modal
   function openChangeRole(member) {
     if (!canManageMember(member)) return
-
     setMemberToEdit(member)
     setNewRole(member.role)
     setMessage('')
   }
 
-  // Save a member's new role
-  function saveRoleChange() {
-    if (!memberToEdit) return
-
-    const latestMember = members.find(
-      (member) => member.id === memberToEdit.id
-    )
-
-    if (!latestMember || !canManageMember(latestMember)) return
-    if (!assignableRoles.includes(newRole)) return
-
-    setMembers((previous) =>
-      previous.map((member) =>
-        member.id === latestMember.id
-          ? { ...member, role: newRole }
-          : member
+  async function saveRoleChange() {
+    if (!memberToEdit || saving || !assignableRoles.includes(newRole)) return
+    setSaving(true)
+    try {
+      const updated = await membersRequest(
+        projectId,
+        `/${encodeURIComponent(memberToEdit.id)}`,
+        { method: 'PATCH', body: JSON.stringify({ role: newRole.toLowerCase() }) }
       )
-    )
-
-    setMessage(
-      `${latestMember.name}'s role was changed to ${newRole}.`
-    )
-
-    setMemberToEdit(null)
+      setMembers((previous) => previous.map((member) =>
+        member.id === memberToEdit.id ? formatMember(updated) : member
+      ))
+      setMessage(`${memberToEdit.name}'s role was changed to ${newRole}.`)
+      setMemberToEdit(null)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
-  // Open remove confirmation
   function openRemoveConfirmation(member) {
     if (!canManageMember(member)) return
-
     setMemberToRemove(member)
     setMessage('')
   }
 
-  // Remove a member from the demo project
-  function confirmRemoveMember() {
-    if (!memberToRemove) return
-
-    const latestMember = members.find(
-      (member) => member.id === memberToRemove.id
-    )
-
-    if (!latestMember || !canManageMember(latestMember)) return
-
-    setMembers((previous) =>
-      previous.filter((member) => member.id !== latestMember.id)
-    )
-
-    setMessage(
-      `${latestMember.name} was removed from the demo project members list.`
-    )
-
-    setMemberToRemove(null)
+  async function confirmRemoveMember() {
+    if (!memberToRemove || saving) return
+    setSaving(true)
+    try {
+      await membersRequest(
+        projectId,
+        `/${encodeURIComponent(memberToRemove.id)}`,
+        { method: 'DELETE' }
+      )
+      setMembers((previous) => previous.filter((member) => member.id !== memberToRemove.id))
+      setMessage(`${memberToRemove.name} was removed from the project.`)
+      setMemberToRemove(null)
+    } catch (error) {
+      setMemberToRemove(null)
+      setMessage(error.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
   // Display the selected member's profile
@@ -214,14 +320,16 @@ function Members() {
     return (
       <MemberProfile
         member={selectedMember}
-        tasks={[]}
+        tasks={profileTasks}
+        projectName={projectName}
+        tasksWarning={profileTasksWarning}
         onBack={() => setSelectedMemberId(null)}
       />
     )
   }
 
   return (
-    <main className="members-page">
+    <div className="members-page">
       <div className="members-container">
         {/* Page header */}
         <div className="members-header">
@@ -231,9 +339,13 @@ function Members() {
               className="members-breadcrumb"
               aria-label="Breadcrumb"
             >
-              <span>Projects</span>
+              <a href="#projects" style={{ color: 'inherit', textDecoration: 'none' }}>
+                Projects
+              </a>
               <span className="members-breadcrumb-divider">/</span>
-              <span>{projectName}</span>
+              <a href="#kanban" style={{ color: 'inherit', textDecoration: 'none' }}>
+                {projectName}
+              </a>
               <span className="members-breadcrumb-divider">/</span>
               <span
                 className="members-breadcrumb-current"
@@ -311,6 +423,8 @@ function Members() {
             </button>
           </div>
         )}
+
+        {loading && <p role="status">Loading members...</p>}
 
         {/* Members table */}
         <section
@@ -391,7 +505,7 @@ function Members() {
               <button
                 type="button"
                 onClick={saveRoleChange}
-                disabled={newRole === memberToEdit.role}
+                disabled={saving || newRole === memberToEdit.role}
                 className="rounded-lg bg-green-800 px-3 py-2 text-sm font-medium text-white hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Save changes
@@ -438,6 +552,7 @@ function Members() {
               <button
                 type="button"
                 onClick={confirmRemoveMember}
+                disabled={saving}
                 className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
               >
                 Remove
@@ -446,7 +561,7 @@ function Members() {
           </section>
         </div>
       )}
-    </main>
+    </div>
   )
 }
 

@@ -22,7 +22,8 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
   const resolveTaskModel = getTaskModel || (() => require('mongoose').models.KanbanTask);
   const resolveProjects =
     findMemberProjects ||
-    (() => Project.find({ 'members.email': CURRENT_USER.email, archived: false }, '_id').lean());
+    ((actorEmail) =>
+      Project.find({ 'members.email': actorEmail, archived: { $ne: true } }, '_id').lean());
 
   // GET /api/dashboard/my-tasks
   // Tasks assigned to the current user, across every project they're a
@@ -30,7 +31,8 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
   // stat card. Also returns due-this-week/overdue splits so those stat
   // cards can be wired up the same way later.
   router.get('/my-tasks', async (req, res) => {
-    const projects = await resolveProjects();
+    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
+    const projects = await resolveProjects(actorEmail);
     const projectIds = projects.map((project) => String(project._id));
 
     const Task = resolveTaskModel();
@@ -40,7 +42,7 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
 
     const tasks = await Task.find({
       projectId: { $in: projectIds },
-      assigneeUserId: CURRENT_USER.email,
+      assigneeUserId: actorEmail,
       status: { $ne: 'done' },
     })
       .select('projectId dueDate')
