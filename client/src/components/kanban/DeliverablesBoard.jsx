@@ -276,7 +276,7 @@ export default function DeliverablesBoard({ anchors, onSave, busy = false }) {
             <li key={group.id} className="inline-flex items-center gap-2">
               <span
                 aria-hidden="true"
-                className={`h-2.5 w-2.5 shrink-0 rounded-full border border-[var(--accent)] ${group.links.length ? 'bg-[var(--accent)]' : ''}`}
+                className={`h-2.5 w-2.5 shrink-0 rounded-full border border-[var(--kanban-green)] ${group.links.length ? 'bg-[var(--kanban-green)]' : ''}`}
               />
               {group.label}
               <span className="sr-only">: {group.links.length ? 'Linked' : 'Empty'}</span>

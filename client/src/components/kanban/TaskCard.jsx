@@ -91,7 +91,7 @@ export default function TaskCard({
       draggable={!busy}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      className={`relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] p-4 [overflow-wrap:anywhere] kanban-deadline-${state} ${task.type === 'bug' ? 'border-[var(--kanban-bug)]' : 'border-[var(--kanban-feature)]'}`}
+      className={`kanban-task-card relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] p-4 [overflow-wrap:anywhere] kanban-deadline-${state} ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
     >
       <div className="flex items-baseline justify-between gap-3">
         <h4 className="min-w-0 flex-1 text-base font-semibold leading-snug">{task.title}</h4>
