@@ -83,6 +83,8 @@ function formatProject(project, counts) {
     name: project.name,
     description: project.description,
     createdAt: project.createdAt, // saved automatically by Mongoose (timestamps: true)
+    lastVisitedAt: project.lastVisitedAt, // null until someone opens the project
+    archivedAt: project.archivedAt, // null while the project is active
     members: project.members,
     invites: project.invites,
     stats: project.getTaskStats(counts),
@@ -112,6 +114,15 @@ router.get('/', async (req, res) => {
   const projects = await Project.find({ 'members.email': CURRENT_USER.email, archived: false }).sort({
     order: 1,
     createdAt: 1,
+  });
+  const counts = await getTaskCounts(projects);
+  res.json({ ok: true, data: projects.map((p) => formatProject(p, counts.get(String(p._id)))) });
+});
+
+// GET /api/projects/archived : the current user's archived projects, newest archived first
+router.get('/archived', async (req, res) => {
+  const projects = await Project.find({ 'members.email': CURRENT_USER.email, archived: true }).sort({
+    archivedAt: -1,
   });
   const counts = await getTaskCounts(projects);
   res.json({ ok: true, data: projects.map((p) => formatProject(p, counts.get(String(p._id)))) });
@@ -157,7 +168,7 @@ router.patch('/reorder', async (req, res) => {
   res.json({ ok: true, data: { ids } });
 });
 
-// PATCH /api/projects/:id : rename, change description, or archive
+// PATCH /api/projects/:id : rename, change description, or archive / restore (archived: true / false)
 router.patch('/:id', async (req, res) => {
   const project = await findMyProject(req.params.id);
   const { name, description, archived } = req.body;
@@ -168,7 +179,16 @@ router.patch('/:id', async (req, res) => {
   }
   if (name !== undefined) project.name = name;
   if (description !== undefined) project.description = description;
-  if (archived !== undefined) project.archived = Boolean(archived);
+  if (archived !== undefined) {
+    if (typeof archived !== 'boolean') throw httpError(400, 'archived must be true or false.');
+    if (archived) {
+      project.archive();
+    } else {
+      // A restored project goes to the bottom of the active list.
+      const count = await Project.countDocuments({ 'members.email': CURRENT_USER.email, archived: false });
+      project.restore(count);
+    }
+  }
 
   await project.save();
   res.json({ ok: true, data: await formatOne(project) });
@@ -184,6 +204,15 @@ router.delete('/:id', async (req, res) => {
   }
   await project.deleteOne();
   res.json({ ok: true, data: { id: req.params.id } });
+});
+
+// POST /api/projects/:id/visit : remember that the project was just opened
+router.post('/:id/visit', async (req, res) => {
+  const project = await findMyProject(req.params.id); // also checks the user is a member
+  const lastVisitedAt = new Date();
+  // updateOne changes only this one field, so the rest of the project is not checked again.
+  await Project.updateOne({ _id: project._id }, { lastVisitedAt });
+  res.json({ ok: true, data: { id: req.params.id, lastVisitedAt } });
 });
 
 // POST /api/projects/:id/invite : save an invite for an email address (no email is sent yet)

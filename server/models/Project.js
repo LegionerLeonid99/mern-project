@@ -9,10 +9,16 @@ const projectSchema = new mongoose.Schema(
     description: { type: String, trim: true, maxlength: 280, default: '' },
 
     // Archived projects are hidden from the list but not deleted.
+    // archivedAt is when it was archived (null while the project is active).
     archived: { type: Boolean, default: false },
+    archivedAt: { type: Date, default: null },
 
     // Position in the list (0 is the top). Changed by dragging or by the Up / Down buttons.
     order: { type: Number, default: 0 },
+
+    // When someone last opened the project. It belongs to the project (not to one member),
+    // so everyone in the team shares it. null means it has never been opened.
+    lastVisitedAt: { type: Date, default: null },
 
     // The people in the project. The creator is saved as the "owner".
     // The role list holds every role already saved in the shared database by the team.
@@ -59,6 +65,20 @@ projectSchema.methods.getTaskStats = function (counts = this.getPlaceholderCount
     onTrack: Math.max(onTrack, 0),
     overdue: counts.overdue,
   };
+};
+
+// Archives the project and remembers when. Archiving twice keeps the first date.
+projectSchema.methods.archive = function () {
+  if (this.archived) return;
+  this.archived = true;
+  this.archivedAt = new Date();
+};
+
+// Brings an archived project back. It goes to the given place in the list (the bottom).
+projectSchema.methods.restore = function (order) {
+  this.archived = false;
+  this.archivedAt = null;
+  this.order = order;
 };
 
 // The delete rule: all tasks finished OR no other team members.
