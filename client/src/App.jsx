@@ -9,17 +9,11 @@ import Members from './pages/Members'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
+import KanbanDemo from './pages/KanbanDemo'
 import './App.css'
 
-// Pages available through the URL hash
-const pages = {
-  login: Login,
-  projects: Projects,
-  members: Members,
-  tasksitems: TasksItems,
-  tasksdone: TasksDone,
-  tasksdue: TasksDue,
-}
+// Hash-routed placeholder pages (no router dependency): #login, #projects, #tasksitems, #tasksdone, #tasksdue
+const pages = { login: Login, projects: Projects, tasksitems: TasksItems, tasksdone: TasksDone, tasksdue: TasksDue, kanban: KanbanDemo}
 
 const testLinkClass =
   'min-h-9 inline-flex items-center text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
