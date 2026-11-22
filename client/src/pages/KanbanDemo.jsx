@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
 import KanbanPage from './KanbanPage.jsx';
 import { demoMembers, demoProject } from '../utils/kanban.js';
+import { mergeAssignees, toBoardMembers } from '../utils/assignees.js';
 import { recordProjectVisit } from '../utils/recentProjects.js';
 
 // API base URL from Vite env (VITE_API_BASE_URL or VITE_API_URL), defaulting to local dev server.
@@ -56,22 +57,34 @@ function writeActiveProject(project) {
 export default function KanbanDemo() {
   // All projects fetched from the API (non-archived).
   const [projects, setProjects] = useState([]);
+  // Public DB users from GET /api/users for task assignee pickers.
+  const [dbUsers, setDbUsers] = useState([]);
   // True after first load attempt (success or failure) — gates loading UI.
   const [loaded, setLoaded] = useState(false);
   // Currently selected project ID (init from localStorage, synced via events).
   const [selectedId, setSelectedId] = useState(readStoredProjectId);
 
-  // Fetches project list from API with auth headers. Abortable via signal.
-  // On success: updates projects, picks stored/first project, writes to localStorage.
-  // On error/abort: clears projects. Always sets loaded=true when not aborted.
+  // Fetches project list and database users in parallel with auth headers.
+  // On error/abort: clears projects safely without leaking stale state.
   const loadProjects = useCallback(async (signal) => {
     try {
-      const response = await fetch(`${API_BASE}/api/projects`, {
-        headers: authHeaders(),
-        signal,
-      });
-      const json = await response.json();
-      if (!response.ok || !json.ok || !Array.isArray(json.data)) {
+      const [projResponse, usersResponse] = await Promise.all([
+        fetch(`${API_BASE}/api/projects`, { headers: authHeaders(), signal }),
+        fetch(`${API_BASE}/api/users`, { headers: authHeaders(), signal }).catch((err) => {
+          if (err.name === 'AbortError') throw err;
+          return null;
+        }),
+      ]);
+
+      if (usersResponse && usersResponse.ok) {
+        const usersJson = await usersResponse.json().catch(() => null);
+        if (usersJson?.ok && Array.isArray(usersJson.data)) {
+          setDbUsers(usersJson.data);
+        }
+      }
+
+      const json = await projResponse.json();
+      if (!projResponse.ok || !json.ok || !Array.isArray(json.data)) {
         setProjects([]);
         setLoaded(true);
         return;
@@ -102,7 +115,7 @@ export default function KanbanDemo() {
   }, [loadProjects]);
 
   // Cross-tab / cross-component sync listeners:
-  // - 'projectschange': re-fetch project list (e.g. after creating a project).
+  // - 'projectschange' / 'sessionchange': re-fetch projects & DB users.
   // - 'activeprojectchange': read localStorage and update selectedId.
   // - 'storage': catch localStorage changes from other tabs.
   // - 'hashchange': re-sync on hash navigation (e.g. back button).
@@ -113,11 +126,13 @@ export default function KanbanDemo() {
       if (id) setSelectedId(id);
     };
     window.addEventListener('projectschange', onProjectsRefresh);
+    window.addEventListener('sessionchange', onProjectsRefresh);
     window.addEventListener('activeprojectchange', onActiveProjectSync);
     window.addEventListener('storage', onActiveProjectSync);
     window.addEventListener('hashchange', onActiveProjectSync);
     return () => {
       window.removeEventListener('projectschange', onProjectsRefresh);
+      window.removeEventListener('sessionchange', onProjectsRefresh);
       window.removeEventListener('activeprojectchange', onActiveProjectSync);
       window.removeEventListener('storage', onActiveProjectSync);
       window.removeEventListener('hashchange', onActiveProjectSync);
@@ -149,11 +164,11 @@ export default function KanbanDemo() {
   const activeProjectId = activeDbProject ? activeDbProject.id : fallbackProject.id;
   const activeProjectName = activeDbProject ? activeDbProject.name : fallbackProject.name;
 
-  // Members come from the active DB project only — a 1-member project must not be
-  // padded with fake demo assignees. Demo members apply solely to the pure-offline
-  // fallback project (no DB project loaded at all).
-  const projectMembers = activeDbProject
-    ? (activeDbProject.members || []).map((m) => ({ id: m.email || m.name, name: m.name }))
+  // Wire real project members + DB users into Kanban assignees. Demo members apply
+  // solely when neither a DB project nor any DB users are available (pure offline fallback).
+  const hasDatabaseData = Boolean(activeDbProject) || dbUsers.length > 0;
+  const projectMembers = hasDatabaseData
+    ? toBoardMembers(mergeAssignees(dbUsers, activeDbProject ? [activeDbProject] : []))
     : fallbackMembers;
 
   // Render the full KanbanPage with resolved project + merged members + project list for switcher.

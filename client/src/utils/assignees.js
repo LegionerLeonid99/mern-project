@@ -65,3 +65,119 @@ export function defaultAssigneeName(members, sessionEmail) {
   const chosen = match || members[0];
   return chosen?.name || '';
 }
+
+/**
+ * Normalize database User records (from GET /api/users) into deduplicated assignee options.
+ * Deduplicates by lowercased email (or name/id fallback) and skips empty records.
+ * @param {Array<{id?: string, _id?: string, name?: string, email?: string}>} users
+ * @returns {Array<{ id: string, name: string, email: string, initials: string }>}
+ */
+export function collectDatabaseUsers(users) {
+  if (!Array.isArray(users)) return [];
+  const seen = new Set();
+  const normalized = [];
+  for (const user of users) {
+    const rawName = typeof user?.name === 'string' ? user.name.trim() : '';
+    const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
+    const rawId = user?.id || user?._id || '';
+    const display = rawName || email;
+    if (!display) continue;
+    const dedupeKey = email || display.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    normalized.push({
+      id: email || String(rawId || display),
+      name: display,
+      email,
+      initials: initialsFor(display),
+    });
+  }
+  return normalized;
+}
+
+/**
+ * Merge project members with all database users into one deduplicated assignee list.
+ * Project members appear first (with display names upgraded from dbUsers when matched by
+ * email), followed by any remaining DB users not yet in the project.
+ * @param {Array} dbUsers - Public User records from GET /api/users
+ * @param {Array} projects - Project objects with embedded members
+ * @returns {Array<{ id: string, name: string, email: string, initials: string }>}
+ */
+export function mergeAssignees(dbUsers, projects) {
+  const normalizedUsers = collectDatabaseUsers(dbUsers);
+  const dbByEmail = new Map();
+  for (const user of normalizedUsers) {
+    if (user.email) dbByEmail.set(user.email, user);
+  }
+
+  const seen = new Set();
+  const merged = [];
+
+  for (const member of collectProjectMembers(projects)) {
+    const email = typeof member.email === 'string' ? member.email.trim().toLowerCase() : '';
+    const dbMatch = email ? dbByEmail.get(email) : null;
+    const name = dbMatch?.name || member.name;
+    const key = email || name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push({
+      id: email || name,
+      name,
+      email,
+      initials: initialsFor(name),
+    });
+  }
+
+  for (const user of normalizedUsers) {
+    const key = user.email || user.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(user);
+  }
+
+  return merged;
+}
+
+/**
+ * Convert merged assignee entries into Kanban board member objects ({ id, name, email, initials }).
+ * @param {Array} assignees
+ * @returns {Array<{ id: string, name: string, email: string, initials: string }>}
+ */
+export function toBoardMembers(assignees) {
+  if (!Array.isArray(assignees)) return [];
+  const members = [];
+  for (const a of assignees) {
+    const name = typeof a?.name === 'string' ? a.name.trim() : '';
+    const email = typeof a?.email === 'string' ? a.email.trim().toLowerCase() : '';
+    const id = email || (typeof a?.id === 'string' ? a.id.trim() : '') || name;
+    if (!id || !name) continue;
+    members.push({
+      id,
+      name,
+      email,
+      initials: a.initials || initialsFor(name),
+    });
+  }
+  return members;
+}
+
+/**
+ * Resolve an assignee value (email, id, or display name) against a normalized assignee list.
+ * Matches case-insensitively on email first, then id, then display name.
+ * @param {string|null|undefined} assigneeValue
+ * @param {Array} assignees
+ * @returns {Object|null}
+ */
+export function resolveAssignee(assigneeValue, assignees) {
+  if (!assigneeValue || typeof assigneeValue !== 'string' || !Array.isArray(assignees)) {
+    return null;
+  }
+  const needle = assigneeValue.trim().toLowerCase();
+  if (!needle) return null;
+  return (
+    assignees.find((item) => item?.email && item.email.trim().toLowerCase() === needle) ||
+    assignees.find((item) => item?.id && String(item.id).trim().toLowerCase() === needle) ||
+    assignees.find((item) => item?.name && item.name.trim().toLowerCase() === needle) ||
+    null
+  );
+}

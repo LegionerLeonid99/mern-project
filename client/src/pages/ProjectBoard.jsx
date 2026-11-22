@@ -18,13 +18,37 @@
 // This file only passes the project's id, name and members to her KanbanPage.
 // If her props change, this is the only file that needs updating.
 
+import { useEffect, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
 import KanbanPage from './KanbanPage';
+import { authHeaders } from '../api/auth';
+import { mergeAssignees, toBoardMembers } from '../utils/assignees';
 
-// The board wants members as { id, name }. Projects store { name, email, role }, so the email is the id.
-const toBoardMembers = (members) => members.map((member) => ({ id: member.email, name: member.name }));
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '');
 
 export default function ProjectBoard({ project, onBack }) {
+  const [dbUsers, setDbUsers] = useState([]);
+
+  // Load public DB users so Kanban assignee pickers reflect real accounts alongside project members.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_BASE}/api/users`, { headers: authHeaders(), signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.ok && Array.isArray(json.data)) {
+          setDbUsers(json.data);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  const members = toBoardMembers(mergeAssignees(dbUsers, [project]));
+
   return (
     <div className="flex w-full min-w-0 flex-col">
       {/* Breadcrumb container: -mb-3 pulls it up to align with KanbanPage's internal padding,
@@ -38,11 +62,11 @@ export default function ProjectBoard({ project, onBack }) {
           ]}
         />
       </div>
-      {/* KanbanPage receives project identity and transformed members array. */}
+      {/* KanbanPage receives project identity and merged project + DB user assignees. */}
       <KanbanPage
         projectId={project.id}
         projectName={project.name}
-        members={toBoardMembers(project.members)}
+        members={members}
       />
     </div>
   );

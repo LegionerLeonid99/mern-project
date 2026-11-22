@@ -60,9 +60,12 @@ app.use('/api/dashboard', createDashboardRouter());
 // Added by LegionerLeonid99, 2026-11-17 ("feat: add authentication, user preferences, and dashboard enhancements")
 async function getWorkspaceSnapshot() {
   // All non-archived projects in sidebar order, lean (plain JS objects, faster).
-  const projects = await Project.find({ archived: { $ne: true } })
-    .sort({ order: 1, createdAt: 1 })
-    .lean();
+  const [projects, rawUsers] = await Promise.all([
+    Project.find({ archived: { $ne: true } })
+      .sort({ order: 1, createdAt: 1 })
+      .lean(),
+    User.find().sort({ name: 1, email: 1 }),
+  ]);
   // One-time migration: tasks seeded under the old hard-coded 'demo-project'
   // bucket are re-parented onto the first real project so they stay visible.
   if (projects.length > 0) {
@@ -85,9 +88,21 @@ async function getWorkspaceSnapshot() {
   const formattedProjects = projects.map((p) => ({
     id: String(p._id),
     name: p.name,
+    members: p.members || [],
   }));
-  return { tasks, projects: formattedProjects };
+  const users = rawUsers.map((u) => u.toPublic());
+  return { tasks, projects: formattedProjects, users };
 }
+
+// GET /api/users — public list of database users for task assignee pickers.
+// Returns only safe fields via User.toPublic() (never passwordHash or reset tokens).
+app.get('/api/users', async (req, res) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ ok: false, error: 'Database is unavailable.' });
+  }
+  const users = await User.find().sort({ name: 1, email: 1 });
+  res.json({ ok: true, data: users.map((u) => u.toPublic()) });
+});
 
 // GET /api/tasks — whole workspace snapshot (used by Tasks Items / Done / Due pages).
 // 503 whenever Mongo is down so the client can show "database unavailable" instead of an empty board.

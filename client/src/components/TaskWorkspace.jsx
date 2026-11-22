@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { authHeaders, getSession } from "../api/auth";
-import { usePreferences } from "../utils/preferences";
-import { collectProjectMembers, defaultAssigneeName } from "../utils/assignees";
+import { useEffect, useId, useRef, useState } from "react";
+import { authHeaders } from "../api/auth";
+import { useUserProfile, usePreferences } from "../utils/preferences";
+import { defaultAssigneeName, initialsFor, mergeAssignees, resolveAssignee } from "../utils/assignees";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -36,14 +36,6 @@ const STAGE_LABELS = {
     done: "Done",
 };
 
-// Fallback assignees used only while no database project members have loaded (offline demo).
-const DEMO_ASSIGNEES = [
-    { name: "Daniil Osadcenco", initials: "DO" },
-    { name: "Rhys Meredith", initials: "RM" },
-    { name: "Carys Bowen", initials: "CB" },
-    { name: "Dylan Pritchard", initials: "DP" },
-];
-
 const PRIORITIES = ["High", "Medium", "Low"];
 
 const PRIORITY_RANK = { High: 3, Medium: 2, Low: 1 };
@@ -64,11 +56,6 @@ const BASE_FILTER_PRESETS = [
         id: "preset-overdue",
         label: "Due = Overdue",
         tokens: [{ id: "due-overdue", key: "Due", op: "=", value: "Overdue", initials: null }],
-    },
-    {
-        id: "preset-project-a",
-        label: "Project = Project A",
-        tokens: [{ id: "project-a", key: "Project", op: "=", value: "Project A", initials: null }],
     },
 ];
 
@@ -463,19 +450,6 @@ function DueBadge({ task, todayIso, weekEndIso }) {
     );
 }
 
-function getInitials(name) {
-    if (!name || typeof name !== "string") return "UN";
-    return (
-        name
-            .trim()
-            .split(/\s+/)
-            .map((p) => p[0])
-            .slice(0, 2)
-            .join("")
-            .toUpperCase() || "UN"
-    );
-}
-
 function loadSeedTasks() {
     try {
         const raw = localStorage.getItem(SEED_STORAGE_KEY);
@@ -504,15 +478,13 @@ function saveSeedTasks(list) {
     window.dispatchEvent(new Event("seedtaskschange"));
 }
 
-function mapDbTask(t, todayIso, members) {
+function mapDbTask(t, todayIso, assignees) {
     const id = String(t._id || t.id);
     const assigneeEmail = t.assigneeUserId || null;
-    // Resolve member emails to display names; unknown emails still show as the raw email.
-    const member =
-        assigneeEmail && Array.isArray(members)
-            ? members.find((m) => m.email && m.email.toLowerCase() === assigneeEmail.toLowerCase())
-            : null;
-    const assignee = (member && member.name) || assigneeEmail || "Unassigned";
+    // Resolve saved assignee identifier (email, id, or name) against real DB users & members.
+    const matched = resolveAssignee(assigneeEmail, assignees);
+    const assignee = matched?.name || assigneeEmail || "Unassigned";
+    const resolvedEmail = matched?.email || assigneeEmail;
     const status = t.status === "done" ? "closed" : "open";
     return {
         id,
@@ -525,14 +497,66 @@ function mapDbTask(t, todayIso, members) {
         status,
         priority: t.type === "bug" ? "High" : "Medium",
         assignee,
-        assigneeEmail,
-        assigneeInitials: getInitials(assignee),
+        assigneeEmail: resolvedEmail,
+        assigneeInitials: matched?.initials || initialsFor(assignee),
         dueDate: t.dueDate || null,
         dueNote: null,
         createdAt: t.createdDate || (t.createdAt ? String(t.createdAt).slice(0, 10) : todayIso),
         updatedAt: t.updatedAt ? String(t.updatedAt).slice(0, 10) : t.createdDate || todayIso,
         stage: STAGE_LABELS[t.status] || "To Do",
     };
+}
+
+// Module-level snapshot loader keeps React Compiler happy (avoids useCallback memoization mismatches).
+async function fetchWorkspaceSnapshot(signal) {
+    const safeFetch = (path) =>
+        fetch(`${API_BASE}${path}`, { headers: authHeaders(), signal }).catch((err) => {
+            if (err.name === "AbortError") throw err;
+            return null;
+        });
+
+    const [tasksRes, projectsRes, usersRes] = await Promise.all([
+        safeFetch("/api/tasks"),
+        safeFetch("/api/projects"),
+        safeFetch("/api/users"),
+    ]);
+
+    let connected = false;
+    let fetchedProjects = [];
+    let fetchedUsers = [];
+    let apiTasks = [];
+
+    if (projectsRes?.ok) {
+        connected = true;
+        const projJson = await projectsRes.json().catch(() => null);
+        if (projJson?.ok && Array.isArray(projJson.data)) {
+            fetchedProjects = projJson.data;
+        }
+    }
+
+    if (usersRes?.ok) {
+        connected = true;
+        const usersJson = await usersRes.json().catch(() => null);
+        if (usersJson?.ok && Array.isArray(usersJson.data)) {
+            fetchedUsers = usersJson.data;
+        }
+    }
+
+    if (tasksRes?.ok) {
+        connected = true;
+        const taskJson = await tasksRes.json().catch(() => null);
+        if (taskJson?.ok && taskJson.data) {
+            apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
+            if (fetchedProjects.length === 0 && Array.isArray(taskJson.data.projects)) {
+                fetchedProjects = taskJson.data.projects;
+            }
+            if (fetchedUsers.length === 0 && Array.isArray(taskJson.data.users)) {
+                fetchedUsers = taskJson.data.users;
+            }
+        }
+    }
+
+    return { connected, fetchedProjects, fetchedUsers, apiTasks };
 }
 
 function TaskWorkspace({
@@ -546,15 +570,32 @@ function TaskWorkspace({
     endpoint = "GET /TasksItems",
 }) {
     const [prefs] = usePreferences();
+    const [profile] = useUserProfile();
     const todayIso = getTodayIso();
     const weekEndIso = offsetIsoDate(7);
 
     const [seedTasks, setSeedTasks] = useState(loadSeedTasks);
     const [dbTasks, setDbTasks] = useState([]);
     const [dbProjects, setDbProjects] = useState([]);
-    // Assignee options come from real DB project members; demo list only while none are loaded.
-    const memberUsers = useMemo(() => collectProjectMembers(dbProjects), [dbProjects]);
-    const assignees = memberUsers.length > 0 ? memberUsers : DEMO_ASSIGNEES;
+    const [dbUsers, setDbUsers] = useState([]);
+    const [apiConnected, setApiConnected] = useState(false);
+
+    // Wire real DB users + project members; fall back only to the active signed-in user before fetch.
+    const mergedAssignees = mergeAssignees(dbUsers, dbProjects);
+    const assignees =
+        mergedAssignees.length > 0
+            ? mergedAssignees
+            : profile?.email && profile.name !== "Guest"
+              ? [
+                    {
+                        id: profile.email,
+                        name: profile.name,
+                        email: profile.email,
+                        initials: initialsFor(profile.name),
+                    },
+                ]
+              : [];
+
     const [activeTab, setActiveTab] = useState(defaultTab);
     const [tokens, setTokens] = useState(defaultTokens);
     const [searchQuery, setSearchQuery] = useState("");
@@ -566,7 +607,7 @@ function TaskWorkspace({
     // Popover & inline creation state
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
     const [createFormOpen, setCreateFormOpen] = useState(false);
-    const [selectedCreateProject, setSelectedCreateProject] = useState("Project A");
+    const [selectedCreateProject, setSelectedCreateProject] = useState("");
     const [newTitle, setNewTitle] = useState("");
     const [newPriority, setNewPriority] = useState("Medium");
     const [newAssignee, setNewAssignee] = useState("");
@@ -583,12 +624,7 @@ function TaskWorkspace({
     const addFilterWrapRef = useRef(null);
     const newTitleInputRef = useRef(null);
 
-    // No hardcoded default: the picker falls back to the signed-in user (or first real
-    // member) until the user picks someone, derived at render time — no cascade effect.
-    const sessionEmail = useMemo(
-        () => (typeof getSession()?.user?.email === "string" ? getSession().user.email : null),
-        []
-    );
+    const sessionEmail = profile?.email || null;
     const effectiveAssignee =
         newAssignee && assignees.some((a) => a.name === newAssignee)
             ? newAssignee
@@ -604,66 +640,35 @@ function TaskWorkspace({
     const newDueId = useId();
     const tabListBaseId = useId();
 
-    const syncWorkspaceFromApi = useCallback(
-        async (signal) => {
-            try {
-                const [tasksRes, projectsRes] = await Promise.all([
-                    fetch(`${API_BASE}/api/tasks`, { headers: authHeaders(), signal }),
-                    fetch(`${API_BASE}/api/projects`, { headers: authHeaders(), signal }),
-                ]);
-                let fetchedProjects = [];
-                if (projectsRes.ok) {
-                    const projJson = await projectsRes.json();
-                    if (projJson.ok && Array.isArray(projJson.data)) {
-                        fetchedProjects = projJson.data;
-                        setDbProjects(fetchedProjects);
-                        if (fetchedProjects.length > 0) {
-                            setSelectedCreateProject((curr) =>
-                                fetchedProjects.some((p) => p.name === curr) ? curr : fetchedProjects[0].name
-                            );
-                        }
-                    }
-                }
-                if (tasksRes.ok) {
-                    const taskJson = await tasksRes.json();
-                    if (taskJson.ok && taskJson.data) {
-                        const apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
-                        // Use member names from the same projects response (fresher than state).
-                        const freshMembers = collectProjectMembers(fetchedProjects);
-                        setDbTasks(apiTasks.map((t) => mapDbTask(t, todayIso, freshMembers)));
-                        if (
-                            fetchedProjects.length === 0 &&
-                            Array.isArray(taskJson.data.projects) &&
-                            taskJson.data.projects.length > 0
-                        ) {
-                            setDbProjects(taskJson.data.projects);
-                            setSelectedCreateProject((curr) =>
-                                taskJson.data.projects.some((p) => p.name === curr)
-                                    ? curr
-                                    : taskJson.data.projects[0].name
-                            );
-                        }
-                    }
-                }
-            } catch (err) {
-                if (err.name !== "AbortError") {
-                    // keep local seed tasks available when backend is offline
-                }
-            }
-        },
-        [todayIso]
-    );
+    const applySnapshot = ({ connected, fetchedProjects, fetchedUsers, apiTasks }) => {
+        if (!connected) return;
+        setApiConnected(true);
+        setDbProjects(fetchedProjects);
+        setDbUsers(fetchedUsers);
+        if (fetchedProjects.length > 0) {
+            setSelectedCreateProject((curr) =>
+                fetchedProjects.some((p) => p.name === curr) ? curr : fetchedProjects[0].name
+            );
+        }
+        const currentTodayIso = getTodayIso();
+        const freshAssignees = mergeAssignees(fetchedUsers, fetchedProjects);
+        setDbTasks(apiTasks.map((t) => mapDbTask(t, currentTodayIso, freshAssignees)));
+    };
 
     useEffect(() => {
         const controller = new AbortController();
-        queueMicrotask(() => {
-            if (!controller.signal.aborted) syncWorkspaceFromApi(controller.signal);
-        });
+        fetchWorkspaceSnapshot(controller.signal)
+            .then((snapshot) => {
+                if (!controller.signal.aborted) applySnapshot(snapshot);
+            })
+            .catch(() => {});
         return () => controller.abort();
-    }, [syncWorkspaceFromApi]);
+    }, []);
 
     useEffect(() => {
-        const onRefresh = () => syncWorkspaceFromApi();
+        const onRefresh = () => {
+            fetchWorkspaceSnapshot().then(applySnapshot).catch(() => {});
+        };
         const onSeedSync = () => setSeedTasks(loadSeedTasks());
         const onStorage = (event) => {
             if (!event.key || event.key === SEED_STORAGE_KEY) {
@@ -672,25 +677,26 @@ function TaskWorkspace({
         };
         window.addEventListener("taskschange", onRefresh);
         window.addEventListener("projectschange", onRefresh);
+        window.addEventListener("sessionchange", onRefresh);
         window.addEventListener("seedtaskschange", onSeedSync);
         window.addEventListener("storage", onStorage);
         return () => {
             window.removeEventListener("taskschange", onRefresh);
             window.removeEventListener("projectschange", onRefresh);
+            window.removeEventListener("sessionchange", onRefresh);
             window.removeEventListener("seedtaskschange", onSeedSync);
             window.removeEventListener("storage", onStorage);
         };
-    }, [syncWorkspaceFromApi]);
+    }, []);
 
-    const projectOptions = Array.from(
-        new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS])
-    );
+    const projectOptions = apiConnected
+        ? Array.from(new Set(dbProjects.map((p) => p.name)))
+        : Array.from(new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS]));
     const addFilterOptions = buildFilterOptions(assignees, projectOptions);
-    // One "Assignee = <name>" preset per loaded DB user + static presets (recomputed per render,
-    // mirroring this file's non-memoized derived-data style; memoizing here trips react-hooks PMM).
+    // One "Assignee = <name>" preset per loaded DB user + static presets.
     const filterPresets = buildFilterPresets(assignees);
     const seenTaskIds = new Set(dbTasks.map((t) => t.id));
-    const tasks = [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
+    const tasks = apiConnected ? dbTasks : [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -858,7 +864,7 @@ function TaskWorkspace({
             newTitleInputRef.current?.focus();
             return;
         }
-        const assigneeObj = assignees.find((a) => a.name === effectiveAssignee) || assignees[0] || { name: "Unassigned", initials: "UN", email: null };
+        const assigneeObj = assignees.find((a) => a.name === effectiveAssignee) || null;
         const matchedProject = dbProjects.find((p) => p.name === selectedCreateProject);
 
         try {
@@ -870,7 +876,7 @@ function TaskWorkspace({
                     projectId: matchedProject?.id,
                     projectName: selectedCreateProject,
                     // Email keeps assigneeUserId in sync with /api/dashboard/my-tasks (queries by email).
-                    assignee: assigneeObj.email || assigneeObj.name,
+                    assignee: assigneeObj ? assigneeObj.email || assigneeObj.name : null,
                     dueDate: newDueDate || todayIso,
                     status: "todo",
                     type: newPriority === "High" ? "bug" : "feature",
@@ -878,7 +884,7 @@ function TaskWorkspace({
             });
             const json = await res.json();
             if (!res.ok || !json.ok) throw new Error(json.error || "Could not create task.");
-            const mapped = mapDbTask(json.data, todayIso, memberUsers);
+            const mapped = mapDbTask(json.data, todayIso, assignees);
             setDbTasks((prev) => [mapped, ...prev]);
             setNewTitle("");
             setTitleError("");
@@ -897,6 +903,7 @@ function TaskWorkspace({
                 return Number.isNaN(parsed) ? max : Math.max(max, parsed);
             }, 107) + 1;
         const newKey = `G10-${numericSuffix}`;
+        const fallbackAssignee = assigneeObj || { name: "Unassigned", initials: "UN" };
         const createdItem = {
             id: newKey.toLowerCase(),
             key: newKey,
@@ -904,8 +911,8 @@ function TaskWorkspace({
             project: selectedCreateProject,
             status: "open",
             priority: newPriority,
-            assignee: assigneeObj.name,
-            assigneeInitials: assigneeObj.initials,
+            assignee: fallbackAssignee.name,
+            assigneeInitials: fallbackAssignee.initials,
             dueDate: newDueDate || todayIso,
             dueNote: newDueDate === todayIso ? "by 5:00 PM" : null,
             createdAt: todayIso,
@@ -997,7 +1004,7 @@ function TaskWorkspace({
         setSortBy(defaultSort);
         setSortDir(defaultSortDir);
         setActionsMenuOpen(false);
-        syncWorkspaceFromApi();
+        fetchWorkspaceSnapshot().then(applySnapshot).catch(() => {});
         setStatusMessage("Reset demo work items to defaults.");
     };
 
@@ -1190,11 +1197,15 @@ function TaskWorkspace({
                                     onChange={(e) => setNewAssignee(e.target.value)}
                                     className="min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
-                                    {assignees.map((a) => (
-                                        <option key={a.email || a.name} value={a.name}>
-                                            {a.name}
-                                        </option>
-                                    ))}
+                                    {assignees.length === 0 ? (
+                                        <option value="">Unassigned</option>
+                                    ) : (
+                                        assignees.map((a) => (
+                                            <option key={a.email || a.name} value={a.name}>
+                                                {a.name}
+                                            </option>
+                                        ))
+                                    )}
                                 </select>
                             </div>
 
