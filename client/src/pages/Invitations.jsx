@@ -1,3 +1,13 @@
+/**
+ * client/src/pages/Invitations.jsx
+ * Purpose: Render the Invitations page where users review, accept, decline, or preview project invitations addressed to them.
+ * Fits in: Hash route `#invitations` (reached from the Dashboard sidebar "Review" pill or direct navigation). Renders a two-tab view (Received / Sent), search + sort controls, a list of invitation cards, a summary aside, and a project-preview modal. Uses `PreviewProjectModal`, `InvitationCard`, `AvatarStack` components defined in this file. No backend endpoint exists yet — data is hardcoded in `initialReceived`; `handleAccept`/`handleDecline` are local-state only (TODOs note where API calls go).
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Laurat Koki on 2026-11-20 (origin branch UserDashboardSprint2-Laurat, commit "Add an Invitations page with tabs, search/sort, and a project preview modal, and wire the dashboard's Review pill to it")
+ * Contributors: Laurat Koki (1 commit)
+ */
+
 import { useEffect, useRef, useState } from 'react'
 import { FolderIcon } from '../components/dashboard/dashboardIcons'
 
@@ -66,6 +76,15 @@ function getRoleStyle(role) {
   return ROLE_STYLES[role] || { border: 'var(--accent-border)', color: 'var(--accent)' }
 }
 
+/**
+ * AvatarStack — renders a horizontal stack of circular initials avatars with overlap,
+ * plus an optional "+N" badge for additional members beyond the shown initials.
+ * Props:
+ *   - initials: string[] — array of 2-3 character initials for each member to show
+ *   - extra: number — count of additional members not shown in the stack
+ * Accessibility: aria-hidden="true" because the stack is decorative; the member count
+ * is conveyed in text elsewhere in the invitation card.
+ */
 function AvatarStack({ initials, extra }) {
   return (
     <div className="flex items-center" aria-hidden="true">
@@ -90,16 +109,33 @@ function AvatarStack({ initials, extra }) {
   )
 }
 
+/**
+ * PreviewProjectModal — accessible modal dialog showing full project details for an invitation.
+ * Implements focus trap (Tab cycles within dialog, Escape closes), restores focus to
+ * the trigger on close, and uses proper ARIA roles (role="dialog", aria-modal="true",
+ * aria-labelledby). Renders project category badge, name, description, key metadata
+ * (added by, their role, your role, team size, invited date), and Accept/Decline/Cancel buttons.
+ * Props:
+ *   - invitation: object — the invitation data from initialReceived
+ *   - onClose: () => void — closes the modal
+ *   - onAccept: (invitation) => void — accepts the invitation
+ *   - onDecline: (invitation) => void — declines the invitation
+ */
 function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
   const dialogRef = useRef(null)
   const closeButtonRef = useRef(null)
 
+  // Focus management: on mount, focus the close button (first focusable in the dialog's
+  // visual order that isn't the Accept button). On unmount, restore focus to the element
+  // that had it before the modal opened (the "Preview project" link).
   useEffect(() => {
     const previousFocus = document.activeElement
     closeButtonRef.current?.focus()
     return () => previousFocus?.focus()
   }, [])
 
+  // Keyboard navigation: Escape closes; Tab/Shift+Tab cycles focus within the dialog's
+  // focusable elements (buttons and links) — standard focus trap pattern.
   function handleKeyDown(event) {
     if (event.key === 'Escape') {
       event.stopPropagation()
@@ -125,6 +161,7 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
   }
 
   return (
+    // ---- Section: Modal backdrop + dialog container ----
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4 py-6">
       <section
         ref={dialogRef}
@@ -134,6 +171,7 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
         onKeyDown={handleKeyDown}
         className="w-full max-w-[420px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6 text-left shadow-xl"
       >
+        {/* ---- Section: Dialog header (category badge + close button) ---- */}
         <div className="flex items-start justify-between gap-4">
           <span
             className="rounded-full px-2 py-0.5 text-[11px] font-medium"
@@ -155,11 +193,13 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
           </button>
         </div>
 
+        {/* ---- Section: Project title + description ---- */}
         <h2 id="preview-project-title" className="mt-3 text-[19px] font-semibold text-[var(--text-h)]">
           {invitation.projectName}
         </h2>
         <p className="mt-2 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
 
+        {/* ---- Section: Metadata definition list ---- */}
         <dl className="mt-4 flex flex-col gap-2 border-t border-[var(--border)] pt-4 text-[13px]">
           {[
             ['Added by', invitation.invitedBy],
@@ -175,6 +215,7 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
           ))}
         </dl>
 
+        {/* ---- Section: Primary actions (Accept / Decline) ---- */}
         <div className="mt-6 flex gap-2">
           <button
             type="button"
@@ -192,6 +233,7 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
           </button>
         </div>
 
+        {/* ---- Section: Secondary action (Cancel) ---- */}
         <button
           type="button"
           onClick={onClose}
@@ -204,9 +246,21 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
   )
 }
 
+/**
+ * InvitationCard — renders a single invitation as a list item with project info,
+ * role badge, description, activity summary, avatar stack, and action buttons.
+ * Props:
+ *   - invitation: object — invitation data from initialReceived
+ *   - onAccept: (invitation) => void — handler for Accept button
+ *   - onDecline: (invitation) => void — handler for Decline button
+ *   - onPreview: (invitation) => void — handler for "Preview project" link (opens modal)
+ * Accessibility: uses semantic <li>, buttons with focus-visible styles, role badge
+ * uses color + border (not color alone) for status distinction.
+ */
 function InvitationCard({ invitation, onAccept, onDecline, onPreview }) {
   return (
     <li className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5">
+      {/* ---- Section: Top row (avatar, project name/category, role badge) ---- */}
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
@@ -239,11 +293,13 @@ function InvitationCard({ invitation, onAccept, onDecline, onPreview }) {
         </span>
       </div>
 
+      {/* ---- Section: Description + activity summary ---- */}
       <p className="mt-3 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
       <p className="mt-2 text-[12px] text-[var(--text)]">
         {invitation.openTasks} open tasks · last activity {invitation.lastActivity}
       </p>
 
+      {/* ---- Section: Bottom row (avatar stack + action buttons) ---- */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <AvatarStack initials={invitation.avatarStack} extra={invitation.extraMembers} />
@@ -277,6 +333,27 @@ function InvitationCard({ invitation, onAccept, onDecline, onPreview }) {
   )
 }
 
+/**
+ * Invitations — main page component for the Invitations route (#invitations).
+ * State:
+ *   - received: array — current list of pending invitations (starts from initialReceived)
+ *   - activeTab: 'received' | 'sent' — which tab is selected
+ *   - search: string — search query for filtering by project name
+ *   - sortOrder: 'newest' | 'oldest' — sort direction by invitation id (proxy for date)
+ *   - message: string — toast-style status message (dismissible)
+ *   - previewInvitation: object|null — invitation being previewed in modal
+ * Handlers:
+ *   - handleAccept: removes invitation from list, sets success message, closes modal
+ *   - handleDecline: removes invitation from list, sets message, closes modal
+ *   - handleAcceptAll: accepts all visible invitations at once (local only)
+ * Derived:
+ *   - search_: trimmed lowercase search term
+ *   - visibleReceived: filtered + sorted received invitations
+ * Renders: back link, header, Accept All button (Received tab only), message toast,
+ * tab list (Received/Sent), search + sort controls, invitation list or empty state,
+ * summary aside (stats + info card), and PreviewProjectModal when previewInvitation is set.
+ * TODOs: wire handleAccept/handleDecline to real backend endpoints when available.
+ */
 function Invitations() {
   const [received, setReceived] = useState(initialReceived)
   const [activeTab, setActiveTab] = useState('received')
@@ -307,12 +384,16 @@ function Invitations() {
     setReceived([])
   }
 
+  // Derived: trimmed lowercase search term for case-insensitive filtering.
   const search_ = search.trim().toLowerCase()
+  // Derived: filter received invitations by project name, then sort by id
+  // (newest = higher id first, oldest = lower id first).
   const visibleReceived = received
     .filter((invitation) => invitation.projectName.toLowerCase().includes(search_))
     .sort((a, b) => (sortOrder === 'newest' ? b.id - a.id : a.id - b.id))
 
   return (
+    // ---- Section: Page container + back link ----
     <div className="w-full py-8" style={{ padding: '32px clamp(20px, 4vw, 56px) 40px' }}>
       <a
         href="#home"
@@ -321,6 +402,7 @@ function Invitations() {
         <span aria-hidden="true">←</span> Back to dashboard
       </a>
 
+      {/* ---- Section: Header + Accept All button ---- */}
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-semibold leading-8 tracking-tight text-[var(--text-h)]">
@@ -342,6 +424,7 @@ function Invitations() {
         )}
       </div>
 
+      {/* ---- Section: Status message toast (dismissible, announced via role="status") ---- */}
       {message && (
         <div
           role="status"
@@ -359,6 +442,7 @@ function Invitations() {
         </div>
       )}
 
+      {/* ---- Section: Tab list (Received / Sent) ---- */}
       <div role="tablist" aria-label="Invitations" className="mt-6 flex gap-6 border-b border-[var(--border)]">
         <button
           type="button"
@@ -388,6 +472,7 @@ function Invitations() {
         </button>
       </div>
 
+      {/* ---- Section: Search + Sort controls + Invitation list / empty state ---- */}
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_260px]">
         <div>
           <div className="flex flex-wrap items-center gap-3">
@@ -464,6 +549,7 @@ function Invitations() {
           )}
         </div>
 
+        {/* ---- Section: Summary aside (stats card + info card) ---- */}
         <aside aria-label="Invitations summary" className="flex flex-col gap-4">
           <div
             className="rounded-xl p-5 text-white"
@@ -495,6 +581,7 @@ function Invitations() {
         </aside>
       </div>
 
+      {/* ---- Section: Preview project modal (conditional) ---- */}
       {previewInvitation && (
         <PreviewProjectModal
           invitation={previewInvitation}

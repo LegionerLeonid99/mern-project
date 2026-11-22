@@ -1,6 +1,26 @@
+/**
+ * server/models/User.js
+ * Purpose: Mongoose User schema — defines the account document, password hashing,
+ * OAuth provider IDs, password-reset token fields, and validation helpers.
+ *
+ * Where it fits:
+ *   This is the core account model used by authRoutes.js (signup, login, forgot/reset
+ *   password, OAuth callbacks), attachUser middleware, and the dashboard/project routes
+ *   for membership. Key security features: bcrypt password hashing (10 rounds), reset
+ *   tokens stored as SHA-256 hashes with 1-hour TTL and select:false, OAuth IDs as sparse
+ *   unique fields so local accounts without them remain valid.
+ *
+ * Authorship (from git history across all team branches):
+ *   Created by c24059454 on 2026-11-17 (origin branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
+ *   Contributors: c24059454 (2 commits), c24059454 (1 commit)
+ *     - 2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
+ *     - 2026-11-18 c24059454: feat: single-use token password reset api
+ *     - 2026-11-19 c24059454: feat: add OAuth authentication support for GitHub and Cardiff GitLab
+ */
 // server/models/User.js
 // The User model: describes what an account looks like in MongoDB.
 // Passwords are never stored as plain text — only the bcrypt hash.
+// Created by c24059454 on 2026-11-17 (branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
 
 const mongoose = require('mongoose');
 const crypto = require('crypto');
@@ -10,6 +30,10 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const userSchema = new mongoose.Schema(
   {
+    /**
+     * User's display name. Required, trimmed, 2–60 chars.
+     * Shown in UI (recent logins, member lists, task assignees).
+     */
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 60 },
 
     // One account per email. The unique index also blocks double sign-ups.
@@ -22,8 +46,11 @@ const userSchema = new mongoose.Schema(
       match: [EMAIL_PATTERN, 'Please enter a valid email address.'],
     },
 
-    // bcrypt hash. select: false keeps it out of normal queries (safer for APIs).
-    // Optional for accounts authenticated via OAuth (Cardiff GitLab / GitHub).
+    /**
+     * bcrypt hash of the user's password. select:false keeps it out of normal queries.
+     * Required only for local accounts — optional when gitlabId or githubId is set
+     * (OAuth-only accounts). The required validator is a function checking for OAuth IDs.
+     */
     passwordHash: {
       type: String,
       required() {
@@ -33,14 +60,18 @@ const userSchema = new mongoose.Schema(
     },
 
     // External OAuth provider IDs (sparse unique so local accounts without them stay valid).
+    // Added by c24059454 on 2026-11-19 (feat: add OAuth authentication support for GitHub and Cardiff GitLab)
     gitlabId: { type: String, unique: true, sparse: true },
     githubId: { type: String, unique: true, sparse: true },
 
     // Updated on every successful sign-in (shown on "Recent logins" later).
     lastLoginAt: { type: Date, default: null },
 
-    // Password-reset token (SHA-256 hash of the single-use random token) and
-    // its 1-hour expiry. select: false keeps the hash out of normal queries.
+    /**
+     * Password-reset token (SHA-256 hash of the single-use random token) and
+     * its 1-hour expiry. select:false keeps the hash out of normal queries.
+     * Added by c24059454 on 2026-11-18 (feat: single-use token password reset api)
+     */
     resetPasswordToken: { type: String, select: false, default: null },
     resetPasswordExpires: { type: Date, default: null },
   },
@@ -50,29 +81,50 @@ const userSchema = new mongoose.Schema(
 // The `unique: true` on the email field above already creates a unique index.
 // Do not add a second `schema.index({ email: 1 })` — Mongoose warns about it.
 
-// Hashes a plain password and saves it on the user (10 salt rounds is standard).
+/**
+ * Hashes a plain password and saves it on the user (10 salt rounds is standard).
+ * @param {string} plainPassword - Plain-text password (min 8 chars, validated upstream)
+ * @returns {Promise<void>}
+ */
 userSchema.methods.setPassword = async function setPassword(plainPassword) {
   this.passwordHash = await bcrypt.hash(plainPassword, 10);
 };
 
-// Checks a plain password against the saved hash.
+/**
+ * Checks a plain password against the saved hash.
+ * @param {string} plainPassword - Plain-text password to verify
+ * @returns {Promise<boolean>} True if password matches
+ */
 userSchema.methods.checkPassword = function checkPassword(plainPassword) {
   if (!this.passwordHash || typeof plainPassword !== 'string') return Promise.resolve(false);
   return bcrypt.compare(plainPassword, this.passwordHash);
 };
 
-// SHA-256 of a raw password-reset token (tokens are stored hashed, like passwords).
+/**
+ * SHA-256 of a raw password-reset token (tokens are stored hashed, like passwords).
+ * Static method so it can be used without a user instance.
+ * @param {string} rawToken - The raw token from the reset link
+ * @returns {string} Hex-encoded SHA-256 hash
+ */
 userSchema.statics.hashResetToken = function hashResetToken(rawToken) {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 };
 
-// Stores a fresh single-use reset token, valid for one hour.
+/**
+ * Stores a fresh single-use reset token, valid for one hour.
+ * Hashes the raw token via hashResetToken and sets expiry to now + 1 hour.
+ * @param {string} rawToken - The raw token from the reset link
+ */
 userSchema.methods.setResetToken = function setResetToken(rawToken) {
   this.resetPasswordToken = User.hashResetToken(rawToken);
   this.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000);
 };
 
-// The safe shape the client may see (no password hash, no __v).
+/**
+ * The safe shape the client may see (no password hash, no __v).
+ * Used for recent-logins list, member profiles, and auth responses.
+ * @returns {Object} Public user object { id, name, email, lastLoginAt, createdAt }
+ */
 userSchema.methods.toPublic = function toPublic() {
   return {
     id: String(this._id),
@@ -83,7 +135,12 @@ userSchema.methods.toPublic = function toPublic() {
   };
 };
 
-// Checks sign-up fields. Returns an error message or '' when everything is fine.
+/**
+ * Checks sign-up fields. Returns an error message or '' when everything is fine.
+ * Enforces: name 2–60 chars, valid email format, password ≥ 8 chars.
+ * @param {Object} fields - { name, email, password }
+ * @returns {string} Error message or empty string
+ */
 userSchema.statics.checkSignupFields = function checkSignupFields({ name, email, password }) {
   if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
     return 'Your name must be between 2 and 60 characters.';

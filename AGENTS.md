@@ -17,10 +17,11 @@ Follow these steps on every task to avoid redundant file reads and keep project 
 1. **Read the File Index first**: Consult the [Repository File Index & Content Summary](#repository-file-index--content-summary) below before opening any project files. Do **not** scan or read files unrelated to your task.
 2. **Targeted reads only**: Open only the exact files (or line ranges) you need to modify or directly integrate with.
 3. **Apply project standards**: Ensure all UI and backend changes adhere to [UI/UX Design References](#uiux-design-references), [WCAG 2.2 Compliance (Level AA Target)](#wcag-22-compliance-level-aa-target), and [Recommended Design Patterns](#recommended-design-patterns).
-4. **Verify before finishing**:
+4. **Comment after coding the file**: After creating or editing a file, add concise comments explaining non-obvious logic, state/effect flows, and section structure (and attribution where appropriate). In JSX, place `{/* ... */}` only inside a parent JSX element/fragment, and never put `// ...` inside JSX markup where it would render as visible text.
+5. **Verify before finishing**:
    - In `client/`: run `npm run lint` and `npm run build` (there is no test runner).
    - In `server/`: verify syntax (`node --check index.js` or modified modules) and test affected endpoints when MongoDB/env is configured.
-5. **MANDATORY — Update the File Index**: Before finishing any task that creates, deletes, renames, or alters a file's exports, component props, state/hooks, API routes, Mongoose schemas, or CSS tokens, **update the "Repository File Index & Content Summary" section in `AGENTS.md`** (and add a brief note on new patterns/decisions if relevant). Future agents rely on this index so they do not have to re-read unchanged files.
+6. **MANDATORY — Update the File Index**: Before finishing any task that creates, deletes, renames, or alters a file's exports, component props, state/hooks, API routes, Mongoose schemas, or CSS tokens, **update the "Repository File Index & Content Summary" section in `AGENTS.md`** (and add a brief note on new patterns/decisions if relevant). Future agents rely on this index so they do not have to re-read unchanged files.
 
 ---
 

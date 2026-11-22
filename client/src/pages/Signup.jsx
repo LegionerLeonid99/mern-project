@@ -1,3 +1,19 @@
+/**
+ * @file client/src/pages/Signup.jsx
+ * @description Account creation page (hash route `#signup`). Same shell as Login: App.jsx hides Menu/Header/Footer for `login` and `signup` routes, so this page carries its own brand row and theme toggle. The form calls POST /api/auth/register and signs the new user straight in, redirecting to `#home` on success. No recent-logins section (new users have no history).
+ *
+ * Fits in app: Hash route `#signup` (linked from Login "Create new account" button and "Add account" card). Uses `../api/auth` for `signUp` (POST /api/auth/register), `fetchOAuthProviders` (GET /api/auth/providers), `oauthStartUrl` (builds `/api/auth/:provider?mode=signup` redirect URL), `saveSession` (writes JWT to storage). Reads/writes `localStorage` for `theme`. Sets `document.documentElement.dataset.theme` for CSS variable switching. Client-side validation mirrors server rules in `server/models/User.js` (name ≥2 chars, valid email, password ≥8 chars, password confirmation match).
+ *
+ * Authorship (from git history across all team branches):
+ * Created by c24059454 on 2026-11-17 (origin branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
+ * Contributors:
+ *   - c24059454 (3 commits)
+ * Commit history:
+ *   2026-11-19 c24059454: feat: add OAuth authentication support for GitHub and Cardiff GitLab
+ *   2026-11-19 c24059454: feat: replace social login providers with GitLab and GitHub options in login and signup pages
+ *   2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
+ */
+
 // Account creation page (hash route `#signup`). Same shell as Login: the app
 // hides Menu/Header/Footer for `login` and `signup`, so this page carries its
 // own brand row and theme toggle. The form calls POST /api/auth/register and
@@ -31,6 +47,7 @@ function getInitialTheme() {
 
 // Minimum rules that must match server/models/User.js so users get feedback
 // before the request runs. The server still re-checks everything.
+// Validation: fullName ≥2 chars, email format, password ≥8 chars, passwords match.
 function validate({ fullName, email, password, confirmPassword }) {
     const errors = {};
     if (fullName.trim().length < 2) errors.fullName = "Enter your full name (2 characters or more).";
@@ -40,11 +57,28 @@ function validate({ fullName, email, password, confirmPassword }) {
     return errors;
 }
 
+/**
+ * Parse an OAuth error message from the URL hash (e.g., `#signup?oauthError=...`).
+ * Used to surface provider errors after the redirect back from GitLab/GitHub.
+ * Cleared on mount via useEffect so it doesn't persist on refresh.
+ * @returns {string} Error message or empty string.
+ */
 function readOAuthErrorFromHash() {
     const query = window.location.hash.split("?")[1] || "";
     return new URLSearchParams(query).get("oauthError") || "";
 }
 
+/**
+ * Signup page component.
+ * - Manages form state for fullName, email, password, confirmPassword.
+ * - Client-side validation via `validate()` matching server requirements (name ≥2, valid email, password ≥8, match).
+ * - Fetches OAuth provider config (GitLab/GitHub) on mount via useEffect with AbortController cleanup.
+ * - Handles sign-up via `signUp({ name, email, password })` → receives `{ user, token }`.
+ * - Saves session via `saveSession({ user, token }, remember)` (localStorage if remember, else sessionStorage).
+ * - Manages theme toggle persisted to localStorage and `<html data-theme>`.
+ * - Renders OAuth buttons that redirect to `/api/auth/:provider?mode=signup`.
+ * - Displays field-level validation errors with aria-describedby and status messages in aria-live region.
+ */
 function Signup() {
     const [theme, setTheme] = useState(getInitialTheme);
     const [fullName, setFullName] = useState("");
@@ -54,16 +88,21 @@ function Signup() {
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
-    const [errors, setErrors] = useState({});
-    const [status, setStatus] = useState(readOAuthErrorFromHash);
+    const [errors, setErrors] = useState({}); // field-level validation errors
+    const [status, setStatus] = useState(readOAuthErrorFromHash); // initial status from OAuth error in hash
     const [providers, setProviders] = useState(null);
 
+    // Clear OAuth error from hash on mount so it doesn't persist on refresh.
+    // Runs once on component mount (empty dependency array).
     useEffect(() => {
         if (window.location.hash.includes("oauthError=")) {
             window.history.replaceState(null, "", "#signup");
         }
     }, []);
 
+    // Fetch OAuth provider metadata (labels, base URLs) for GitLab/GitHub buttons.
+    // Uses AbortController for cleanup on unmount to avoid state updates on unmounted component.
+    // Added by c24059454, 2026-11-19 (OAuth authentication support for GitHub and Cardiff GitLab)
     useEffect(() => {
         const controller = new AbortController();
         fetchOAuthProviders({ signal: controller.signal })
@@ -72,6 +111,9 @@ function Signup() {
         return () => controller.abort();
     }, []);
 
+    // Apply theme to document root and persist to localStorage.
+    // Runs on mount and whenever `theme` state changes.
+    // Sets `document.documentElement.dataset.theme` for CSS variable switching (light/dark).
     useEffect(() => {
         document.documentElement.dataset.theme = theme;
         try {
@@ -81,11 +123,20 @@ function Signup() {
         }
     }, [theme]);
 
+    // Shared input classes using CSS variables for theming (light/dark).
+    // inputClass: normal state. errorInputClass: red border (#b42318) for invalid fields.
     const inputClass =
         "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
     const errorInputClass =
         "min-h-9 w-full rounded-sm border border-[#b42318] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
+    /**
+     * Submit handler for the sign-up form.
+     * Runs client-side validation first; if errors, sets them and aborts.
+     * Calls `signUp({ name: fullName.trim(), email: email.trim(), password })`.
+     * On success, saves session and redirects to `#home`.
+     * @param {React.FormEvent} e - Form submit event.
+     */
     const submitSignUp = async (e) => {
         e.preventDefault();
         const found = validate({ fullName, email, password, confirmPassword });
@@ -108,6 +159,13 @@ function Signup() {
         }
     };
 
+    /**
+     * Render an error message for a field if it has a validation error.
+     * Associates the error with the input via aria-describedby for accessibility.
+     * @param {string} key - Error key in the errors object (e.g., "fullName", "email").
+     * @param {string} id - Input element ID (e.g., "signup-name").
+     * @returns {JSX.Element|null}
+     */
     const fieldError = (key, id) =>
         errors[key] ? (
             <p id={`${id}-error`} className="mt-1.5 text-xs font-medium text-[#b42318]">
@@ -160,9 +218,10 @@ function Signup() {
                 </p>
             </div>
 
-            {/* Sign-up form card. */}
+            {/* ---- Section: Sign-up form card ---- */}
             <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
                 <form onSubmit={submitSignUp} noValidate className="flex flex-col gap-3.5">
+                    {/* Full name field — required, min 2 chars. */}
                     <div>
                         <label htmlFor="signup-name" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
                             Full name
@@ -180,6 +239,7 @@ function Signup() {
                         />
                         {fieldError("fullName", "signup-name")}
                     </div>
+                    {/* Email field — required, valid email format. */}
                     <div>
                         <label htmlFor="signup-email" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
                             Email
@@ -197,6 +257,7 @@ function Signup() {
                         />
                         {fieldError("email", "signup-email")}
                     </div>
+                    {/* Password field — required, min 8 chars, with show/hide toggle. */}
                     <div>
                         <label htmlFor="signup-password" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
                             Password
@@ -237,6 +298,7 @@ function Signup() {
                         </div>
                         {fieldError("password", "signup-password")}
                     </div>
+                    {/* Confirm password field — must match password exactly. */}
                     <div>
                         <label
                             htmlFor="signup-confirm"
@@ -257,6 +319,7 @@ function Signup() {
                         />
                         {fieldError("confirmPassword", "signup-confirm")}
                     </div>
+                    {/* Remember me checkbox — controls token storage (localStorage vs sessionStorage). */}
                     <div className="flex items-center gap-2.5">
                         <input
                             id="signup-remember"
@@ -269,6 +332,7 @@ function Signup() {
                             Stay signed in for 30 days
                         </label>
                     </div>
+                    {/* Submit and "already have account" buttons. */}
                     <div className="flex flex-col gap-2 pt-1">
                         <button
                             type="submit"
@@ -292,6 +356,7 @@ function Signup() {
                     <span className="h-px flex-1 bg-[var(--border)]" />
                 </div>
 
+                {/* OAuth provider buttons (GitLab & GitHub). */}
                 <div className="mt-3 grid grid-cols-2 gap-2.5">
                     {[
                         {

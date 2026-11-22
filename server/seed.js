@@ -1,7 +1,17 @@
-// server/seed.js
-// Idempotent database seeder for CM6311 Group 10.
-// Populates users, projects, tasks, and deliverables collections in MongoDB.
-// Run inside server/: node seed.js
+/**
+ * server/seed.js — idempotent database seeder for CM6311 Group 10 (KARDEX).
+ * Populates the users, projects, tasks (kanban) and deliverables collections with
+ * a realistic demo dataset: 9 accounts (staggered lastLoginAt powers the Login
+ * "Recent logins" strip), 7 projects with mixed owners/invites, 26 tasks spread
+ * across todo/in-progress/review/done with relative due dates, and 4 deliverable
+ * link groups per project. Safe to re-run: every step upserts by email/project
+ * name/task title and only fills in missing values. Requires MONGO_URI from
+ * server/.env. Run from server/ with: node seed.js
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Daniil Osadcenco on 2026-11-18 (origin branch Daniil-DB, commit "feat: implement MongoDB integration for project management, user authentication, and task tracking")
+ * Contributors: c24059454 (3), c24059454 (2) | total commits: 5
+ */
 
 require('dotenv').config();
 const mongoose = require('mongoose');
@@ -9,16 +19,29 @@ const User = require('./models/User');
 const Project = require('./models/Project');
 const { Task, Deliverable } = require('./kanban/models');
 
+// --- Date helpers -----------------------------------------------------------
+// The seed data is written relative to "today" so the demo always looks fresh:
+// due dates land in the near future/past and lastLoginAt spreads across hours.
+
+// ISO 'YYYY-MM-DD' for midnight today +/- N days (used for task dueDate/createdDate,
+// which the Kanban model stores as plain date strings, not Dates).
 function offsetIsoDate(days) {
   const now = new Date();
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// A real Date N minutes before now (used for lastLoginAt / lastVisitedAt so
+// "x minutes ago" labels on Login/Projects show a sensible spread).
 function minutesAgo(mins) {
   return new Date(Date.now() - mins * 60 * 1000);
 }
 
+// --- Seed data --------------------------------------------------------------
+
+// The 9 demo accounts. `minsAgo` sets lastLoginAt: GET /api/auth/recent sorts by
+// it, so this list doubles as the "Recent logins" ordering on the Login page.
+// Every account gets password 'password123' (see the backfill in seed()).
 const SEED_USERS = [
   { name: 'Daniil Osadcenco', email: 'c24059454@cardiff.ac.uk', minsAgo: 5 },
   { name: 'Aiysha Asif', email: 'asifa4@cardiff.ac.uk', minsAgo: 18 },
@@ -31,6 +54,11 @@ const SEED_USERS = [
   { name: 'Demo User', email: 'demo@example.com', minsAgo: 2880 },
 ];
 
+// The 7 demo projects. `order` fixes their position in the sidebar/Projects list,
+// `minsAgo` staggers lastVisitedAt so the "Last visited" labels differ, and each
+// project gets an owner plus members (emails must exist in SEED_USERS to link) and
+// optional pending invite emails. Task titles here are load-bearing: buildSeedTasksByProject()
+// keys its task lists by these exact project names.
 const SEED_PROJECTS = [
   {
     name: 'DanTes',
@@ -126,6 +154,14 @@ const SEED_PROJECTS = [
   },
 ];
 
+// Kanban tasks grouped by project name. Each entry maps straight onto the
+// KanbanTask schema: `type` feature|bug, `status` todo/in-progress/review/done,
+// `assigneeUserId` a member email, `dueOffset` days from today (negative = overdue),
+// and `context`/`contextTool` the AI-handover notes shown in the task drawer.
+// Deliberate mix: overdue items (red dots), due-today items, and done history for
+// the TasksDone page and the dashboard counters.
+// Tasks & deliverables seeding — c24059454, 2026-11-20
+// ("Seed users, projects, tasks, and deliverables, update seeder and add API smoke check").
 function buildSeedTasksByProject() {
   return {
     DanTes: [
@@ -405,14 +441,22 @@ function buildSeedTasksByProject() {
   };
 }
 
+// Main entry: connect once, then upsert users -> projects -> tasks -> deliverables
+// in dependency order (tasks/deliverables reference project _ids, so projects must
+// exist and be mapped first). Ends by disconnecting so `node seed.js` exits cleanly.
 async function seed() {
+  // Fail fast with a readable message instead of a mongoose "no connection" error.
   if (!process.env.MONGO_URI) {
     throw new Error('MONGO_URI is not defined in server/.env');
   }
   await mongoose.connect(process.env.MONGO_URI);
   console.log('Connected to MongoDB for seeding...');
 
-  // 1. Seed Users
+  // 1. Seed Users — upsert by email. New accounts get password123 via the model's
+  // setPassword() (bcrypt); existing accounts keep their own hash but get their
+  // name refreshed. select('+passwordHash') is needed because the field has
+  // select: false in the User schema — without it the backfill check would read
+  // undefined and re-hash over a real password every run.
   let userCount = 0;
   for (const item of SEED_USERS) {
     let user = await User.findOne({ email: item.email }).select('+passwordHash');
@@ -433,7 +477,9 @@ async function seed() {
     userCount += 1;
   }
 
-  // 2. Seed Projects
+  // 2. Seed Projects — upsert by (name, not archived). Existing rows are fully
+  // overwritten with the seed spec so re-running repairs hand-edited data.
+  // projectMap keeps name -> saved document for steps 3 and 4 to look up _ids.
   const projectMap = new Map();
   for (const spec of SEED_PROJECTS) {
     let project = await Project.findOne({ name: spec.name, archived: { $ne: true } });
@@ -462,9 +508,11 @@ async function seed() {
   let taskCount = 0;
   for (const [projectName, taskDefs] of Object.entries(tasksByProject)) {
     const project = projectMap.get(projectName);
-    if (!project) continue;
+    if (!project) continue; // task list named after a project that no longer exists
     const projectId = String(project._id);
 
+    // Tasks are keyed by (projectId, title): an existing task is left untouched
+    // (so board edits survive re-seeding) but still counted below.
     for (const def of taskDefs) {
       const existing = await Task.findOne({ projectId, title: def.title });
       const dueDate = def.dueOffset === null ? null : offsetIsoDate(def.dueOffset);
@@ -477,7 +525,7 @@ async function seed() {
           status: def.status,
           assigneeUserId: def.assigneeUserId,
           dueDate,
-          createdDate: offsetIsoDate(-7),
+          createdDate: offsetIsoDate(-7), // one week ago, so "age" labels look real
           context: def.context,
           contextTool: def.contextTool,
           contextUpdatedAt: def.context || def.contextTool ? new Date() : null,
@@ -486,6 +534,8 @@ async function seed() {
       taskCount += 1;
     }
 
+    // Recalculate the project's cached counters from the actual task rows so the
+    // Projects page badges (on track / overdue) match the board after seeding.
     const allProjectTasks = await Task.find({ projectId }).lean();
     const todayIso = offsetIsoDate(0);
     const total = allProjectTasks.length;
@@ -500,10 +550,14 @@ async function seed() {
   }
 
   // 4. Seed Deliverables for each project
+  // One group of links per deliverable type (presentation/demo/report/documentation).
+  // findOneAndUpdate + upsert makes this a "replace links" per (projectId, type):
+  // re-running points every link at the canonical GitLab repo/wiki URLs each time.
   let deliverableCount = 0;
   const baseUrl = 'https://git.cardiff.ac.uk/c23120649/cm6311-group-10';
   for (const [projectName, project] of projectMap.entries()) {
     const projectId = String(project._id);
+    // Wiki pages are addressed by a lowercase hyphenated slug of the project name.
     const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const deliverableGroups = [
       {
@@ -511,6 +565,7 @@ async function seed() {
         links: [{ title: `${projectName} Sprint Slides`, url: `${baseUrl}/-/wikis/${slug}-slides` }],
       },
       {
+        // The live demo link points at the local Vite dev server's Kanban route.
         type: 'demo',
         links: [{ title: `${projectName} Live Demo`, url: 'http://localhost:5173/#kanban' }],
       },
@@ -533,12 +588,15 @@ async function seed() {
     }
   }
 
+  // Human-readable summary of what the run touched (created + already-present).
   console.log(
     `Seed complete: ${userCount} users, ${projectMap.size} projects, ${taskCount} seeded tasks checked/created, ${deliverableCount} deliverable groups.`
   );
   await mongoose.disconnect();
 }
 
+// Top-level failure path: print the error and exit non-zero so scripts (and CI)
+// can tell the seed failed. A success path exits 0 naturally after disconnect().
 seed().catch((err) => {
   console.error('Seed failed:', err);
   process.exit(1);

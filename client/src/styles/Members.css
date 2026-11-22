@@ -1,5 +1,21 @@
 
-/* Main members page */
+/**
+ * client/src/styles/Members.css
+ * Styles for the Project Members page (Members.jsx) — page layout, header, search, table, modals, and responsive breakpoints.
+ *
+ * Fits in the app: Imported by Members.jsx. Styles the members list view, the invite/change-role/remove modals,
+ * and the MemberProfile drawer (via shared selectors). Uses CSS custom properties from src/index.css
+ * (--bg, --code-bg, --text, --text-h, --border, --accent, --accent-bg, --accent-border, --social-bg)
+ * for light/dark theme support. Includes explicit dark-mode overrides for Tailwind utility classes
+ * that leak into MembersTable (text-gray-*, text-slate-*) and for inline modal markup in Members.jsx.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Aiysha Asif on 2026-11-17 (origin branch members-page, commit "feat: complete members and member profile page")
+ * Contributors:
+ *   - Aiysha Asif (2 commits): initial styles, backend integration polish
+ */
+
+/* Main members page — root layout, background, and box-sizing reset */
 
 .members-page {
   width: 100%;
@@ -17,7 +33,7 @@
   box-sizing: border-box;
 }
 
-/* Page container */
+/* Page container — centered max-width wrapper */
 
 .members-page .members-container {
   width: 100%;
@@ -26,7 +42,7 @@
   text-align: left;
 }
 
-/* Page header */
+/* Page header — flex row with breadcrumb/title on left, search/invite on right */
 
 .members-page .members-header {
   display: flex;
@@ -43,7 +59,7 @@
   text-align: left;
 }
 
-/* Breadcrumb */
+/* Breadcrumb — horizontalcrumb trail with separators */
 
 .members-page .members-breadcrumb {
   display: flex;
@@ -66,7 +82,7 @@
   font-weight: 500;
 }
 
-/* Page title and member count */
+/* Page title and member count badge */
 
 .members-page .members-title-row {
   display: flex;
@@ -110,7 +126,7 @@
   text-align: left;
 }
 
-/* Search and invite controls */
+/* Search and invite controls — right-aligned in header, stacks on mobile */
 
 .members-page .members-controls {
   display: flex;
@@ -166,7 +182,7 @@
   box-shadow: 0 0 0 3px var(--accent-bg);
 }
 
-/* Invite button */
+/* Invite button — primary CTA, Owner-only */
 
 .members-page .members-invite-button {
   display: inline-flex;
@@ -204,7 +220,7 @@
   line-height: 1;
 }
 
-/* Feedback message */
+/* Feedback message — toast banner with dismiss button */
 
 .members-page .members-feedback {
   display: flex;
@@ -232,7 +248,7 @@
   cursor: pointer;
 }
 
-/* Table container */
+/* Table container — bordered card wrapping the members table */
 
 .members-page .members-table-section {
   width: 100%;
@@ -244,7 +260,7 @@
   text-align: left;
 }
 
-/* Inner table wrapper */
+/* Inner table wrapper — neutralises any inherited styles from MembersTable */
 
 .members-page .members-table-section > div {
   border: none;
@@ -253,7 +269,7 @@
   background-color: var(--bg);
 }
 
-/* Members table */
+/* Members table — full-width, collapsed borders */
 
 .members-page .members-table-section table {
   width: 100%;
@@ -265,7 +281,7 @@
   text-align: left;
 }
 
-/* Table headings */
+/* Table headings — uppercase, subtle colour, bottom border */
 
 .members-page .members-table-section th {
   padding: 12px 16px;
@@ -280,7 +296,7 @@
   text-align: left;
 }
 
-/* Member rows */
+/* Member rows — alternating hover highlight, bottom dividers */
 
 .members-page .members-table-section td {
   padding: 12px 16px;
@@ -305,7 +321,7 @@
   border-bottom: none;
 }
 
-/* Clickable member names */
+/* Clickable member names — button-styled links to open profile drawer */
 
 .members-page .members-table-section button.member-name-link {
   display: inline-block;
@@ -336,7 +352,7 @@
   outline-offset: 3px;
 }
 
-/* Role badges */
+/* Role badges — colour-coded pills for Owner / Developer / Observer */
 
 .members-page .role-owner {
   background-color: #dcfce7;
@@ -350,7 +366,7 @@
   border: 1px solid var(--border);
 }
 
-/* Table action buttons */
+/* Table action buttons — shared sizing and focus ring */
 
 .members-page .members-table-section button {
   font-family: inherit;
@@ -362,7 +378,7 @@
   outline-offset: 2px;
 }
 
-/* Tablet layout */
+/* Tablet layout — stacks header, full-width search, reduces padding */
 
 @media (max-width: 768px) {
   .members-page {
@@ -391,7 +407,7 @@
   }
 }
 
-/* Mobile layout */
+/* Mobile layout — tighter padding, stacked controls, full-width invite button */
 
 @media (max-width: 480px) {
   .members-page {
@@ -426,7 +442,7 @@
   }
 }
 
-/* Shared light and dark theme support */
+/* Shared light and dark theme support — ensures table wrapper uses theme bg */
 
 .members-page .members-table-section > div {
   background-color: var(--bg);
@@ -436,7 +452,7 @@
   background-color: var(--social-bg);
 }
 
-/* Fixed Tailwind text colours inside MembersTable */
+/* Fixed Tailwind text colours inside MembersTable — overrides leaked utility classes in dark mode */
 
 :root[data-theme="dark"]
 .members-page
@@ -449,7 +465,7 @@
   color: var(--text);
 }
 
-/* Action buttons in dark mode */
+/* Action buttons in dark mode — border colour fix */
 
 :root[data-theme="dark"]
 .members-page
@@ -467,7 +483,8 @@ button.member-name-link {
 }
 
 /* Badge classes from MemberRoleBadge keep their role colours. */
-/* Invite member modal - dark mode support */
+
+/* Invite member modal - dark mode support — backgrounds, text, inputs */
 
 :root[data-theme="dark"] .members-page [role="dialog"],
 :root[data-theme="dark"] .members-page [aria-modal="true"] {

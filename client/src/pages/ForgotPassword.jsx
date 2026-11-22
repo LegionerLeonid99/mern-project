@@ -1,26 +1,78 @@
+/**
+ * client/src/pages/ForgotPassword.jsx
+ * Purpose: The "Forgot Password" page — lets a user request a one-time password reset link.
+ *
+ * Where it fits:
+ *   This is a bare authentication page (route #forgot) rendered without the sidebar, header,
+ *   or footer (see App.jsx). It starts the single-use-token password-reset flow by calling
+ *   POST /api/auth/forgot-password. Because the project has no email transport, the server
+ *   returns the raw reset token on-screen; this page builds the #resetpassword link and
+ *   displays the token for the user to copy. The token is valid for 1 hour and works once.
+ *
+ * Authorship (from git history across all team branches):
+ *   Created by c24059454 on 2026-11-18 (origin branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
+ *   Contributors: c24059454 (1 commit)
+ */
 // #forgot — start a password reset.
 // There is no email transport in this project, so the server returns the
 // single-use reset token and we render the reset link right on the card.
+// Forgot password page — created by c24059454 on 2026-11-18 (branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
 import { useState } from "react";
 import { forgotPassword } from "../api/auth";
 
+/**
+ * Shared Tailwind class string for form inputs.
+ * Uses CSS custom properties (--border-strong, --bg, --text-h, --text, --accent)
+ * so the same class works in both light and dark themes without changes.
+ * - min-h-9: minimum height for touch-friendly targets (44px equivalent)
+ * - rounded-sm: slight border radius matching the design system
+ * - border-[var(--border-strong)]: visible border meeting 3:1 contrast
+ * - bg-[var(--bg)]: theme-aware background
+ * - text-[var(--text-h)]: high-contrast text for input values
+ * - focus-visible:outline-*: accessible focus ring using the accent color
+ */
 const inputClass =
   "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
+/**
+ * ForgotPassword component — bare authentication page rendered at route #forgot.
+ * No sidebar, header, or footer (App.jsx strips chrome for auth routes).
+ * Starts the single-use-token password-reset flow by calling POST /api/auth/forgot-password.
+ * Because there is no email transport, the server returns the raw reset token on-screen;
+ * this component builds the #resetpassword link and displays the token for the user to copy.
+ * The token is valid for 1 hour and works once.
+ */
 function ForgotPassword() {
+  // Email entered by the user; controlled input bound to the email field.
   const [email, setEmail] = useState("");
+  // Loading state while the forgot-password API request is in flight.
   const [busy, setBusy] = useState(false);
+  // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
-  // null → the email form; { email, token } → the "link ready" panel.
+  // UI state machine: null = email form; { email, token } = "link ready" panel.
+  // token is the raw single-use reset token returned by the server (only for known emails).
   const [sent, setSent] = useState(null);
+  // Copied toast state for the "Copy link" button — shows "Copied ✓" for 2.5s.
   const [copied, setCopied] = useState(false);
 
+  /**
+   * Submit handler for the "Create reset link" form.
+   * - Prevents default form submission.
+   * - Validates email via browser-native type="email" + required attribute.
+   * - Calls forgotPassword(email) which POSTs to /api/auth/forgot-password.
+   * - On success: stores the normalized email and resetToken, switches to "link ready" panel.
+   * - On failure: sets a user-facing error message (server returns generic "sent: true" for unknown emails).
+   * - Finally: clears busy state.
+   * @param {React.FormEvent} e - Form submit event
+   */
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     setStatus("Preparing your reset link…");
     try {
       const data = await forgotPassword(email);
+      // Server returns { sent: true, resetToken?: string }.
+      // resetToken is only present when the email matches an existing account.
       setSent({ email: email.trim().toLowerCase(), token: data.resetToken || null });
       setStatus("");
     } catch (error) {
@@ -30,10 +82,21 @@ function ForgotPassword() {
     }
   };
 
+  /**
+   * Builds the full client-side reset link from the token returned by the server.
+   * Format: <origin>/<pathname>#resetpassword?token=<token>
+   * The ResetPassword page reads the token from the hash query via readTokenFromHash().
+   * Using window.location.origin + pathname ensures the link works regardless of base path.
+   */
   const resetLink = sent?.token
     ? `${window.location.origin}${window.location.pathname}#resetpassword?token=${sent.token}`
     : "";
 
+  /**
+   * Copies the full reset link to the system clipboard.
+   * Shows a 2.5s "Copied ✓" toast on the button via the copied state.
+   * Falls back to a status message if the browser blocks clipboard access (e.g., insecure context).
+   */
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(resetLink);
@@ -47,11 +110,13 @@ function ForgotPassword() {
   return (
     <div className="flex min-h-svh w-full flex-1 flex-col text-left">
       <main className="flex min-w-0 w-full flex-1 flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
+        {/* Card container using theme tokens for light/dark support */}
         <div className="w-full max-w-md rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]">
           <h1 className="text-2xl font-semibold text-[var(--text-h)]">
             {sent ? "Reset link ready" : "Forgot your password?"}
           </h1>
 
+          {/* --- EMAIL FORM (sent === null) --- */}
           {!sent ? (
             <>
               <p className="mt-2 text-sm text-[var(--text)]">
@@ -93,6 +158,7 @@ function ForgotPassword() {
               </form>
             </>
           ) : (
+            // --- LINK READY PANEL (sent !== null) ---
             <>
               <p className="mt-2 text-sm text-[var(--text)]">
                 {sent.token
@@ -102,6 +168,7 @@ function ForgotPassword() {
 
               {sent.token && (
                 <div className="mt-4 flex flex-col gap-3">
+                  {/* Direct anchor to the reset page — same token in hash query */}
                   <a
                     href={`#resetpassword?token=${sent.token}`}
                     className="inline-flex min-h-10 items-center justify-center rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
@@ -137,6 +204,7 @@ function ForgotPassword() {
             </>
           )}
 
+          {/* Status line — role="status" + aria-live="polite" for screen readers */}
           <p
             role="status"
             aria-live="polite"

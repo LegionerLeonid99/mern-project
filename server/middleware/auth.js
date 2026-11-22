@@ -1,12 +1,33 @@
+/**
+ * server/middleware/auth.js
+ * Purpose: JWT sign/verify helpers and Express middleware to attach the authenticated user.
+ *
+ * Where it fits:
+ *   This module provides the core authentication primitives used by the auth routes
+ *   (server/routes/authRoutes.js) and mounted globally in server/index.js via
+ *   attachUser(User). The JWT payload carries { sub: userId, email }. Token TTL is 30 days
+ *   (matching the "Remember for 30 days" checkbox on the login page). The secret comes from
+ *   JWT_SECRET in server/.env with a development fallback that warns on first use.
+ *
+ * Authorship (from git history across all team branches):
+ *   Created by c24059454 on 2026-11-17 (origin branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
+ *   Contributors: c24059454 (1 commit)
+ */
 // server/middleware/auth.js
 // Signs and checks the login tokens (JWTs) and reads them on incoming requests.
-// The client sends the token as:  Authorization: Bearer <token>
+// The client sends the token as:  Authorization: Bearer ***
+// Created by c24059454 on 2026-11-17 (branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
 
 const jwt = require('jsonwebtoken');
 
 // 30 days matches the "Remember for 30 days" tick box on the login page.
 const TOKEN_TTL = '30d';
 
+/**
+ * Returns the JWT secret from env or a development fallback.
+ * Warns once on first use of the fallback so it gets fixed before deployment.
+ * @returns {string} The JWT secret
+ */
 function getJwtSecret() {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
   // No secret configured: use a development fallback so the app still works,
@@ -18,12 +39,24 @@ function getJwtSecret() {
   return 'cm6311-dev-secret-change-me';
 }
 
-// Makes the token for a logged-in user.
+/**
+ * Creates a signed JWT for a user.
+ * Payload contains { sub: userId (string), email } — no roles or permissions.
+ * Token expires in 30 days (TOKEN_TTL).
+ * @param {Object} user - Mongoose user document (must have _id and email)
+ * @returns {string} Signed JWT (expires in 30d)
+ */
 function signToken(user) {
   return jwt.sign({ sub: String(user._id), email: user.email }, getJwtSecret(), { expiresIn: TOKEN_TTL });
 }
 
-// Verifies a token. Returns the payload, or null when the token is bad or expired.
+/**
+ * Verifies a JWT and returns the payload.
+ * Returns null for any verification failure (expired, malformed, wrong secret, tampered).
+ * Does not throw — callers check for null.
+ * @param {string} token - The JWT to verify
+ * @returns {Object|null} Decoded payload { sub, email, iat, exp } or null if invalid/expired
+ */
 function verifyToken(token) {
   try {
     return jwt.verify(token, getJwtSecret());
@@ -32,15 +65,28 @@ function verifyToken(token) {
   }
 }
 
-// Reads "Authorization: Bearer <token>" from a request. Returns the payload or null.
+/**
+ * Extracts and verifies the Bearer token from the Authorization header.
+ * Expected header format: "Authorization: Bearer <token>"
+ * Returns null if header missing, not Bearer scheme, or token invalid.
+ * @param {Object} req - Express request object
+ * @returns {Object|null} Token payload or null if missing/invalid
+ */
 function tokenFromRequest(req) {
   const header = req.headers.authorization || '';
   if (!header.startsWith('Bearer ')) return null;
   return verifyToken(header.slice('Bearer '.length).trim());
 }
 
-// Optional auth: when a valid token is present, attaches req.user.
-// Routes that need a user check req.user themselves (or use requireAuth).
+/**
+ * Express middleware: attaches req.user when a valid JWT is present.
+ * Does NOT block the request — routes that require auth must check req.user
+ * themselves or use requireAuth.
+ * Looks up the user by ID from the token payload (sub claim).
+ * Deleted account or bad id: req.user simply stays unset (undefined).
+ * @param {Model} User - Mongoose User model
+ * @returns {Function} Express middleware
+ */
 function attachUser(User) {
   return async function attachUserMiddleware(req, res, next) {
     const payload = tokenFromRequest(req);
@@ -52,7 +98,14 @@ function attachUser(User) {
   };
 }
 
-// Hard auth: stops with 401 unless a valid token identified a real user.
+/**
+ * Express middleware: hard auth guard — responds 401 unless req.user is set.
+ * Must be used after attachUser (which populates req.user).
+ * Returns a JSON error response with ok: false for consistent API error shape.
+ * @param {Object} req - Express request
+ * @param {Object} res - Express response
+ * @param {Function} next - Next middleware
+ */
 function requireAuth(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ ok: false, error: 'Please sign in first.' });

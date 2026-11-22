@@ -1,15 +1,39 @@
+/**
+ * server/utils/oauth.js
+ * Purpose: OAuth 2.0 helpers for Cardiff GitLab (git.cardiff.ac.uk) and GitHub.
+ * Handles provider config, PKCE-like state tokens, exchange codes, and profile fetching.
+ *
+ * Where it fits:
+ *   Used by authRoutes.js for the OAuth flow:
+ *   1. GET /api/auth/:provider → createState + buildAuthorizeUrl → redirect user
+ *   2. GET /api/auth/:provider/callback → consumeState + fetchProviderProfile + createExchangeCode → redirect to client with exchange code
+ *   3. POST /api/auth/oauth/exchange → consumeExchangeCode → returns JWT + user
+ *   State tokens (10 min TTL) prevent CSRF; exchange codes (2 min TTL) are single-use
+ *   and carry the JWT + user to the client without exposing tokens in the URL.
+ *
+ * Authorship (from git history across all team branches):
+ *   Created by c24059454 on 2026-11-19 (origin branch Daniil-Sprint2, commit "feat: add OAuth authentication support for GitHub and Cardiff GitLab")
+ *   Contributors: c24059454 (1 commit)
+ */
 // server/utils/oauth.js
 // OAuth 2.0 helpers for Cardiff GitLab (git.cardiff.ac.uk) and GitHub.
 // Uses Node's built-in fetch and short-lived in-memory state/exchange stores.
+// Created by c24059454 on 2026-11-19 (branch Daniil-Sprint2, commit "feat: add OAuth authentication support for GitHub and Cardiff GitLab")
 
 const crypto = require('crypto');
 
-const STATE_TTL_MS = 10 * 60 * 1000;
-const EXCHANGE_TTL_MS = 2 * 60 * 1000;
+// TTLs for in-memory stores (milliseconds).
+const STATE_TTL_MS = 10 * 60 * 1000;      // 10 minutes — state token for OAuth CSRF protection
+const EXCHANGE_TTL_MS = 2 * 60 * 1000;    // 2 minutes — exchange code returned to client
 
 const states = new Map();
 const exchangeCodes = new Map();
 
+/**
+ * Removes expired entries from a Map store (states or exchangeCodes).
+ * Called at the start of each create/consume operation.
+ * @param {Map} map - The Map to prune
+ */
 function pruneExpired(map) {
   const now = Date.now();
   for (const [key, value] of map.entries()) {
@@ -19,6 +43,14 @@ function pruneExpired(map) {
   }
 }
 
+/**
+ * Builds the OAuth provider configuration object from environment variables.
+ * Supports 'gitlab' (Cardiff GitLab at git.cardiff.ac.uk) and 'github'.
+ * Reads CLIENT_URL, SERVER_URL, GITLAB_BASE_URL, GITLAB_CLIENT_ID, GITLAB_CLIENT_SECRET,
+ * GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET from process.env with sensible defaults.
+ * @param {string} provider - 'gitlab' or 'github'
+ * @returns {Object|null} Config object with URLs, credentials, and metadata; null if unknown provider
+ */
 function getOAuthConfig(provider) {
   const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
   const serverUrl = (
@@ -73,6 +105,14 @@ function getOAuthConfig(provider) {
   return null;
 }
 
+/**
+ * Creates a new CSRF state token for the OAuth authorize redirect.
+ * Stores provider + returnTo ('login' or 'signup') with 10-min expiry.
+ * Single-use: consumeState() deletes it on validation.
+ * @param {string} provider - 'gitlab' or 'github'
+ * @param {string} returnTo - 'login' or 'signup' (where to send user after exchange)
+ * @returns {string} Hex-encoded random state token
+ */
 function createState(provider, returnTo = 'login') {
   pruneExpired(states);
   const state = crypto.randomBytes(24).toString('hex');
@@ -84,17 +124,32 @@ function createState(provider, returnTo = 'login') {
   return state;
 }
 
+/**
+ * Consumes and validates a state token from the OAuth callback.
+ * Deletes the state on success (single-use) or if expired/mismatched.
+ * Returns the stored { provider, returnTo } if valid, null otherwise.
+ * @param {string} state - State token from callback query
+ * @param {string} expectedProvider - 'gitlab' or 'github' (must match stored provider)
+ * @returns {Object|null} { provider, returnTo } or null if invalid/expired/wrong provider
+ */
 function consumeState(state, expectedProvider) {
   pruneExpired(states);
   if (typeof state !== 'string' || !state) return null;
   const entry = states.get(state);
-  states.delete(state);
+  states.delete(state); // single-use: always delete
   if (!entry || entry.expiresAt <= Date.now() || entry.provider !== expectedProvider) {
     return null;
   }
   return { provider: entry.provider, returnTo: entry.returnTo };
 }
 
+/**
+ * Creates a short-lived exchange code carrying the user + JWT.
+ * Returned to the client via redirect; client POSTs it to /oauth/exchange.
+ * Single-use: consumeExchangeCode() deletes it on validation.
+ * @param {Object} payload - { user: { id, email, name }, token: JWT }
+ * @returns {string} Hex-encoded random exchange code
+ */
 function createExchangeCode(payload) {
   pruneExpired(exchangeCodes);
   const code = crypto.randomBytes(24).toString('hex');
@@ -106,17 +161,29 @@ function createExchangeCode(payload) {
   return code;
 }
 
+/**
+ * Consumes and validates an exchange code from the client.
+ * Deletes the code on success (single-use) or if expired.
+ * @param {string} code - Exchange code from client POST body
+ * @returns {Object|null} { user, token } or null if invalid/expired
+ */
 function consumeExchangeCode(code) {
   pruneExpired(exchangeCodes);
   if (typeof code !== 'string' || !code) return null;
   const entry = exchangeCodes.get(code);
-  exchangeCodes.delete(code);
+  exchangeCodes.delete(code); // single-use: always delete
   if (!entry || entry.expiresAt <= Date.now()) {
     return null;
   }
   return { user: entry.user, token: entry.token };
 }
 
+/**
+ * Builds the provider's authorize URL with client_id, redirect_uri, scope, state.
+ * @param {Object} config - Provider config from getOAuthConfig()
+ * @param {string} state - CSRF state token from createState()
+ * @returns {string} Full authorize URL
+ */
 function buildAuthorizeUrl(config, state) {
   const url = new URL(config.authorizeUrl);
   url.searchParams.set('client_id', config.clientId);
@@ -127,12 +194,27 @@ function buildAuthorizeUrl(config, state) {
   return url.toString();
 }
 
+/**
+ * Builds the client-side redirect URL (hash route) with optional query params.
+ * Used after OAuth callback to send the user back to the SPA with the exchange code.
+ * @param {string} clientUrl - Base client URL (e.g. http://localhost:5173)
+ * @param {string} route - Hash route without leading # (e.g. 'login', 'signup')
+ * @param {Object} params - Query params to append
+ * @returns {string} Full client URL with hash and query
+ */
 function buildClientRedirect(clientUrl, route, params = {}) {
   const cleanRoute = String(route || 'login').replace(/^#/, '');
   const query = new URLSearchParams(params).toString();
   return query ? `${clientUrl}/#${cleanRoute}?${query}` : `${clientUrl}/#${cleanRoute}`;
 }
 
+/**
+ * Normalizes an OAuth provider's name field into a valid display name (2–60 chars).
+ * Falls back to email local-part, then 'user'.
+ * @param {string} rawName - Name from provider profile
+ * @param {string} email - Email from provider profile
+ * @returns {string} Normalized name
+ */
 function normalizeOAuthName(rawName, email) {
   const candidate = String(rawName || '').trim().slice(0, 60);
   if (candidate.length >= 2) return candidate;
@@ -141,6 +223,12 @@ function normalizeOAuthName(rawName, email) {
   return `${localPart || 'u'} user`.slice(0, 60);
 }
 
+/**
+ * Safely parses JSON from a fetch Response, returning {} on failure.
+ * Prevents crashes from non-JSON error responses (HTML error pages, etc.).
+ * @param {Response} response - Fetch Response object
+ * @returns {Promise<Object>} Parsed JSON or empty object
+ */
 async function readJsonSafe(response) {
   try {
     return await response.json();
@@ -149,6 +237,19 @@ async function readJsonSafe(response) {
   }
 }
 
+/**
+ * Exchanges the authorization code for an access token and fetches the user profile.
+ * Handles GitLab (read_user scope) and GitHub (read:user user:email) differently.
+ * For GitLab: fetches /api/v4/user, extracts email from email/commit_email/public_email.
+ * For GitHub: fetches /user, then /user/emails if profile.email is null; picks primary+verified.
+ * Throws on token exchange failure, profile fetch failure, or missing email.
+ * @param {string} provider - 'gitlab' or 'github'
+ * @param {Object} config - Provider config from getOAuthConfig()
+ * @param {string} code - Authorization code from OAuth callback
+ * @param {Function} fetchImpl - Fetch implementation (allows test injection)
+ * @returns {Promise<Object>} { providerId, name, email }
+ * @throws {Error} On token exchange failure, profile fetch failure, or missing email
+ */
 async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
   const tokenParams = new URLSearchParams({
     client_id: config.clientId,

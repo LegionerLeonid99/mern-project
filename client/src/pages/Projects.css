@@ -1,9 +1,26 @@
-/* client/src/pages/Projects.css
-   Styles that only belong to the Projects page. Everything is inside .projects-page,
-   so nothing here can change another teammate's page.
-   The colours come from the team's tokens in index.css (--bg, --text, --accent and so on),
-   so this page follows the light / dark theme toggle like every other page. */
+/**
+ * client/src/pages/Projects.css
+ * Styles that only belong to the Projects page. Everything is inside .projects-page,
+ * so nothing here can change another teammate's page.
+ * The colours come from the team's tokens in index.css (--bg, --text, --accent and so on),
+ * so this page follows the light / dark theme toggle like every other page.
+ *
+ * Fits in the app:
+ * - Scoped to .projects-page (the root wrapper in Projects.jsx).
+ * - Provides status colours (--danger, --success) that match the Kanban board (kanban.css) light/dark pattern.
+ * - Restores margins on <p> elements that index.css resets (project-meta, project-description, page-note).
+ * - Adds cursor pointers on clickable elements (buttons, links) and not-allowed on disabled buttons.
+ * - Defines the moved-flash animation for drag-and-drop reorder feedback (respects prefers-reduced-motion).
+ * - Styles the drag handle cursor states (grab/grabbing).
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Gustas Jarusevicius on 2026-11-15 (origin branch ProjectPageWeek1-Gustas, commit "Add Projects page with create, manage mode and drag reorder")
+ * Contributors:
+ *   - Gustas Jarusevicius (4 commits)
+ * Total commits touching this file: 4
+ */
 
+/* ---- Root wrapper: status colours + base typography ---- */
 .projects-page {
   /* Status colours. Same values and same light / dark pattern as the Kanban board (kanban.css). */
   --danger: #b91c1c; /* red text (errors, Delete) */
@@ -14,11 +31,13 @@
   text-align: left; /* keeps the page text on the left, like the other pages */
 }
 
+/* ---- Dark theme overrides (explicit data-theme) ---- */
 :root[data-theme='dark'] .projects-page {
   --danger: #ff5f57;
   --success: #00ed64;
 }
 
+/* ---- Dark theme overrides (system preference, when no explicit data-theme) ---- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) .projects-page {
     --danger: #ff5f57;
@@ -26,6 +45,7 @@
   }
 }
 
+/* ---- Page title (h1) ---- */
 /* index.css sets a big h1 for the whole app, so the page title is sized here instead
    (same size and weight as the Kanban board title). */
 .projects-page h1 {
@@ -39,8 +59,9 @@
   text-align: left;
 }
 
-/* The popup is a <dialog>, which index.css gives the big h2 for the whole app, so its
-   title is sized here (same size and weight as the Kanban popups). */
+/* ---- Popup dialog title (h2) ---- */
+/* index.css also sets a big h2 for the whole app, so the popup title is sized here
+   (same size and weight as the Kanban popups). */
 .projects-page dialog h2 {
   margin: 0;
   font-family: inherit;
@@ -51,6 +72,7 @@
   letter-spacing: normal;
 }
 
+/* ---- Paragraph spacing (index.css sets p { margin: 0 }) ---- */
 /* index.css also sets p { margin: 0 }, which cancels Tailwind's margin classes on <p>.
    These classes give the spacing back. */
 .projects-page .project-meta {
@@ -65,6 +87,7 @@
   margin-top: 1.25rem;
 }
 
+/* ---- Cursor styles for clickable elements ---- */
 /* The finger pointer on everything clickable (Tailwind removes it from buttons by default). */
 .projects-page button:not(:disabled),
 .projects-page a {
@@ -74,6 +97,7 @@
   cursor: not-allowed;
 }
 
+/* ---- Drag-and-drop: moved row highlight ---- */
 /* A short highlight on the project that was just moved. It fades out by itself. */
 .projects-page .moved-flash {
   animation: moved-flash 1s ease-out;
@@ -93,6 +117,7 @@
   }
 }
 
+/* ---- Drag handle cursor ---- */
 /* The dots handle shows an open hand, and a closed hand while it is being dragged. */
 .projects-page .drag-handle {
   cursor: grab;

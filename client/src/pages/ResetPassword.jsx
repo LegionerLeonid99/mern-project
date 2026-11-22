@@ -1,12 +1,47 @@
+/**
+ * client/src/pages/ResetPassword.jsx
+ * Purpose: The "Reset Password" page — lets a user set a new password using a one-time token.
+ *
+ * Where it fits:
+ *   This is a bare authentication page (route #resetpassword?token=***) rendered without
+ *   the sidebar, header, or footer (see App.jsx). It completes the single-use-token
+ *   password-reset flow by calling POST /api/auth/reset-password with the token and new
+ *   password. The token arrives in the URL hash query from the #forgot page link; if the
+ *   page is opened directly, the user can paste the token manually. On success, the
+ *   server returns a fresh JWT and the user object; this page redirects to #home.
+ *
+ * Authorship (from git history across all team branches):
+ *   Created by c24059454 on 2026-11-18 (origin branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
+ *   Contributors: c24059454 (1 commit)
+ */
 // #resetpassword?token=*** — finish a password reset.
 // The one-time token arrives in the hash query from the reset link on the
 // #forgot page; opened directly, the user can paste the token instead.
+// Reset password page — created by c24059454 on 2026-11-18 (branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
 import { useEffect, useRef, useState } from "react";
 import { resetPassword } from "../api/auth";
 
+/**
+ * Shared Tailwind class string for form inputs.
+ * Uses CSS custom properties (--border-strong, --bg, --text-h, --text, --accent)
+ * so the same class works in both light and dark themes without changes.
+ * - min-h-9: minimum height for touch-friendly targets (44px equivalent)
+ * - rounded-sm: slight border radius matching the design system
+ * - border-[var(--border-strong)]: visible border meeting 3:1 contrast
+ * - bg-[var(--bg)]: theme-aware background
+ * - text-[var(--text-h)]: high-contrast text for input values
+ * - focus-visible:outline-*: accessible focus ring using the accent color
+ */
 const inputClass =
   "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
+/**
+ * Extracts the `token` query parameter from the URL hash.
+ * The reset link format is: <origin>/<pathname>#resetpassword?token=<token>
+ * Returns empty string if no token is present.
+ * This allows the page to work both when clicked from the reset link (token in hash)
+ * and when opened directly (user pastes token manually).
+ */
 function readTokenFromHash() {
   const hash = window.location.hash || "";
   const q = hash.indexOf("?");
@@ -14,17 +49,46 @@ function readTokenFromHash() {
   return new URLSearchParams(hash.slice(q + 1)).get("token") || "";
 }
 
+/**
+ * ResetPassword component — bare authentication page rendered at route #resetpassword?token=***.
+ * No sidebar, header, or footer (App.jsx strips chrome for auth routes).
+ * Completes the single-use-token password-reset flow by calling POST /api/auth/reset-password
+ * with the token and new password.
+ * The token arrives in the URL hash query from the #forgot page link; if the page is opened
+ * directly, the user can paste the token manually.
+ * On success, the server returns a fresh JWT and the user object; this page redirects to #home.
+ */
 function ResetPassword() {
+  // Token extracted from the URL hash (if the user clicked the reset link).
+  // If empty, the user must paste the token manually in the visible token input.
   const hashToken = readTokenFromHash();
+  // Local token state — either from hash or manually entered.
   const [token, setToken] = useState(hashToken);
+  // New password entered by the user.
   const [password, setPassword] = useState("");
+  // Confirm password — must match `password` exactly.
   const [confirm, setConfirm] = useState("");
+  // Show/hide toggle for both password fields (syncs for UX).
   const [showPassword, setShowPassword] = useState(false);
+  // Loading state while the reset-password API request is in flight.
   const [busy, setBusy] = useState(false);
+  // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
+  // Ref to the password input for auto-focus on mount.
   const passwordInputRef = useRef(null);
+
+  // Focus the password field on mount for better UX.
+  // Runs once after initial render (empty dependency array).
   useEffect(() => { passwordInputRef.current?.focus(); }, []);
 
+  /**
+   * Submit handler: validates password length and match, calls the API,
+   * and on success redirects to #home (the server returns a fresh JWT).
+   * Validation rules (matching Signup):
+   * - Password must be at least 8 characters.
+   * - Password and confirm must match exactly.
+   * @param {React.FormEvent} e - Form submit event
+   */
   const submit = async (e) => {
     e.preventDefault();
     if (password.length < 8) {
@@ -38,8 +102,12 @@ function ResetPassword() {
     setBusy(true);
     setStatus("Updating your password…");
     try {
+      // Calls POST /api/auth/reset-password with { token, password }.
+      // Server validates the single-use token (hashed, 1-hour TTL), applies password rules,
+      // clears the token, and returns { user, token: newJWT }.
       const { user } = await resetPassword(token.trim(), password);
       setStatus(`Password updated. Signed in as ${user.name}. Opening home…`);
+      // Hash navigation to #home triggers App.jsx route change; JWT is stored in localStorage by api/auth.
       window.location.hash = "#home";
     } catch (error) {
       setStatus(error.message || "The reset failed. Please try again.");
@@ -50,6 +118,7 @@ function ResetPassword() {
   return (
     <div className="flex min-h-svh w-full flex-1 flex-col text-left">
       <main className="flex min-w-0 w-full flex-1 flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
+        {/* Card container using theme tokens for light/dark support */}
         <div className="w-full max-w-md rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]">
           <h1 className="text-2xl font-semibold text-[var(--text-h)]">
             Choose a new password
@@ -61,6 +130,7 @@ function ResetPassword() {
           </p>
 
           <form className="mt-5 flex flex-col gap-4" onSubmit={submit} noValidate>
+            {/* Token input — only shown when the page was opened directly (no hash token) */}
             {!hashToken && (
               <div>
                 <label htmlFor="reset-token" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
@@ -79,6 +149,8 @@ function ResetPassword() {
                 />
               </div>
             )}
+
+            {/* New password field with show/hide toggle button */}
             <div>
               <label htmlFor="reset-password" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
                 New password
@@ -130,6 +202,8 @@ function ResetPassword() {
                 </button>
               </div>
             </div>
+
+            {/* Confirm new password field — mirrors show/hide state */}
             <div>
               <label htmlFor="reset-confirm" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
                 Confirm new password
@@ -146,6 +220,7 @@ function ResetPassword() {
                 className={inputClass}
               />
             </div>
+
             <div className="flex flex-col gap-2">
               <button
                 type="submit"
@@ -163,6 +238,7 @@ function ResetPassword() {
             </div>
           </form>
 
+          {/* Status line — role="status" + aria-live="polite" for screen readers */}
           <p
             role="status"
             aria-live="polite"
