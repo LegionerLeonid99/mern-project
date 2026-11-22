@@ -11,9 +11,14 @@ import './Projects.css';
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 
+const goTo = (hash) => () => {
+  window.location.hash = hash;
+};
+
 export default function Archived() {
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false); // true while a restore is running, so it cannot be pressed twice
   const [error, setError] = useState('');
   const [message, setMessage] = useState(''); // read out by screen readers
   const [search, setSearch] = useState(''); // what is typed in the search box
@@ -21,22 +26,36 @@ export default function Archived() {
 
   // Load the archived projects once when the page opens.
   useEffect(() => {
+    let cancelled = false; // becomes true if the page is closed before the server answers
     api('/archived')
-      .then(setProjects)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .then((list) => {
+        if (!cancelled) setProjects(list);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Restore: the project goes back to the bottom of the Projects page.
-  const handleRestore = async (id) => {
+  const handleRestore = async (project) => {
+    if (busy) return;
     setError('');
+    setBusy(true);
     try {
-      await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: false }) });
-      setProjects(projects.filter((p) => p.id !== id));
-      setMessage('Project restored.');
+      await api(`/${project.id}`, { method: 'PATCH', body: JSON.stringify({ archived: false }) });
+      setProjects((current) => current.filter((p) => p.id !== project.id));
+      setMessage(`${project.name} restored.`);
       window.dispatchEvent(new Event('projectschange'));
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -51,7 +70,11 @@ export default function Archived() {
   return (
     <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
       <Breadcrumb
-        trail={[{ label: 'Projects', onClick: () => (window.location.hash = '#projects') }, { label: 'Archived' }]}
+        trail={[
+          { label: 'Home', onClick: goTo('#home') },
+          { label: 'Projects', onClick: goTo('#projects') },
+          { label: 'Archived' },
+        ]}
       />
       <h1>Archived projects</h1>
 
@@ -105,9 +128,10 @@ export default function Archived() {
               <span className="text-base text-[var(--text-h)]">{project.name}</span>
               <button
                 type="button"
-                onClick={() => handleRestore(project.id)}
+                disabled={busy}
+                onClick={() => handleRestore(project)}
                 aria-label={`Restore ${project.name}`}
-                className={`min-h-9 rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${focusRing}`}
+                className={`min-h-9 rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] disabled:opacity-60 ${focusRing}`}
               >
                 Restore
               </button>

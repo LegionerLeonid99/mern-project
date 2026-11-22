@@ -2,7 +2,7 @@
 // The Projects page: lists the logged-in user's projects, lets them create one,
 // and has a "Manage Projects" mode (edit, reorder, archive, delete).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
 import CreateProjectDialog from '../components/CreateProjectDialog';
 import ConfirmNameDialog from '../components/ConfirmNameDialog';
@@ -10,25 +10,9 @@ import ProjectPopup from '../components/ProjectPopup';
 import { api } from '../api/projects';
 import { formatDate, formatDateTime } from '../utils/formatDate';
 import { SORT_OPTIONS, SHOW_OPTIONS, INACTIVE_AFTER_DAYS, getVisibleProjects } from '../utils/projectView';
-import { PROJECT_VISITS_KEY, getProjectVisitMap } from '../utils/recentProjects';
+import { recordProjectVisit } from '../utils/recentProjects';
 import ProjectBoard from './ProjectBoard';
 import './Projects.css';
-
-function saveLocalProjectVisit(id, name) {
-  try {
-    localStorage.setItem('activeProjectId', String(id));
-    if (name) {
-      localStorage.setItem('activeProjectName', name);
-    }
-    const visitMap = getProjectVisitMap();
-    visitMap[String(id)] = Date.now();
-    localStorage.setItem(PROJECT_VISITS_KEY, JSON.stringify(visitMap));
-  } catch {
-    // ignore storage errors
-  }
-  window.dispatchEvent(new Event('activeprojectchange'));
-  window.dispatchEvent(new Event('projectvisitschange'));
-}
 
 // Tailwind classes used in several places, kept here so the JSX stays readable.
 const focusRing =
@@ -37,6 +21,30 @@ const focusRing =
 const textButton = `min-h-9 text-[var(--text-h)] hover:text-[var(--accent)] ${focusRing}`;
 // The Show and Sort by dropdowns.
 const selectClass = `min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`;
+
+// localStorage can throw (private window, storage turned off), so every use is wrapped in try / catch.
+function readActiveProjectId() {
+  try {
+    return localStorage.getItem('activeProjectId');
+  } catch {
+    return null;
+  }
+}
+
+// Saves which project the other pages (Members, Kanban...) should use.
+function rememberActiveProject(project) {
+  try {
+    localStorage.setItem('activeProjectId', project.id);
+    localStorage.setItem('activeProjectName', project.name);
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new Event('activeprojectchange'));
+}
+
+const goHome = () => {
+  window.location.hash = '#home';
+};
 
 // Small line icons (inline SVG, so no extra package). They are decoration only, so
 // aria-hidden hides them from screen readers. The buttons carry the readable names.
@@ -74,6 +82,7 @@ function ArrowIcon({ direction }) {
 export default function Projects() {
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false); // true while a save is running, so the buttons cannot be pressed twice
   const [error, setError] = useState('');
   const [message, setMessage] = useState(''); // read out by screen readers
   const [managing, setManaging] = useState(false); // true while "Manage Projects" is on
@@ -90,6 +99,7 @@ export default function Projects() {
   const [draggingId, setDraggingId] = useState(null);
   const [dropTarget, setDropTarget] = useState(null); // { id, position }: lands "before" or "after" that project
   const [movedId, setMovedId] = useState(null); // the project that was just moved, it gets a short highlight
+  const movedTimer = useRef(null); // the timer that removes the highlight again
 
   // Edit name and description (only one project at a time)
   const [editingId, setEditingId] = useState(null);
@@ -99,45 +109,52 @@ export default function Projects() {
 
   // Load the projects once when the page opens.
   useEffect(() => {
+    let cancelled = false; // becomes true if the page is closed before the server answers
     api()
       .then((list) => {
+        if (cancelled) return;
         setProjects(list);
-        if (list.length > 0) {
-          const currentId = localStorage.getItem('activeProjectId');
-          const matched = list.find((p) => p.id === currentId);
-          if (!matched) {
-            localStorage.setItem('activeProjectId', list[0].id);
-            localStorage.setItem('activeProjectName', list[0].name);
-            window.dispatchEvent(new Event('activeprojectchange'));
-          }
+        // If the remembered project is gone (or none is saved), fall back to the first one.
+        if (list.length > 0 && !list.some((p) => p.id === readActiveProjectId())) {
+          rememberActiveProject(list[0]);
         }
       })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!cancelled) setError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Runs a server action. If it fails the error message is shown at the top of the page.
-  const run = async (action, successMessage) => {
+  // Stops the highlight timer if the page is closed while it is running.
+  useEffect(() => () => clearTimeout(movedTimer.current), []);
+
+  // Runs a server action. The action returns the success message (so it can use the project's name).
+  // If it fails the error message is shown at the top of the page. busy blocks double clicks.
+  const run = async (action) => {
     setError('');
+    setBusy(true);
     try {
-      await action();
-      setMessage(successMessage);
+      setMessage(await action());
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   // Remembers which project was picked so the other pages can use it, then opens its board.
-  // It also tells the server the project was visited (used for "last visited" and sorting later).
+  // recordProjectVisit is the team's helper: it saves the active project, updates the sidebar
+  // and tells the server about the visit (used for "last visited" and sorting).
   const enterProject = (id, goToBoard = true) => {
     const picked = projects.find((p) => p.id === id);
-    saveLocalProjectVisit(id, picked?.name);
-    api(`/${id}/visit`, { method: 'POST' })
-      .then((visit) => {
-        setProjects((current) => current.map((p) => (p.id === id ? { ...p, lastVisitedAt: visit.lastVisitedAt } : p)));
-        window.dispatchEvent(new Event('projectschange'));
-      })
-      .catch((err) => console.error('Could not save the visit:', err.message)); // a failed save must not stop the user from opening the project
+    recordProjectVisit(id, picked?.name);
+    // Show the new "last visited" straight away instead of waiting for the server.
+    setProjects((current) => current.map((p) => (p.id === id ? { ...p, lastVisitedAt: new Date().toISOString() } : p)));
     if (goToBoard) {
       setSelectedId(null); // close the popup so it is not still open when we come back
       setBoardId(id);
@@ -160,9 +177,9 @@ export default function Projects() {
   // it to the bottom of the list. It throws on failure so the dialog can show the message itself.
   const handleCreate = async (fields) => {
     const created = await api('', { method: 'POST', body: JSON.stringify(fields) });
-    setProjects([...projects, created]);
+    setProjects((current) => [...current, created]);
     setShowCreate(false);
-    setMessage('Project created.');
+    setMessage(`${created.name} created.`);
     window.dispatchEvent(new Event('projectschange'));
   };
 
@@ -179,10 +196,11 @@ export default function Projects() {
     event.preventDefault();
     run(async () => {
       const updated = await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ name: editName, description: editDescription }) });
-      setProjects(projects.map((p) => (p.id === id ? updated : p)));
+      setProjects((current) => current.map((p) => (p.id === id ? updated : p)));
       setEditingId(null);
       window.dispatchEvent(new Event('projectschange'));
-    }, 'Project updated.');
+      return `${updated.name} updated.`;
+    });
   };
 
   // Shows a new order straight away, then saves it. If the server refuses, the old order comes back.
@@ -193,37 +211,40 @@ export default function Projects() {
       try {
         await api('/reorder', { method: 'PATCH', body: JSON.stringify({ ids: reordered.map((p) => p.id) }) });
         window.dispatchEvent(new Event('projectschange'));
+        return successMessage;
       } catch (err) {
         setProjects(before);
         throw err;
       }
-    }, successMessage);
+    });
   };
 
   // Highlights a project for one second after it was moved, so it is easy to see where it went.
   const showMoved = (id) => {
     setMovedId(id);
-    setTimeout(() => setMovedId(null), 1000);
+    clearTimeout(movedTimer.current); // a second move before the first highlight ended restarts it
+    movedTimer.current = setTimeout(() => setMovedId(null), 1000);
   };
 
   // Up / Down buttons: direction is -1 (up) or 1 (down). They swap two neighbours.
   // These are also the keyboard way to reorder, since dragging needs a mouse.
   const handleMove = (index, direction) => {
+    const moved = projects[index];
     const reordered = [...projects];
     [reordered[index], reordered[index + direction]] = [reordered[index + direction], reordered[index]];
-    saveOrder(reordered, 'Project moved.');
-    showMoved(reordered[index + direction].id);
+    saveOrder(reordered, `${moved.name} moved ${direction === -1 ? 'up' : 'down'}.`);
+    showMoved(moved.id);
   };
 
   // Drag and drop: the dragged project is taken out and put just before or after the target project.
-  // Which one depends on the half of the target the mouse was over (the white line shows the same place).
+  // Which one depends on the half of the target the mouse was over (the line shows the same place).
   const handleDrop = (event, targetId) => {
     event.preventDefault(); // without this the browser does not allow the drop
     const draggedId = draggingId;
     const position = dropTarget ? dropTarget.position : 'before';
     setDraggingId(null);
     setDropTarget(null);
-    if (!draggedId || draggedId === targetId) return;
+    if (!draggedId || draggedId === targetId || busy) return;
 
     const without = projects.filter((p) => p.id !== draggedId);
     const targetIndex = without.findIndex((p) => p.id === targetId);
@@ -232,25 +253,25 @@ export default function Projects() {
 
     // Nothing to save if the project was dropped back where it already was.
     if (without.every((p, i) => p.id === projects[i].id)) return;
-    saveOrder(without, 'Project moved.');
+    saveOrder(without, `${dragged.name} moved.`);
     showMoved(draggedId);
   };
 
   // Archive: hides the project from this list but keeps it in the database (see the Archived page).
   // Both this and delete throw on failure, so the confirm dialog can show the message itself.
-  const archiveProject = async (id) => {
-    await api(`/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
-    setProjects(projects.filter((p) => p.id !== id));
-    setMessage('Project archived.');
+  const archiveProject = async (project) => {
+    await api(`/${project.id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
+    setProjects((current) => current.filter((p) => p.id !== project.id));
+    setMessage(`${project.name} archived.`);
     window.dispatchEvent(new Event('projectschange'));
   };
 
   // Delete: cannot be undone.
-  const deleteProject = async (id) => {
-    await api(`/${id}`, { method: 'DELETE' });
-    setProjects(projects.filter((p) => p.id !== id));
+  const deleteProject = async (project) => {
+    await api(`/${project.id}`, { method: 'DELETE' });
+    setProjects((current) => current.filter((p) => p.id !== project.id));
     setSelectedId(null);
-    setMessage('Project deleted.');
+    setMessage(`${project.name} deleted.`);
     window.dispatchEvent(new Event('projectschange'));
   };
 
@@ -263,7 +284,7 @@ export default function Projects() {
   // Used by the popup. It throws on failure so the popup can show the message itself.
   const handleInvite = async (id, email) => {
     const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email }) });
-    setProjects(projects.map((p) => (p.id === id ? updated : p)));
+    setProjects((current) => current.map((p) => (p.id === id ? updated : p)));
     window.dispatchEvent(new Event('projectschange'));
   };
 
@@ -271,7 +292,7 @@ export default function Projects() {
   // reordering needs the full list (the search, Show and Sort by are hidden then).
   const visibleProjects = managing ? projects : getVisibleProjects(projects, { search, show, sort });
 
-  // The white line that shows where the dragged project will land (above or below this row).
+  // The line that shows where the dragged project will land (above or below this row).
   const dropLine = (id) => {
     if (!draggingId || draggingId === id || !dropTarget || dropTarget.id !== id) return '';
     return dropTarget.position === 'before'
@@ -287,7 +308,7 @@ export default function Projects() {
 
   return (
     <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
-      <Breadcrumb trail={[{ label: 'Projects' }]} />
+      <Breadcrumb trail={[{ label: 'Home', onClick: goHome }, { label: 'Projects' }]} />
 
       {/* Title on the left, the buttons on the right (like the Members page) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -322,20 +343,20 @@ export default function Projects() {
             {managing ? 'Done Managing' : 'Manage Projects'}
           </button>
 
-        {/* The create button hides while managing, like the plus buttons */}
-        {!managing && (
-          /* The words and the + are one button, so the whole thing can be clicked.
-             The icon is hidden from screen readers, so the words give the button its name. */
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            aria-haspopup="dialog"
-            className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
-          >
-            Create a New Project
-            <PlusIcon />
-          </button>
-        )}
+          {/* The create button hides while managing, like the plus buttons */}
+          {!managing && (
+            /* The words and the + are one button, so the whole thing can be clicked.
+               The icon is hidden from screen readers, so the words give the button its name. */
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              aria-haspopup="dialog"
+              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
+            >
+              Create a New Project
+              <PlusIcon />
+            </button>
+          )}
         </div>
       </div>
 
@@ -405,8 +426,8 @@ export default function Projects() {
           confirmLabel={confirming.action === 'archive' ? 'Archive project' : 'Delete project permanently'}
           danger={confirming.action === 'delete'}
           onConfirm={async () => {
-            if (confirming.action === 'archive') await archiveProject(confirming.project.id);
-            else await deleteProject(confirming.project.id);
+            if (confirming.action === 'archive') await archiveProject(confirming.project);
+            else await deleteProject(confirming.project);
             setConfirming(null);
           }}
           onClose={() => setConfirming(null)}
@@ -454,7 +475,7 @@ export default function Projects() {
                 {/* The dots handle: hold it and drag the project to a new place (manage mode only) */}
                 {managing && (
                   <span
-                    draggable
+                    draggable={!busy}
                     title="Drag to reorder"
                     onDragStart={(event) => {
                       setDraggingId(project.id);
@@ -495,7 +516,9 @@ export default function Projects() {
                       autoFocus={editField === 'description'}
                       className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
                     />
-                    <button type="submit" className={textButton}>Save</button>
+                    <button type="submit" disabled={busy} className={`${textButton} disabled:opacity-60`}>
+                      {busy ? 'Saving…' : 'Save'}
+                    </button>
                     <button type="button" onClick={() => setEditingId(null)} className={textButton}>Cancel</button>
                   </form>
                 ) : (
@@ -544,9 +567,9 @@ export default function Projects() {
               )}
             </div>
 
-            {/* You only see projects you are in, so you are always a member. Then the date and team size. */}
+            {/* The date, team size and when someone last opened it */}
             <p className="project-meta">
-              Member · Created <time dateTime={project.createdAt}>{formatDate(project.createdAt)}</time> ·{' '}
+              Created <time dateTime={project.createdAt}>{formatDate(project.createdAt)}</time> ·{' '}
               {project.members.length} {project.members.length === 1 ? 'member' : 'members'} ·{' '}
               {project.lastVisitedAt ? (
                 <>
@@ -570,19 +593,19 @@ export default function Projects() {
             )}
             {!managing && <p className="project-description">{project.description || 'No description yet.'}</p>}
 
-            {/* Manage buttons sit under the project */}
+            {/* Manage buttons sit under the project. They are disabled while a save is running. */}
             {managing && (
               <div className="mt-1 flex flex-wrap gap-4">
-                <button type="button" disabled={index === 0} onClick={() => handleMove(index, -1)} aria-label={`Move ${project.name} up`} className={`${textButton} flex items-center gap-1 disabled:opacity-40`}>
+                <button type="button" disabled={busy || index === 0} onClick={() => handleMove(index, -1)} aria-label={`Move ${project.name} up`} className={`${textButton} flex items-center gap-1 disabled:opacity-40`}>
                   Up <ArrowIcon direction="up" />
                 </button>
-                <button type="button" disabled={index === projects.length - 1} onClick={() => handleMove(index, 1)} aria-label={`Move ${project.name} down`} className={`${textButton} flex items-center gap-1 disabled:opacity-40`}>
+                <button type="button" disabled={busy || index === projects.length - 1} onClick={() => handleMove(index, 1)} aria-label={`Move ${project.name} down`} className={`${textButton} flex items-center gap-1 disabled:opacity-40`}>
                   Down <ArrowIcon direction="down" />
                 </button>
-                <button type="button" onClick={() => askToConfirm('archive', project)} aria-label={`Archive ${project.name}`} className={textButton}>Archive</button>
+                <button type="button" disabled={busy} onClick={() => askToConfirm('archive', project)} aria-label={`Archive ${project.name}`} className={`${textButton} disabled:opacity-40`}>Archive</button>
                 <button
                   type="button"
-                  disabled={!project.canDelete}
+                  disabled={busy || !project.canDelete}
                   onClick={() => askToConfirm('delete', project)}
                   aria-label={`Delete ${project.name}`}
                   className={`min-h-9 text-[var(--danger)] disabled:opacity-60 ${focusRing}`}

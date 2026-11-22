@@ -9,6 +9,10 @@ import KanbanPage from './KanbanPage';
 // The board wants members as { id, name }. Projects store { name, email, role }, so the email is the id.
 const toBoardMembers = (members) => members.map((member) => ({ id: member.email, name: member.name }));
 
+const goHome = () => {
+  window.location.hash = '#home';
+};
+
 export default function ProjectBoard({ project, onBack }) {
   return (
     <div className="flex w-full min-w-0 flex-col">
@@ -17,6 +21,7 @@ export default function ProjectBoard({ project, onBack }) {
       <div className="-mb-3 px-6">
         <Breadcrumb
           trail={[
+            { label: 'Home', onClick: goHome },
             { label: 'Projects', onClick: onBack },
             { label: project.name },
             { label: 'Kanban Board' },
