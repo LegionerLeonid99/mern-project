@@ -4,7 +4,6 @@
 
 export function describeSessionMode({ signedIn, remembered }) {
     if (!signedIn) return null;
-    return remembered
-        ? "Signed in for 30 days (stays signed in after closing this browser)"
-        : "Signed in for this browser session only (ends when this tab closes)";
+    // Minimal copy - the menu row is narrow; the parenthetical explained itself poorly (user report).
+    return remembered ? "Signed in for 30 days" : "This browser session only";
 }

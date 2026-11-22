@@ -11,13 +11,13 @@ test("signed out has no session label", () => {
 test("remembered session shows the 30-day copy", () => {
     assert.equal(
         describeSessionMode({ signedIn: true, remembered: true }),
-        "Signed in for 30 days (stays signed in after closing this browser)"
+        "Signed in for 30 days"
     );
 });
 
 test("session-only login shows the tab-close copy", () => {
     assert.equal(
         describeSessionMode({ signedIn: true, remembered: false }),
-        "Signed in for this browser session only (ends when this tab closes)"
+        "This browser session only"
     );
 });
