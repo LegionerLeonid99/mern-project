@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { authHeaders, clearSession, getSession } from "../api/auth";
+import {
+    authHeaders,
+    clearSession,
+    fetchRecentUsers,
+    getSavedAccounts,
+    getSession,
+    removeSavedAccount,
+    verifyAndSwitchAccount,
+} from "../api/auth";
+import { formatDateTime } from "../utils/formatDate";
 import { isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
 import { recordProjectVisit } from "../utils/recentProjects";
@@ -65,6 +74,16 @@ const menuItemClass =
 const focusRing =
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
+function getInitials(name, email) {
+    const parts = String(name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return String(email || "U").slice(0, 2).toUpperCase();
+}
+
 function Header({ page, currentUserRole }) {
     const [prefs] = usePreferences();
     const [profile, updateProfile] = useUserProfile();
@@ -115,11 +134,15 @@ function Header({ page, currentUserRole }) {
     }, [loadSearchProjects]);
 
     const [profileOpen, setProfileOpen] = useState(false);
-    const [activePanel, setActivePanel] = useState(null); // null | "status" | "edit"
+    const [activePanel, setActivePanel] = useState(null); // null | "status" | "edit" | "switch"
     const [statusDraftEmoji, setStatusDraftEmoji] = useState(profile.statusEmoji || "");
     const [statusDraftText, setStatusDraftText] = useState(profile.statusText || "");
     const [nameDraft, setNameDraft] = useState(profile.name);
     const [handleDraft, setHandleDraft] = useState(profile.handle);
+    const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
+    const [recentUsers, setRecentUsers] = useState([]);
+    const [switchingEmail, setSwitchingEmail] = useState("");
+    const [switchError, setSwitchError] = useState("");
 
     const inputRef = useRef(null);
     const searchWrapRef = useRef(null);
@@ -181,7 +204,11 @@ function Header({ page, currentUserRole }) {
                 const result = await response.json();
                 if (!result.ok || !Array.isArray(result.data)) return;
 
-                const actorEmail = (getSession()?.user?.email || "demo@example.com").toLowerCase();
+                const actorEmail = (getSession()?.user?.email || "").toLowerCase();
+                if (!actorEmail) {
+                    setLoadedProjectRole("");
+                    return;
+                }
                 const signedInMember = result.data.find(
                     (member) => member.email?.toLowerCase() === actorEmail
                 );
@@ -340,10 +367,56 @@ function Header({ page, currentUserRole }) {
         setActivePanel(null);
     };
 
+    useEffect(() => {
+        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const onStorage = (e) => {
+            if (!e.key || e.key === "g10.session" || e.key === "g10.savedAccounts") {
+                syncSaved();
+            }
+        };
+        window.addEventListener("sessionchange", syncSaved);
+        window.addEventListener("storage", onStorage);
+        return () => {
+            window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("storage", onStorage);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (activePanel !== "switch") return undefined;
+        const controller = new AbortController();
+        fetchRecentUsers({ limit: 5, signal: controller.signal })
+            .then((users) => setRecentUsers(users))
+            .catch(() => {});
+        return () => controller.abort();
+    }, [activePanel]);
+
     const navigateFromMenu = (hash) => {
         setProfileOpen(false);
         setActivePanel(null);
+        setSwitchError("");
         window.location.hash = hash;
+    };
+
+    const handleSwitchSaved = async (targetEmail) => {
+        setSwitchingEmail(targetEmail);
+        setSwitchError("");
+        try {
+            const result = await verifyAndSwitchAccount(targetEmail);
+            setSwitchingEmail("");
+            if (result.ok) {
+                setProfileOpen(false);
+                setActivePanel(null);
+            } else {
+                // Saved JWT expired or missing — send user to #login prefilled for re-auth.
+                setProfileOpen(false);
+                setActivePanel(null);
+                window.location.assign(`#login?email=${encodeURIComponent(targetEmail)}`);
+            }
+        } catch {
+            setSwitchingEmail("");
+            setSwitchError("Could not switch accounts right now.");
+        }
     };
 
     const now = new Date();
@@ -579,6 +652,21 @@ function Header({ page, currentUserRole }) {
                                     {profile.name}
                                 </p>
                                 <p className="truncate text-sm text-[var(--text)]">@{profile.handle}</p>
+                                {profile.email && (
+                                    <p className="mt-0.5 truncate text-xs text-[var(--text)]">
+                                        {profile.email}
+                                    </p>
+                                )}
+                                <p className="mt-1 text-xs text-[var(--text)]">
+                                    Last login:{" "}
+                                    {profile.lastLoginAt ? (
+                                        <time dateTime={profile.lastLoginAt} className="tabular-nums text-[var(--text-h)]">
+                                            {formatDateTime(profile.lastLoginAt)}
+                                        </time>
+                                    ) : (
+                                        <span>Not recorded</span>
+                                    )}
+                                </p>
                                 {(profile.statusEmoji || profile.statusText) && (
                                     <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text-h)]">
                                         {profile.statusEmoji && <span aria-hidden="true">{profile.statusEmoji}</span>}
@@ -752,6 +840,143 @@ function Header({ page, currentUserRole }) {
                                         </div>
                                     </form>
                                 )}
+
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    aria-expanded={activePanel === "switch"}
+                                    onClick={() => {
+                                        setSwitchError("");
+                                        setActivePanel((p) => (p === "switch" ? null : "switch"));
+                                    }}
+                                    className={menuItemClass}
+                                >
+                                    <svg
+                                        width={18}
+                                        height={18}
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth={1.7}
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        aria-hidden="true"
+                                        className="shrink-0 text-[var(--text)]"
+                                    >
+                                        <path d="M16 3l4 4-4 4" />
+                                        <path d="M20 7H4" />
+                                        <path d="M8 21l-4-4 4-4" />
+                                        <path d="M4 17h16" />
+                                    </svg>
+                                    <span>Switch user</span>
+                                </button>
+
+                                {activePanel === "switch" && (() => {
+                                    const currentEmail = (profile.email || "").trim().toLowerCase();
+                                    const otherSaved = savedAccounts.filter(
+                                        (acct) => (acct.user?.email || "").trim().toLowerCase() !== currentEmail
+                                    );
+                                    const savedEmails = new Set(
+                                        savedAccounts.map((acct) => (acct.user?.email || "").trim().toLowerCase())
+                                    );
+                                    const otherRecent = recentUsers.filter((u) => {
+                                        const e = (u.email || "").trim().toLowerCase();
+                                        return e && e !== currentEmail && !savedEmails.has(e);
+                                    });
+                                    return (
+                                        <div className="mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5">
+                                            {switchError && (
+                                                <p role="alert" className="text-[11px] font-medium text-[#b42318]">
+                                                    {switchError}
+                                                </p>
+                                            )}
+                                            {otherSaved.length > 0 && (
+                                                <div className="space-y-1">
+                                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                                        Saved on this browser
+                                                    </p>
+                                                    {otherSaved.map((acct) => {
+                                                        const acctEmail = acct.user.email;
+                                                        const isBusy = switchingEmail === acctEmail;
+                                                        return (
+                                                            <div key={acctEmail} className="flex items-center gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={Boolean(switchingEmail)}
+                                                                    onClick={() => handleSwitchSaved(acctEmail)}
+                                                                    className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] disabled:opacity-60 ${focusRing}`}
+                                                                >
+                                                                    <span
+                                                                        aria-hidden="true"
+                                                                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                                                                    >
+                                                                        {getInitials(acct.user.name, acctEmail)}
+                                                                    </span>
+                                                                    <span className="min-w-0 flex-1">
+                                                                        <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                                            {isBusy ? "Switching…" : acct.user.name}
+                                                                        </span>
+                                                                        <span className="block truncate text-[10px] text-[var(--text)]">
+                                                                            {acctEmail}
+                                                                        </span>
+                                                                    </span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => removeSavedAccount(acctEmail)}
+                                                                    aria-label={`Remove ${acct.user.name} from saved accounts`}
+                                                                    title="Remove saved session"
+                                                                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-xs text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                                                >
+                                                                    ×
+                                                                </button>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                            {otherRecent.length > 0 && (
+                                                <div className="space-y-1 border-t border-[var(--border)] pt-1.5">
+                                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                                        Other workspace users
+                                                    </p>
+                                                    {otherRecent.map((u) => (
+                                                        <button
+                                                            key={u.id || u.email}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                navigateFromMenu(`#login?email=${encodeURIComponent(u.email)}`)
+                                                            }
+                                                            className={`flex min-h-8 w-full items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                                                        >
+                                                            <span
+                                                                aria-hidden="true"
+                                                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
+                                                            >
+                                                                {getInitials(u.name, u.email)}
+                                                            </span>
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                                    {u.name}
+                                                                </span>
+                                                                <span className="block truncate text-[10px] text-[var(--text)]">
+                                                                    Sign in as {u.email}
+                                                                </span>
+                                                            </span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => navigateFromMenu("#login")}
+                                                className={`flex min-h-8 w-full items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 text-xs font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)] ${focusRing}`}
+                                            >
+                                                Sign in with another account
+                                            </button>
+                                        </div>
+                                    );
+                                })()}
 
                                 <button
                                     type="button"

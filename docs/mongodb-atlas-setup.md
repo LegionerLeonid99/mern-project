@@ -8,7 +8,7 @@ actually hit while bringing this app online.
 
 - The Express API in `server/` talks to Atlas with Mongoose 9. The React client
   in `client/` never touches MongoDB; it calls the API at `http://localhost:5001`.
-- Database name: `cm6311-group-10` (the part of the connection string after the
+- Database name: `group10` (the part of the connection string after the
   last `/`). Atlas creates collections on first insert, so no manual creation is
   required.
 - Collections and their models:
@@ -36,7 +36,7 @@ actually hit while bringing this app online.
 The server reads three keys (the file is git-ignored, never commit it):
 
 ```bash
-MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/cm6311-group-10
+MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/group10
 PORT=5001                                # optional, default 5001
 JWT_SECRET=<64-char hex>                 # required for login/JWT
 ```
@@ -51,7 +51,7 @@ Notes (both bit us):
 
 - Percent-encode special characters in the password inside the URI
   (for example `@` becomes `%40`, `/` becomes `%2F`).
-- Keep the database name (`/cm6311-group-10`) at the end of the URI, or the
+- Keep the database name (`/group10`) at the end of the URI, or the
   seed script and queries land in the wrong database.
 
 ## Step 3 — Seed and start
@@ -75,7 +75,7 @@ A `503` here means Mongoose is not connected (bad URI, IP not allowed, or DNS).
 
 1. In Compass, connect with the same SRV string (choose the SRV tab, so DNS
    resolution matches the server).
-2. Open database `cm6311-group-10`. You should see `users`, `projects`, `tasks`,
+2. Open database `group10`. You should see `users`, `projects`, `tasks`,
    `deliverables`.
 3. Open `users` → **Indexes** tab: there must be a unique index on `email`
    (`_1_` plus `email_1` unique). Mongoose builds it automatically on server

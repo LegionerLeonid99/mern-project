@@ -20,9 +20,16 @@
 
 /* ---- In-file attribution: core preferences page and all sections — added by c24059454, 2026-11-17 ---- */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import {
+    fetchRecentUsers,
+    getSavedAccounts,
+    removeSavedAccount,
+    verifyAndSwitchAccount,
+} from "../api/auth";
+import { formatDateTime } from "../utils/formatDate";
 import { isMac } from "../utils/platform";
-import { usePreferences } from "../utils/preferences";
+import { usePreferences, useUserProfile } from "../utils/preferences";
 
 /**
  * Shared focus ring style for interactive elements — uses the accent CSS variable so
@@ -205,6 +212,94 @@ function SwitchRow({ id, label, description, checked, onToggle }) {
     );
 }
 
+function getInitials(name, email) {
+    const parts = String(name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return String(email || "U").slice(0, 2).toUpperCase();
+}
+
+/**
+ * Editable display-name and handle form keyed by the active profile identity so
+ * switching accounts or editing from Header resets draft inputs cleanly without effects.
+ */
+function AccountProfileForm({ profile, onSave }) {
+    const [nameDraft, setNameDraft] = useState(profile.name);
+    const [handleDraft, setHandleDraft] = useState(profile.handle);
+    const [error, setError] = useState("");
+    const nameInputId = useId();
+    const handleInputId = useId();
+    const errorId = useId();
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        const trimmedName = nameDraft.trim();
+        if (trimmedName.length < 2) {
+            setError("Display name must be at least 2 characters.");
+            return;
+        }
+        setError("");
+        onSave({
+            name: trimmedName,
+            handle: handleDraft.trim().replace(/^@/, ""),
+        });
+    };
+
+    return (
+        <form onSubmit={handleSubmit} className="mt-5 border-t border-[var(--border)] pt-5" noValidate>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <label htmlFor={nameInputId} className="mb-1.5 block text-xs font-semibold text-[var(--text-h)]">
+                        Display name
+                    </label>
+                    <input
+                        id={nameInputId}
+                        type="text"
+                        value={nameDraft}
+                        onChange={(e) => {
+                            setNameDraft(e.target.value);
+                            if (error) setError("");
+                        }}
+                        maxLength={60}
+                        aria-invalid={error ? "true" : undefined}
+                        aria-describedby={error ? errorId : undefined}
+                        className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] ${focusRing}`}
+                    />
+                    {error && (
+                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[#b42318]">
+                            {error}
+                        </p>
+                    )}
+                </div>
+                <div>
+                    <label htmlFor={handleInputId} className="mb-1.5 block text-xs font-semibold text-[var(--text-h)]">
+                        Handle
+                    </label>
+                    <input
+                        id={handleInputId}
+                        type="text"
+                        value={handleDraft}
+                        onChange={(e) => setHandleDraft(e.target.value)}
+                        maxLength={40}
+                        className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] ${focusRing}`}
+                    />
+                </div>
+            </div>
+            <div className="mt-4 flex justify-end">
+                <button
+                    type="submit"
+                    className={`min-h-9 rounded-md bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 ${focusRing}`}
+                >
+                    Save profile
+                </button>
+            </div>
+        </form>
+    );
+}
+
 /**
  * Preferences page component — the #preferences hash route settings screen.
  * Consumes usePreferences() for reactive access to all stored settings (localStorage-backed).
@@ -216,13 +311,40 @@ function SwitchRow({ id, label, description, checked, onToggle }) {
  *   - statusMessage: transient toast shown after any change; announced via aria-live="polite".
  *   - headingId, landingSelectId: useId() for stable aria-labelledby / htmlFor associations.
  * Layout: single <section className="layout-container"> whose max-width is controlled by
- * prefs.layoutWidth ('fixed' → max-w-6xl, 'fluid' → max-w-full). Three card sections inside.
+ * prefs.layoutWidth ('fixed' → max-w-6xl, 'fluid' → max-w-full). Card sections inside.
  */
 function Preferences() {
     const [prefs, updatePrefs, resetPrefs] = usePreferences();
+    const [profile, updateProfile] = useUserProfile();
     const [statusMessage, setStatusMessage] = useState("");
+    const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
+    const [recentUsers, setRecentUsers] = useState([]);
+    const [switchingEmail, setSwitchingEmail] = useState("");
     const headingId = useId();
     const landingSelectId = useId();
+
+    useEffect(() => {
+        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const onStorage = (event) => {
+            if (!event.key || event.key === "g10.session" || event.key === "g10.savedAccounts") {
+                syncSaved();
+            }
+        };
+        window.addEventListener("sessionchange", syncSaved);
+        window.addEventListener("storage", onStorage);
+        return () => {
+            window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("storage", onStorage);
+        };
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetchRecentUsers({ limit: 5, signal: controller.signal })
+            .then((users) => setRecentUsers(users))
+            .catch(() => {});
+        return () => controller.abort();
+    }, []);
 
     const applyUpdate = (partial, announcement) => {
         // Merge partial preference changes, persist to localStorage, apply CSS variables to <html>,
@@ -236,6 +358,39 @@ function Preferences() {
         resetPrefs();
         setStatusMessage("Preferences reset to workspace defaults.");
     };
+
+    const handleProfileSave = (partial) => {
+        updateProfile(partial);
+        setStatusMessage("Profile details updated.");
+    };
+
+    const handleSwitchSaved = async (targetEmail, targetName) => {
+        setSwitchingEmail(targetEmail);
+        try {
+            const result = await verifyAndSwitchAccount(targetEmail);
+            setSwitchingEmail("");
+            if (result.ok) {
+                setStatusMessage(`Switched to ${result.user?.name || targetName}.`);
+            } else {
+                window.location.assign(`#login?email=${encodeURIComponent(targetEmail)}`);
+            }
+        } catch {
+            setSwitchingEmail("");
+            setStatusMessage("Could not switch accounts right now.");
+        }
+    };
+
+    const currentEmail = (profile.email || "").trim().toLowerCase();
+    const otherSavedAccounts = savedAccounts.filter(
+        (acct) => (acct.user?.email || "").trim().toLowerCase() !== currentEmail
+    );
+    const savedEmailsSet = new Set(
+        savedAccounts.map((acct) => (acct.user?.email || "").trim().toLowerCase())
+    );
+    const otherRecentUsers = recentUsers.filter((u) => {
+        const emailLower = (u.email || "").trim().toLowerCase();
+        return emailLower && emailLower !== currentEmail && !savedEmailsSet.has(emailLower);
+    });
 
     return (
         <section
@@ -305,6 +460,175 @@ function Preferences() {
                     </button>
                 </div>
             )}
+
+            {/* ---- Section 0: Account & Profile ---- */}
+            <section
+                aria-labelledby="pref-account-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 border-b border-[var(--border)] pb-4">
+                    <h2 id="pref-account-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                        Account &amp; Profile
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text)]">
+                        Signed-in account details, recent login timestamp, and personal workspace display settings.
+                    </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4">
+                    <span
+                        aria-hidden="true"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-sm font-bold text-[var(--accent)]"
+                    >
+                        {getInitials(profile.name, profile.email)}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <p className="truncate text-sm font-semibold text-[var(--text-h)]">{profile.name}</p>
+                            <span className="truncate text-xs text-[var(--text)]">@{profile.handle}</span>
+                        </div>
+                        {profile.email && (
+                            <p className="truncate text-xs text-[var(--text)]">{profile.email}</p>
+                        )}
+                        <p className="text-xs text-[var(--text)]">
+                            Last login:{" "}
+                            {profile.lastLoginAt ? (
+                                <time dateTime={profile.lastLoginAt} className="font-medium tabular-nums text-[var(--text-h)]">
+                                    {formatDateTime(profile.lastLoginAt)}
+                                </time>
+                            ) : (
+                                <span>Not recorded</span>
+                            )}
+                        </p>
+                    </div>
+                    {(profile.statusEmoji || profile.statusText) && (
+                        <p className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs text-[var(--text-h)]">
+                            {profile.statusEmoji && <span aria-hidden="true">{profile.statusEmoji}</span>}
+                            <span className="truncate">{profile.statusText}</span>
+                        </p>
+                    )}
+                </div>
+
+                <AccountProfileForm
+                    key={`${profile.email}:${profile.name}:${profile.handle}`}
+                    profile={profile}
+                    onSave={handleProfileSave}
+                />
+
+                {/* Switch user sub-block: one-click swap for saved sessions + sign-in links for other accounts */}
+                <div className="mt-5 border-t border-[var(--border)] pt-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 className="!m-0 !text-sm !font-semibold text-[var(--text-h)]">Switch user</h3>
+                            <p className="mt-0.5 text-xs text-[var(--text)]">
+                                Swap between signed-in accounts on this browser or sign in as another workspace member.
+                            </p>
+                        </div>
+                        <a
+                            href="#login"
+                            className={`inline-flex min-h-9 items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                        >
+                            Add another account
+                        </a>
+                    </div>
+
+                    {otherSavedAccounts.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                Saved on this browser
+                            </p>
+                            <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+                                {otherSavedAccounts.map((acct) => {
+                                    const acctEmail = acct.user.email;
+                                    const isBusy = switchingEmail === acctEmail;
+                                    return (
+                                        <li
+                                            key={acctEmail}
+                                            className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
+                                        >
+                                            <div className="flex min-w-0 items-center gap-2.5">
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-bold text-[var(--accent)]"
+                                                >
+                                                    {getInitials(acct.user.name, acctEmail)}
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-xs font-semibold text-[var(--text-h)]">
+                                                        {acct.user.name}
+                                                    </p>
+                                                    <p className="truncate text-[11px] text-[var(--text)]">
+                                                        {acctEmail}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="flex shrink-0 items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    disabled={Boolean(switchingEmail)}
+                                                    onClick={() => handleSwitchSaved(acctEmail, acct.user.name)}
+                                                    className={`min-h-8 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+                                                >
+                                                    {isBusy ? "Swapping…" : "Swap"}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        removeSavedAccount(acctEmail);
+                                                        setStatusMessage(`Removed ${acct.user.name} from saved accounts.`);
+                                                    }}
+                                                    className={`min-h-8 rounded-md border border-[var(--border-strong)] px-2.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                                >
+                                                    Remove
+                                                </button>
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    )}
+
+                    {otherRecentUsers.length > 0 && (
+                        <div className="mt-4 space-y-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                Other workspace users
+                            </p>
+                            <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+                                {otherRecentUsers.map((u) => (
+                                    <li
+                                        key={u.id || u.email}
+                                        className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
+                                    >
+                                        <div className="flex min-w-0 items-center gap-2.5">
+                                            <span
+                                                aria-hidden="true"
+                                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-xs font-semibold text-[var(--text-h)]"
+                                            >
+                                                {getInitials(u.name, u.email)}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="truncate text-xs font-semibold text-[var(--text-h)]">
+                                                    {u.name}
+                                                </p>
+                                                <p className="truncate text-[11px] text-[var(--text)]">
+                                                    {u.email}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <a
+                                            href={`#login?email=${encodeURIComponent(u.email)}`}
+                                            className={`inline-flex min-h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-3 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                                        >
+                                            Sign in
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                </div>
+            </section>
 
             {/* ---- Section 1: Accessibility & Contrast Themes ---- */}
             <section

@@ -19,8 +19,10 @@ export const DEFAULT_PREFERENCES = {
 };
 
 export const DEFAULT_PROFILE = {
-  name: 'Daniil Osadcenco',
-  handle: 'c24059454',
+  name: 'Guest',
+  handle: 'guest',
+  email: '',
+  lastLoginAt: null,
   statusEmoji: '',
   statusText: '',
 };
@@ -126,57 +128,95 @@ export function getSessionIdentity() {
   try {
     const user = getSession()?.user;
     if (!user || typeof user.name !== 'string' || !user.name.trim()) return null;
-    const handle = typeof user.email === 'string' ? user.email.split('@')[0].trim() : '';
-    return { name: user.name.trim(), handle: handle || DEFAULT_PROFILE.handle };
+    const email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+    const handle = email ? email.split('@')[0].trim() : '';
+    return {
+      id: user.id || user._id || '',
+      name: user.name.trim(),
+      email,
+      handle: handle || 'user',
+      lastLoginAt: user.lastLoginAt || null,
+    };
   } catch {
     return null;
   }
 }
 
+// Scope personal profile overrides per signed-in account so switching users
+// never leaks one account's edited display name/handle/status onto another.
+function profileStorageKey(identity) {
+  if (!identity) return null;
+  if (identity.email) return `${PROFILE_KEY}:${identity.email}`;
+  if (identity.id) return `${PROFILE_KEY}:${identity.id}`;
+  return null;
+}
+
 export function getUserProfile() {
-  // Signed-in users take their name/handle from the auth session (g10.session).
-  // Personal edits saved with saveUserProfile still win over the session values.
-  const identity = getSessionIdentity() || DEFAULT_PROFILE;
-  if (typeof window === 'undefined') return { ...identity, statusEmoji: '', statusText: '' };
+  // Signed-in users take their base identity (name, handle, email, lastLoginAt)
+  // from the live auth session (g10.session), with per-account overrides layered on top.
+  const identity = getSessionIdentity();
+  if (!identity) return { ...DEFAULT_PROFILE };
+  const base = { ...DEFAULT_PROFILE, ...identity };
+  if (typeof window === 'undefined') return base;
+  const storageKey = profileStorageKey(identity);
+  if (!storageKey) return base;
   try {
-    const raw = localStorage.getItem(PROFILE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         return {
-          name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : identity.name,
+          ...base,
+          name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : base.name,
           handle:
             typeof parsed.handle === 'string' && parsed.handle.trim()
               ? parsed.handle.replace(/^@/, '')
-              : identity.handle,
+              : base.handle,
           statusEmoji: typeof parsed.statusEmoji === 'string' ? parsed.statusEmoji : '',
           statusText: typeof parsed.statusText === 'string' ? parsed.statusText : '',
+          // Always reflect email and lastLoginAt from the active server session.
+          email: base.email,
+          lastLoginAt: base.lastLoginAt,
         };
       }
     }
   } catch {
     // ignore storage errors
   }
-  return { ...identity, statusEmoji: '', statusText: '' };
+  return base;
 }
 
 export function saveUserProfile(partial) {
+  const identity = getSessionIdentity();
   const current = getUserProfile();
   const merged = { ...current, ...partial };
+  const fallbackName = identity?.name || DEFAULT_PROFILE.name;
+  const fallbackHandle = identity?.handle || DEFAULT_PROFILE.handle;
   const next = {
-    name: typeof merged.name === 'string' && merged.name.trim() ? merged.name.trim() : DEFAULT_PROFILE.name,
+    ...current,
+    name: typeof merged.name === 'string' && merged.name.trim() ? merged.name.trim() : fallbackName,
     handle:
       typeof merged.handle === 'string' && merged.handle.trim()
         ? merged.handle.trim().replace(/^@/, '')
-        : DEFAULT_PROFILE.handle,
+        : fallbackHandle,
     statusEmoji: typeof merged.statusEmoji === 'string' ? merged.statusEmoji : '',
     statusText: typeof merged.statusText === 'string' ? merged.statusText.trim() : '',
+    email: identity?.email || '',
+    lastLoginAt: identity?.lastLoginAt || null,
   };
 
-  try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage errors
+  const storageKey = profileStorageKey(identity);
+  if (storageKey && typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({
+        name: next.name,
+        handle: next.handle,
+        statusEmoji: next.statusEmoji,
+        statusText: next.statusText,
+      }));
+    } catch {
+      // ignore storage errors
+    }
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('profilechange', { detail: next }));
@@ -239,14 +279,16 @@ export function useUserProfile() {
   useEffect(() => {
     const sync = () => setProfile(getUserProfile());
     const onStorage = (event) => {
-      if (!event.key || event.key === PROFILE_KEY) {
+      if (!event.key || event.key === 'g10.session' || event.key.startsWith(PROFILE_KEY)) {
         sync();
       }
     };
     window.addEventListener('profilechange', sync);
+    window.addEventListener('sessionchange', sync);
     window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('profilechange', sync);
+      window.removeEventListener('sessionchange', sync);
       window.removeEventListener('storage', onStorage);
     };
   }, []);

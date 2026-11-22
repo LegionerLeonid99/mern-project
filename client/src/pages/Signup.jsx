@@ -20,7 +20,7 @@
 // signs the new user straight in.
 
 import { useEffect, useState } from "react";
-import { fetchOAuthProviders, oauthStartUrl, saveSession, signUp } from "../api/auth";
+import { fetchOAuthProviders, getSession, oauthStartUrl, saveSession, signUp } from "../api/auth";
 
 const iconProps = {
     width: 16,
@@ -178,7 +178,13 @@ function Signup() {
             {/* Top row: workspace identity (left) + utility theme control (right). */}
             <div className="flex items-center justify-between gap-4">
                 <a
-                    href="#home"
+                    href={getSession()?.token ? "#home" : "#login"}
+                    onClick={(e) => {
+                        if (!getSession()?.token) {
+                            e.preventDefault();
+                            window.location.hash = "#login";
+                        }
+                    }}
                     className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">

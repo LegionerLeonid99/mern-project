@@ -256,17 +256,32 @@ function Menu() {
     }, [loadSidebarProjects]);
 
     // On load, check a saved token against GET /api/auth/me. This refreshes the
-    // shown user and signs the browser out automatically when the token expired.
+    // shown user (including lastLoginAt) and signs the browser out automatically when expired.
     useEffect(() => {
-        if (!getSession()?.token) return undefined;
-        const controller = new AbortController();
-        fetchMe({ signal: controller.signal })
-            .then((user) => {
-                if (!user) setSession(null);
-                else setSession((s) => (s ? { ...s, user } : s));
-            })
-            .catch(() => {}); // offline: keep the locally stored user
-        return () => controller.abort();
+        const syncSession = () => setSession(getSession());
+        const onStorage = (event) => {
+            if (!event.key || event.key === "g10.session") {
+                syncSession();
+            }
+        };
+        window.addEventListener("sessionchange", syncSession);
+        window.addEventListener("storage", onStorage);
+
+        let controller;
+        if (getSession()?.token) {
+            controller = new AbortController();
+            fetchMe({ signal: controller.signal })
+                .then((user) => {
+                    if (!user) setSession(null);
+                    else setSession(getSession());
+                })
+                .catch(() => {}); // offline: keep the locally stored user
+        }
+        return () => {
+            controller?.abort();
+            window.removeEventListener("sessionchange", syncSession);
+            window.removeEventListener("storage", onStorage);
+        };
     }, []);
 
     const navigateDashboard = (id, hash) => {

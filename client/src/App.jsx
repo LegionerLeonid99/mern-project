@@ -19,6 +19,7 @@ import TasksItems from './pages/TasksItems'
 import ForgotPassword from './pages/ForgotPassword'
 import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
+import { getSession } from './api/auth'
 import { usePreferences } from './utils/preferences'
 
 const pages = {
@@ -43,11 +44,30 @@ const pages = {
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
 const selfPaddedPages = new Set(['home', 'projects', 'archived', 'kanban', 'members', 'invitations', 'activity'])
 
+function isAuthenticated() {
+  return Boolean(getSession()?.token)
+}
+
+function getHashKey() {
+  return window.location.hash.slice(1).split('?')[0].toLowerCase()
+}
+
+// Keep protected URL hashes normalized to #login when unauthenticated without
+// altering public auth/callback routes that carry tokens or OAuth errors.
+function ensureAuthenticatedHash() {
+  const key = getHashKey()
+  if (!isAuthenticated() && !chromePages.has(key)) {
+    window.history.replaceState(null, '', '#login')
+  }
+}
+
 function resolvePageKey(fallback = 'home') {
-  const raw = window.location.hash.slice(1)
-  const key = raw.split('?')[0].toLowerCase()
-  if (!key) return fallback in pages ? fallback : 'home'
-  return key in pages ? key : 'home'
+  const key = getHashKey()
+  const resolved = !key ? (fallback in pages ? fallback : 'home') : (key in pages ? key : 'home')
+  if (!chromePages.has(resolved) && !isAuthenticated()) {
+    return 'login'
+  }
+  return resolved
 }
 
 function App() {
@@ -55,9 +75,24 @@ function App() {
   const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
 
   useEffect(() => {
-    const onHashChange = () => setPage(resolvePageKey(prefs.defaultLandingPage))
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+    ensureAuthenticatedHash()
+    const syncPage = () => {
+      ensureAuthenticatedHash()
+      setPage(resolvePageKey(prefs.defaultLandingPage))
+    }
+    const onStorage = (event) => {
+      if (!event.key || event.key === 'g10.session') {
+        syncPage()
+      }
+    }
+    window.addEventListener('hashchange', syncPage)
+    window.addEventListener('sessionchange', syncPage)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('hashchange', syncPage)
+      window.removeEventListener('sessionchange', syncPage)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [prefs.defaultLandingPage])
 
   useEffect(() => {

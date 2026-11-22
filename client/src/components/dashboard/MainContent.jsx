@@ -7,7 +7,7 @@ import AIContextPanel from './AIContextPanel';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
-import { getSessionIdentity } from '../../utils/preferences';
+import { useUserProfile } from '../../utils/preferences';
 
 /**
  * Renders the full #home dashboard body inside App.jsx's own <main>
@@ -27,9 +27,10 @@ import { getSessionIdentity } from '../../utils/preferences';
  * "Active projects" stat card.
  */
 export default function MainContent() {
-  // Greet the signed-in account (or the locally saved profile name).
-  const identity = getSessionIdentity();
-  const greetingName = (identity?.name || 'there').trim().split(/\s+/)[0];
+  // Reactively greet the signed-in account so user swaps update the banner live.
+  const [profile] = useUserProfile();
+  const displayName = profile?.name && profile.name !== 'Guest' ? profile.name : 'there';
+  const greetingName = displayName.trim().split(/\s+/)[0];
   const [invitationsDismissed, setInvitationsDismissed] = useState(false);
 
   return (

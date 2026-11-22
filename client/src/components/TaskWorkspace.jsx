@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { authHeaders } from "../api/auth";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { authHeaders, getSession } from "../api/auth";
 import { usePreferences } from "../utils/preferences";
+import { collectProjectMembers, defaultAssigneeName } from "../utils/assignees";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -35,7 +36,8 @@ const STAGE_LABELS = {
     done: "Done",
 };
 
-const ASSIGNEES = [
+// Fallback assignees used only while no database project members have loaded (offline demo).
+const DEMO_ASSIGNEES = [
     { name: "Daniil Osadcenco", initials: "DO" },
     { name: "Rhys Meredith", initials: "RM" },
     { name: "Carys Bowen", initials: "CB" },
@@ -46,17 +48,8 @@ const PRIORITIES = ["High", "Medium", "Low"];
 
 const PRIORITY_RANK = { High: 3, Medium: 2, Low: 1 };
 
-const FILTER_PRESETS = [
-    {
-        id: "preset-daniil",
-        label: "Assignee = Daniil Osadcenco",
-        tokens: [{ id: "assignee-daniil", key: "Assignee", op: "=", value: "Daniil Osadcenco", initials: "DO" }],
-    },
-    {
-        id: "preset-carys",
-        label: "Assignee = Carys Bowen",
-        tokens: [{ id: "assignee-carys", key: "Assignee", op: "=", value: "Carys Bowen", initials: "CB" }],
-    },
+// Static presets; Assignee presets are generated from real DB users in buildFilterPresets().
+const BASE_FILTER_PRESETS = [
     {
         id: "preset-high",
         label: "Priority = High",
@@ -79,15 +72,33 @@ const FILTER_PRESETS = [
     },
 ];
 
-function buildFilterOptions(projectNames) {
+// Stable slug for assignee filter ids (emails contain @/. which break DOM ids).
+function assigneeSlug(a) {
+    return String(a.email || a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+// One "Assignee = <name>" preset per real DB user, then the static presets.
+function buildFilterPresets(assignees) {
     return [
-        ...ASSIGNEES.map((a) => ({
-            id: `assignee-${a.initials.toLowerCase()}`,
+        ...assignees.map((a) => ({
+            id: `preset-assignee-${assigneeSlug(a)}`,
+            label: `Assignee = ${a.name}`,
+            tokens: [{ id: `assignee-${assigneeSlug(a)}`, key: "Assignee", op: "=", value: a.name, initials: a.initials, email: a.email || null }],
+        })),
+        ...BASE_FILTER_PRESETS,
+    ];
+}
+
+function buildFilterOptions(assignees, projectNames) {
+    return [
+        ...assignees.map((a) => ({
+            id: `assignee-${assigneeSlug(a)}`,
             group: "Assignee",
             key: "Assignee",
             op: "=",
             value: a.name,
             initials: a.initials,
+            email: a.email || null,
         })),
         ...projectNames.map((p) => ({
             id: `project-${p.toLowerCase().replace(/\s+/g, "-")}`,
@@ -350,7 +361,11 @@ function buildInitialTasks() {
 }
 
 function matchesToken(task, token, todayIso, weekEndIso) {
-    if (token.key === "Assignee") return task.assignee === token.value;
+    if (token.key === "Assignee") {
+        // DB users are stored by email; match email first, else fall back to display name.
+        if (token.email) return task.assigneeEmail ? task.assigneeEmail === token.email : task.assignee === token.value;
+        return task.assignee === token.value;
+    }
     if (token.key === "Project") return task.project === token.value;
     if (token.key === "Priority") return task.priority === token.value;
     if (token.key === "Due") {
@@ -489,9 +504,15 @@ function saveSeedTasks(list) {
     window.dispatchEvent(new Event("seedtaskschange"));
 }
 
-function mapDbTask(t, todayIso) {
+function mapDbTask(t, todayIso, members) {
     const id = String(t._id || t.id);
-    const assignee = t.assigneeUserId || "Unassigned";
+    const assigneeEmail = t.assigneeUserId || null;
+    // Resolve member emails to display names; unknown emails still show as the raw email.
+    const member =
+        assigneeEmail && Array.isArray(members)
+            ? members.find((m) => m.email && m.email.toLowerCase() === assigneeEmail.toLowerCase())
+            : null;
+    const assignee = (member && member.name) || assigneeEmail || "Unassigned";
     const status = t.status === "done" ? "closed" : "open";
     return {
         id,
@@ -504,6 +525,7 @@ function mapDbTask(t, todayIso) {
         status,
         priority: t.type === "bug" ? "High" : "Medium",
         assignee,
+        assigneeEmail,
         assigneeInitials: getInitials(assignee),
         dueDate: t.dueDate || null,
         dueNote: null,
@@ -530,6 +552,9 @@ function TaskWorkspace({
     const [seedTasks, setSeedTasks] = useState(loadSeedTasks);
     const [dbTasks, setDbTasks] = useState([]);
     const [dbProjects, setDbProjects] = useState([]);
+    // Assignee options come from real DB project members; demo list only while none are loaded.
+    const memberUsers = useMemo(() => collectProjectMembers(dbProjects), [dbProjects]);
+    const assignees = memberUsers.length > 0 ? memberUsers : DEMO_ASSIGNEES;
     const [activeTab, setActiveTab] = useState(defaultTab);
     const [tokens, setTokens] = useState(defaultTokens);
     const [searchQuery, setSearchQuery] = useState("");
@@ -544,7 +569,7 @@ function TaskWorkspace({
     const [selectedCreateProject, setSelectedCreateProject] = useState("Project A");
     const [newTitle, setNewTitle] = useState("");
     const [newPriority, setNewPriority] = useState("Medium");
-    const [newAssignee, setNewAssignee] = useState("Daniil Osadcenco");
+    const [newAssignee, setNewAssignee] = useState("");
     const [newDueDate, setNewDueDate] = useState(todayIso);
     const [titleError, setTitleError] = useState("");
 
@@ -557,6 +582,17 @@ function TaskWorkspace({
     const historyWrapRef = useRef(null);
     const addFilterWrapRef = useRef(null);
     const newTitleInputRef = useRef(null);
+
+    // No hardcoded default: the picker falls back to the signed-in user (or first real
+    // member) until the user picks someone, derived at render time — no cascade effect.
+    const sessionEmail = useMemo(
+        () => (typeof getSession()?.user?.email === "string" ? getSession().user.email : null),
+        []
+    );
+    const effectiveAssignee =
+        newAssignee && assignees.some((a) => a.name === newAssignee)
+            ? newAssignee
+            : defaultAssigneeName(assignees, sessionEmail);
 
     const sortSelectId = useId();
     const searchInputId = useId();
@@ -592,7 +628,9 @@ function TaskWorkspace({
                     const taskJson = await tasksRes.json();
                     if (taskJson.ok && taskJson.data) {
                         const apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
-                        setDbTasks(apiTasks.map((t) => mapDbTask(t, todayIso)));
+                        // Use member names from the same projects response (fresher than state).
+                        const freshMembers = collectProjectMembers(fetchedProjects);
+                        setDbTasks(apiTasks.map((t) => mapDbTask(t, todayIso, freshMembers)));
                         if (
                             fetchedProjects.length === 0 &&
                             Array.isArray(taskJson.data.projects) &&
@@ -647,7 +685,10 @@ function TaskWorkspace({
     const projectOptions = Array.from(
         new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS])
     );
-    const addFilterOptions = buildFilterOptions(projectOptions);
+    const addFilterOptions = buildFilterOptions(assignees, projectOptions);
+    // One "Assignee = <name>" preset per loaded DB user + static presets (recomputed per render,
+    // mirroring this file's non-memoized derived-data style; memoizing here trips react-hooks PMM).
+    const filterPresets = buildFilterPresets(assignees);
     const seenTaskIds = new Set(dbTasks.map((t) => t.id));
     const tasks = [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
 
@@ -817,7 +858,7 @@ function TaskWorkspace({
             newTitleInputRef.current?.focus();
             return;
         }
-        const assigneeObj = ASSIGNEES.find((a) => a.name === newAssignee) || ASSIGNEES[0];
+        const assigneeObj = assignees.find((a) => a.name === effectiveAssignee) || assignees[0] || { name: "Unassigned", initials: "UN", email: null };
         const matchedProject = dbProjects.find((p) => p.name === selectedCreateProject);
 
         try {
@@ -828,7 +869,8 @@ function TaskWorkspace({
                     title: trimmedTitle,
                     projectId: matchedProject?.id,
                     projectName: selectedCreateProject,
-                    assignee: assigneeObj.name,
+                    // Email keeps assigneeUserId in sync with /api/dashboard/my-tasks (queries by email).
+                    assignee: assigneeObj.email || assigneeObj.name,
                     dueDate: newDueDate || todayIso,
                     status: "todo",
                     type: newPriority === "High" ? "bug" : "feature",
@@ -836,7 +878,7 @@ function TaskWorkspace({
             });
             const json = await res.json();
             if (!res.ok || !json.ok) throw new Error(json.error || "Could not create task.");
-            const mapped = mapDbTask(json.data, todayIso);
+            const mapped = mapDbTask(json.data, todayIso, memberUsers);
             setDbTasks((prev) => [mapped, ...prev]);
             setNewTitle("");
             setTitleError("");
@@ -1144,12 +1186,12 @@ function TaskWorkspace({
                                 </label>
                                 <select
                                     id={newAssigneeId}
-                                    value={newAssignee}
+                                    value={effectiveAssignee}
                                     onChange={(e) => setNewAssignee(e.target.value)}
                                     className="min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
-                                    {ASSIGNEES.map((a) => (
-                                        <option key={a.name} value={a.name}>
+                                    {assignees.map((a) => (
+                                        <option key={a.email || a.name} value={a.name}>
                                             {a.name}
                                         </option>
                                     ))}
@@ -1330,7 +1372,7 @@ function TaskWorkspace({
                                         <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                             Recent searches
                                         </p>
-                                        {FILTER_PRESETS.map((preset) => (
+                                        {filterPresets.map((preset) => (
                                             <button
                                                 key={preset.id}
                                                 type="button"
@@ -1613,11 +1655,12 @@ function TaskWorkspace({
                                                         type="button"
                                                         onClick={() =>
                                                             upsertToken({
-                                                                id: `assignee-${task.assigneeInitials.toLowerCase()}`,
+                                                                id: `assignee-${(task.assigneeEmail || task.assignee).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
                                                                 key: "Assignee",
                                                                 op: "=",
                                                                 value: task.assignee,
                                                                 initials: task.assigneeInitials,
+                                                                email: task.assigneeEmail || null,
                                                             })
                                                         }
                                                         title={`Filter by ${task.assignee}`}

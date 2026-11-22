@@ -149,24 +149,19 @@ export default function KanbanDemo() {
   const activeProjectId = activeDbProject ? activeDbProject.id : fallbackProject.id;
   const activeProjectName = activeDbProject ? activeDbProject.name : fallbackProject.name;
 
-  // Merge project members (from API, using email as id) with fallback demo members,
-  // deduplicating by id so demo members fill gaps when project has fewer members.
-  const projectMembers = (activeDbProject?.members || []).map((m) => ({
-    id: m.email || m.name,
-    name: m.name,
-  }));
-  const seenIds = new Set(projectMembers.map((m) => m.id));
-  const mergedMembers = [
-    ...projectMembers,
-    ...fallbackMembers.filter((m) => !seenIds.has(m.id)),
-  ];
+  // Members come from the active DB project only — a 1-member project must not be
+  // padded with fake demo assignees. Demo members apply solely to the pure-offline
+  // fallback project (no DB project loaded at all).
+  const projectMembers = activeDbProject
+    ? (activeDbProject.members || []).map((m) => ({ id: m.email || m.name, name: m.name }))
+    : fallbackMembers;
 
   // Render the full KanbanPage with resolved project + merged members + project list for switcher.
   return (
     <KanbanPage
       projectId={activeProjectId}
       projectName={activeProjectName}
-      members={mergedMembers}
+      members={projectMembers}
       projects={projects}
       onSelectProject={handleSelectProject}
     />
