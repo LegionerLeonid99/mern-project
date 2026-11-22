@@ -60,3 +60,18 @@ test('defaultAssigneeName prefers the member matching the session email', () => 
   assert.equal(defaultAssigneeName(members, 'nobody@example.com'), 'Carys Bowen');
   assert.equal(defaultAssigneeName([], 'x@y.com'), '');
 });
+
+test("defaultAssigneeName tolerates members without an email (demo fallback list)", () => {
+    const demo = [{ name: "Daniil Osadcenco" }, { name: "Rhys Meredith" }];
+    // Signed-in user not in the list must not throw on the missing email fields.
+    assert.equal(defaultAssigneeName(demo, "someone@cardiff.ac.uk"), "Daniil Osadcenco");
+    assert.equal(defaultAssigneeName(demo, null), "Daniil Osadcenco");
+});
+
+test("defaultAssigneeName still matches the signed-in user by email", () => {
+    const list = [
+        { name: "Amy Anderson", email: "amy@cardiff.ac.uk" },
+        { name: "No-Email Nick" },
+    ];
+    assert.equal(defaultAssigneeName(list, "AMY@cardiff.ac.uk"), "Amy Anderson");
+});

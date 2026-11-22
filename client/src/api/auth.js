@@ -153,15 +153,51 @@ export function switchAccount(email) {
 }
 
 // Switch to a saved account and confirm its JWT against /api/auth/me (refreshing lastLoginAt).
+// Dispatches 'userswitch' lifecycle events ('loading' -> 'phase-in' | 'idle') so App.jsx
+// can show the transition overlay and phase in the incoming user's workspace.
 export async function verifyAndSwitchAccount(email) {
-  const switched = switchAccount(email);
-  if (!switched) return { ok: false, notFound: true, email };
-  const freshUser = await fetchMe();
-  if (!freshUser) return { ok: false, expired: true, email };
+  const normalized = normalizeEmail(email);
+  const target = getSavedAccounts().find((entry) => normalizeEmail(entry?.user?.email) === normalized);
+  if (!target) return { ok: false, notFound: true, email };
+
+  const targetName = target.user?.name || email;
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('projectschange'));
+    window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'loading', email, name: targetName } }));
   }
-  return { ok: true, user: freshUser };
+
+  try {
+    const switched = switchAccount(email);
+    if (!switched) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+      }
+      return { ok: false, notFound: true, email };
+    }
+
+    // Hold the transition overlay briefly so the switch feels intentional rather than flickering.
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
+    const [freshUser] = await Promise.all([fetchMe(), minDelay]);
+
+    if (!freshUser) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+      }
+      return { ok: false, expired: true, email };
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('projectschange'));
+      window.dispatchEvent(
+        new CustomEvent('userswitch', { detail: { phase: 'phase-in', email, name: freshUser.name } })
+      );
+    }
+    return { ok: true, user: freshUser };
+  } catch (error) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+    }
+    throw error;
+  }
 }
 
 // Headers for fetch calls that should run as the signed-in user.

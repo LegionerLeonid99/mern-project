@@ -58,6 +58,10 @@ export function collectProjectMembers(projects) {
 export function defaultAssigneeName(members, sessionEmail) {
   if (!Array.isArray(members) || members.length === 0) return '';
   const target = typeof sessionEmail === 'string' ? sessionEmail.trim().toLowerCase() : '';
-  const match = target ? members.find((m) => m.email.toLowerCase() === target) : null;
-  return (match || members[0]).name;
+  // Members without an email (e.g. the offline demo fallback list) must not throw.
+  const match = target
+    ? members.find((m) => (typeof m.email === 'string' ? m.email.toLowerCase() : '') === target)
+    : null;
+  const chosen = match || members[0];
+  return chosen?.name || '';
 }

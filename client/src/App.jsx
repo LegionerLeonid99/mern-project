@@ -3,6 +3,7 @@ import Menu from './components/Menu'
 import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
+import UserSwitchOverlay from './components/UserSwitchOverlay'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
@@ -73,6 +74,30 @@ function resolvePageKey(fallback = 'home') {
 function App() {
   const [prefs] = usePreferences()
   const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
+  const [switchState, setSwitchState] = useState({ phase: 'idle', name: '' })
+
+  useEffect(() => {
+    let phaseInTimer = null
+    const onUserSwitch = (event) => {
+      const detail = event?.detail || {}
+      const nextPhase = detail.phase || 'idle'
+      if (phaseInTimer) {
+        window.clearTimeout(phaseInTimer)
+        phaseInTimer = null
+      }
+      setSwitchState({ phase: nextPhase, name: detail.name || '' })
+      if (nextPhase === 'phase-in') {
+        phaseInTimer = window.setTimeout(() => {
+          setSwitchState({ phase: 'idle', name: '' })
+        }, 400)
+      }
+    }
+    window.addEventListener('userswitch', onUserSwitch)
+    return () => {
+      if (phaseInTimer) window.clearTimeout(phaseInTimer)
+      window.removeEventListener('userswitch', onUserSwitch)
+    }
+  }, [])
 
   useEffect(() => {
     ensureAuthenticatedHash()
@@ -146,16 +171,17 @@ function App() {
 
   if (chromeHidden) {
     return (
-      <div className="flex min-h-svh w-full flex-1 flex-col text-left">
+      <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
         <main className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
           <Page />
         </main>
+        {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
       </div>
     )
   }
 
   return (
-    <div className="flex min-h-svh w-full flex-1 flex-col text-left">
+    <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
       <div className="flex min-h-0 w-full flex-1">
         <Menu />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -166,6 +192,7 @@ function App() {
         </div>
       </div>
       <Footer />
+      {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
     </div>
   )
 }
