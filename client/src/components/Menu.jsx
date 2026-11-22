@@ -140,6 +140,7 @@ const HASH_TO_ACTIVE = {
     home: "home",
     projects: "projects",
     archived: "projects",
+    prompts: "projects",
     kanban: "kanban",
     tasksitems: "tasksitems",
     tasksdone: "tasksdone",
