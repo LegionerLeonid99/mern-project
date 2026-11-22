@@ -5,6 +5,7 @@ import {
     fetchRecentUsers,
     getSavedAccounts,
     getSession,
+    isSessionRemembered,
     removeSavedAccount,
     verifyAndSwitchAccount,
 } from "../api/auth";
@@ -12,6 +13,7 @@ import { formatDateTime } from "../utils/formatDate";
 import { isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
 import { initialsFor } from "../utils/assignees";
+import { describeSessionMode } from "../utils/sessionStatus";
 import { recordProjectVisit } from "../utils/recentProjects";
 
 const API_BASE = (
@@ -141,6 +143,11 @@ function Header({ page, currentUserRole }) {
     const [nameDraft, setNameDraft] = useState(profile.name);
     const [handleDraft, setHandleDraft] = useState(profile.handle);
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
+    // Which storage tier holds g10.session: localStorage = 30-day session,
+    // sessionStorage = ends when the tab closes. Label shown in the account menu.
+    const [sessionMode, setSessionMode] = useState(() =>
+        describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
+    );
     const [recentUsers, setRecentUsers] = useState([]);
     const [switchingEmail, setSwitchingEmail] = useState("");
     const [switchError, setSwitchError] = useState("");
@@ -369,7 +376,12 @@ function Header({ page, currentUserRole }) {
     };
 
     useEffect(() => {
-        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const syncSaved = () => {
+            setSavedAccounts(getSavedAccounts());
+            setSessionMode(
+                describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
+            );
+        };
         const onStorage = (e) => {
             if (!e.key || e.key === "g10.session" || e.key === "g10.savedAccounts") {
                 syncSaved();
@@ -657,6 +669,9 @@ function Header({ page, currentUserRole }) {
                                         <span>Not recorded</span>
                                     )}
                                 </p>
+                                {sessionMode && (
+                                    <p className="mt-1 text-xs text-[var(--text)]">{sessionMode}</p>
+                                )}
                                 {(profile.statusEmoji || profile.statusText) && (
                                     <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text-h)]">
                                         {profile.statusEmoji && <span aria-hidden="true">{profile.statusEmoji}</span>}

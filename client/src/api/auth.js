@@ -89,7 +89,7 @@ export function getSession() {
   }
 }
 
-function isSessionRemembered() {
+export function isSessionRemembered() {
   try {
     return Boolean(window.localStorage.getItem(SESSION_KEY));
   } catch {
