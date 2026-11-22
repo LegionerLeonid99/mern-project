@@ -11,6 +11,7 @@ import {
 import { formatDateTime } from "../utils/formatDate";
 import { isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
+import { initialsFor } from "../utils/assignees";
 import { recordProjectVisit } from "../utils/recentProjects";
 
 const API_BASE = (
@@ -613,23 +614,12 @@ function Header({ page, currentUserRole }) {
                         title={`${profile.name} (@${profile.handle})`}
                         className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-[var(--accent)] transition-colors hover:border-[var(--accent)] ${focusRing}`}
                     >
-                        <svg
-                            width={22}
-                            height={22}
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            aria-hidden="true"
-                            className="h-7 w-7 rounded-full"
-                        >
-                            <circle cx="12" cy="12" r="11" fill="var(--accent-bg)" />
-                            <circle cx="12" cy="9" r="3.6" fill="var(--accent)" />
-                            <path
-                                d="M5.5 19.2c1.4-3 4-4.5 6.5-4.5s5.1 1.5 6.5 4.5"
-                                stroke="var(--accent)"
-                                strokeWidth="2.2"
-                                strokeLinecap="round"
-                            />
-                        </svg>
+                        {/* Initials avatar — same 1-2 letter rule + accent tokens as the
+                            sidebar footer and login cards; the button's aria-label/title
+                            already announce identity for screen readers. */}
+                        <span aria-hidden="true" className="text-[13px] font-bold leading-none tracking-wide">
+                            {initialsFor(profile.name)}
+                        </span>
                         {(profile.statusEmoji || profile.statusText) && (
                             <span
                                 aria-hidden="true"
