@@ -114,6 +114,15 @@ const logOutIcon = (
     </svg>
 );
 
+// Lucide-style "archive" box icon for the Archived projects nav item.
+const archivedIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <rect width="20" height="5" x="2" y="3" rx="1" />
+        <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+        <path d="M10 12h4" />
+    </svg>
+);
+
 const FALLBACK_PROJECTS = [
     { id: "project-a", name: "Project A", badge: "A" },
     { id: "project-b", name: "Project B", badge: "B" },
@@ -127,6 +136,8 @@ const dashboardNavItems = [
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
     { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    // Workspace-level: archived projects live outside any selected project.
+    { id: "archived", hash: "#archived", label: "Archived", icon: archivedIcon },
 ];
 
 const projectNavItems = [
@@ -139,7 +150,8 @@ const HASH_TO_ACTIVE = {
     "": "home",
     home: "home",
     projects: "projects",
-    archived: "projects",
+    // Own sidebar entry (aria-current on "Archived"), not on "Projects".
+    archived: "archived",
     kanban: "kanban",
     tasksitems: "tasksitems",
     tasksdone: "tasksdone",
