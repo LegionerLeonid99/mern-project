@@ -13,6 +13,7 @@ import Members from './pages/Members'
 import Preferences from './pages/Preferences'
 import Projects from './pages/Projects'
 import Archived from './pages/Archived'
+import Setup from './pages/Setup'
 import Signup from './pages/Signup'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
@@ -32,6 +33,7 @@ const pages = {
   resetpassword: ResetPassword,
   projects: Projects,
   archived: Archived,
+  setup: Setup,
   kanban: KanbanDemo,
   members: Members,
   invitations: Invitations,
@@ -122,7 +124,12 @@ function App() {
 
   useEffect(() => {
     if (!prefs.allowShortcuts || chromePages.has(page)) return
+    // Mobile layouts (< lg / 1024px) ignore keyboard shortcuts unless the
+    // 'Keyboard shortcuts on mobile' accessibility preference is enabled.
+    const mobileQuery = window.matchMedia('(max-width: 1023.98px)')
+    const shortcutsAllowed = () => !mobileQuery.matches || prefs.mobileShortcuts
     const onKeyDown = (event) => {
+      if (!shortcutsAllowed()) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       const target = event.target
       if (
@@ -163,7 +170,7 @@ function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [prefs.allowShortcuts, page])
+  }, [prefs.allowShortcuts, prefs.mobileShortcuts, page])
 
   const Page = pages[page] || Home
   // Login, signup, forgot, resetpassword are standalone full-viewport pages: no sidebar, header, or footer.

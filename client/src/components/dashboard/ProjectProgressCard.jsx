@@ -25,6 +25,7 @@ const FALLBACK_PROJECTS = [
 
 export default function ProjectProgressCard() {
   const [projects, setProjects] = useState([]);
+  const [apiConnected, setApiConnected] = useState(false);
 
   const loadProjects = useCallback(async (signal) => {
     try {
@@ -34,6 +35,7 @@ export default function ProjectProgressCard() {
       });
       const json = await response.json();
       if (response.ok && json.ok && Array.isArray(json.data)) {
+        setApiConnected(true);
         setProjects(
           json.data.map((p, idx) => {
             const total = p.stats?.total || 0;
@@ -63,14 +65,16 @@ export default function ProjectProgressCard() {
     const onRefresh = () => loadProjects();
     window.addEventListener('projectschange', onRefresh);
     window.addEventListener('taskschange', onRefresh);
+    window.addEventListener('sessionchange', onRefresh);
     return () => {
       controller.abort();
       window.removeEventListener('projectschange', onRefresh);
       window.removeEventListener('taskschange', onRefresh);
+      window.removeEventListener('sessionchange', onRefresh);
     };
   }, [loadProjects]);
 
-  const items = projects.length > 0 ? projects : FALLBACK_PROJECTS;
+  const items = projects.length > 0 ? projects : (apiConnected ? [] : FALLBACK_PROJECTS);
 
   return (
     <section aria-label="Project progress" style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%)', borderRadius: 10, padding: '18px 18px 6px' }}>
@@ -81,7 +85,21 @@ export default function ProjectProgressCard() {
       <p style={{ margin: '0 0 14px', fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>Your active workspaces</p>
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 20 }}>
-        {items.map((project) => (
+        {apiConnected && items.length === 0 ? (
+          <div style={{ padding: '12px 0 16px' }}>
+            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#fff' }}>No projects yet</p>
+            <p style={{ margin: '4px 0 12px', fontSize: 12, color: 'rgba(255,255,255,0.65)' }}>
+              Create your first project to start tracking progress here.
+            </p>
+            <a
+              href="#setup"
+              style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreenBright, textDecoration: 'underline' }}
+            >
+              Create your first project →
+            </a>
+          </div>
+        ) : (
+          items.map((project) => (
           <a
             key={project.id || project.name}
             href="#kanban"
@@ -111,7 +129,8 @@ export default function ProjectProgressCard() {
               <div style={{ height: '100%', width: `${project.percent}%`, borderRadius: 3, background: project.color }} />
             </div>
           </a>
-        ))}
+          ))
+        )}
       </div>
     </section>
   );

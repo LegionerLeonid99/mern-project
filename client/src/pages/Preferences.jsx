@@ -322,6 +322,7 @@ function Preferences() {
     const [switchingEmail, setSwitchingEmail] = useState("");
     const headingId = useId();
     const landingSelectId = useId();
+    const mobileTextSelectId = useId();
 
     useEffect(() => {
         const syncSaved = () => setSavedAccounts(getSavedAccounts());
@@ -822,7 +823,7 @@ function Preferences() {
                     <SwitchRow
                         id="pref-allow-shortcuts"
                         label="Allow keyboard shortcuts"
-                        description="Enable global shortcuts for workspace search, quick route jumping, and creating Kanban tasks."
+                        description="Enable global shortcuts for workspace search, quick route jumping, and creating Kanban tasks. Mobile (< 1024px) behaviour is configured separately in Mobile & Touch Layout below."
                         checked={prefs.allowShortcuts}
                         onToggle={(val) =>
                             applyUpdate(
@@ -835,7 +836,7 @@ function Preferences() {
                     {/* Shortcuts Reference Table */}
                     <div className="py-4">
                         {/* Table rows dimmed via opacity-60 when allowShortcuts=false; headings remain visible for reference */}
-                        <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                        <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg)]">
                             <table className="w-full border-collapse text-left text-xs">
                                 <thead>
                                     <tr className="border-b border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)]">
@@ -1097,6 +1098,81 @@ function Preferences() {
                             )
                         }
                     />
+                </div>
+            </section>
+
+            {/* ---- Section 4: Mobile & Touch Layout ----
+                All three settings only apply below the lg (1024px) breakpoint:
+                mobileShortcuts gates the keydown guards in App.jsx/Header.jsx,
+                largeTapTargets + mobileTextScale drive the < 1024px media-query
+                rules in index.css via data attributes on <html>. */}
+            <section
+                aria-labelledby="pref-mobile-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 border-b border-[var(--border)] pb-4">
+                    <h2 id="pref-mobile-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                        Mobile &amp; Touch Layout
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text)]">
+                        Accessibility options for narrow (&lt; 1024px) mobile layouts — they never change the desktop workspace.
+                    </p>
+                </div>
+
+                <div className="divide-y divide-[var(--border)]">
+                    <SwitchRow
+                        id="pref-mobile-shortcuts"
+                        label="Keyboard shortcuts on mobile"
+                        description="Off by default so phones and touch devices ignore the keyboard shortcuts. Turn on for phones and tablets with a physical keyboard; desktop always follows the main shortcuts setting above."
+                        checked={prefs.mobileShortcuts}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { mobileShortcuts: val },
+                                val
+                                    ? "Keyboard shortcuts enabled on mobile layouts."
+                                    : "Keyboard shortcuts disabled on mobile layouts."
+                            )
+                        }
+                    />
+                    <SwitchRow
+                        id="pref-large-tap-targets"
+                        label="Extra-large tap targets"
+                        description="Raise the minimum tap area of buttons, menus, and form fields to 44px on mobile (WCAG 2.5.5 AAA target size). Checkboxes and radios scale to 28px."
+                        checked={prefs.largeTapTargets}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { largeTapTargets: val },
+                                val
+                                    ? "Extra-large tap targets enabled on mobile."
+                                    : "Extra-large tap targets disabled on mobile."
+                            )
+                        }
+                    />
+                    {/* Mobile text scale stored as prefs.mobileTextScale; applied via html font-size below lg */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 pt-4">
+                        <div className="min-w-0 flex-1">
+                            <label
+                                htmlFor={mobileTextSelectId}
+                                className="block text-sm font-semibold text-[var(--text-h)]"
+                            >
+                                Mobile text size
+                            </label>
+                            <p className="mt-0.5 text-xs text-[var(--text)]">
+                                Enlarge the base text size for mobile layouts — scales the whole mobile interface by about 10%.
+                            </p>
+                        </div>
+                        <select
+                            id={mobileTextSelectId}
+                            value={prefs.mobileTextScale}
+                            onChange={(e) =>
+                                applyUpdate({ mobileTextScale: e.target.value }, "Mobile text size updated.")
+                            }
+                            className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--text-h)] ${focusRing}`}
+                        >
+                            <option value="default">Standard</option>
+                            <option value="large">Large (+10%)</option>
+                        </select>
+                    </div>
                 </div>
             </section>
         </section>

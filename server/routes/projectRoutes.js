@@ -244,6 +244,21 @@ router.get('/archived', async (req, res) => {
   res.json({ ok: true, data: projects.map((p) => formatProject(p, counts.get(String(p._id)))) });
 });
 
+// GET /api/projects/onboarding : returns whether the signed-in user belongs to any active project.
+// Used by the new-user setup prompt (#setup / #home / #projects / #kanban) to ask the user
+// to create their first real project instead of showing fake demo projects.
+router.get('/onboarding', async (req, res) => {
+  if (!req.user) {
+    throw httpError(401, 'Sign in to check onboarding status.');
+  }
+  const email = String(req.user.email || '').trim().toLowerCase();
+  const ownProjectCount = await Project.countDocuments({
+    archived: { $ne: true },
+    'members.email': email,
+  });
+  res.json({ ok: true, data: { needsSetup: ownProjectCount === 0, ownProjectCount } });
+});
+
 // POST /api/projects : create a project. The creator becomes the owner.
 // The body can also hold invites: a list of emails to invite straight away (no email is sent yet).
 // Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)

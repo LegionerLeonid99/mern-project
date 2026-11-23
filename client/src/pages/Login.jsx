@@ -312,10 +312,12 @@ function Login() {
 
     return (
         <div className="grid w-full flex-1 items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
-            {/* ---- Section: Left welcome & value-proposition panel (AnchorFlow reference) ---- */}
+            {/* ---- Section: Left welcome & value-proposition panel (AnchorFlow reference) ----
+                Desktop-only: hidden below lg so mobile users land straight on the sign-in
+                section, which already carries its own KARDEX logo. */}
             <aside
                 aria-label="Workspace overview"
-                className="flex w-full flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8 lg:p-10"
+                className="hidden w-full flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8 lg:flex lg:p-10"
             >
                 <a
                     href={logoHref}
@@ -580,7 +582,9 @@ function Login() {
                             </div>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
+                            {/* Label wraps the input (implicit association, no htmlFor needed) so the
+                                16px checkbox gets a >=36px tall tap target — WCAG 2.2 target size. */}
+                            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2.5">
                                 <input
                                     id="login-remember"
                                     type="checkbox"
@@ -588,10 +592,10 @@ function Login() {
                                     onChange={(e) => setRemember(e.target.checked)}
                                     className="h-4 w-4 accent-[var(--accent)]"
                                 />
-                                <label htmlFor="login-remember" className="text-sm text-[var(--text)]">
+                                <span className="text-sm text-[var(--text)]">
                                     Remember for 30 days
-                                </label>
-                            </div>
+                                </span>
+                            </label>
                             <a
                                 href="#forgot"
                                 className="inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"

@@ -29,6 +29,7 @@ const API_BASE = (
 
 const pageMeta = {
     home: { crumb: "Home", blurb: "Workspace overview." },
+    setup: { crumb: "Workspace Setup", blurb: "Create your first project to get started." },
     login: { crumb: "Login", blurb: "Sign in to KARDEX." },
     projects: { crumb: "Projects", blurb: "All projects in this workspace." },
     archived: { crumb: "Archived", blurb: "Archived projects you can restore anytime." },
@@ -94,8 +95,21 @@ function Header({ page, currentUserRole }) {
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
     const [dbProjects, setDbProjects] = useState([]);
+    const [projectsApiConnected, setProjectsApiConnected] = useState(false);
     const [isMemberProfile, setIsMemberProfile] = useState(false);
     const [loadedProjectRole, setLoadedProjectRole] = useState("");
+
+    // Mobile sidebar drawer mirror: Menu.jsx owns the drawer, this header owns
+    // the hamburger trigger; they sync through custom window events.
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+    useEffect(() => {
+        const onMobileNavChange = (event) => setMobileNavOpen(Boolean(event?.detail?.open));
+        window.addEventListener("cm6311:mobilenavchange", onMobileNavChange);
+        return () => window.removeEventListener("cm6311:mobilenavchange", onMobileNavChange);
+    }, []);
+
+    const toggleMobileNav = () => window.dispatchEvent(new Event("cm6311:mobilenavtoggle"));
 
     const loadSearchProjects = useCallback(async (signal) => {
         try {
@@ -105,6 +119,7 @@ function Header({ page, currentUserRole }) {
             });
             const json = await response.json();
             if (response.ok && json.ok && Array.isArray(json.data)) {
+                setProjectsApiConnected(true);
                 setDbProjects(
                     json.data.map((p) => ({
                         id: p.id,
@@ -130,9 +145,11 @@ function Header({ page, currentUserRole }) {
         });
         const onRefresh = () => loadSearchProjects();
         window.addEventListener("projectschange", onRefresh);
+        window.addEventListener("sessionchange", onRefresh);
         return () => {
             controller.abort();
             window.removeEventListener("projectschange", onRefresh);
+            window.removeEventListener("sessionchange", onRefresh);
         };
     }, [loadSearchProjects]);
 
@@ -257,8 +274,14 @@ function Header({ page, currentUserRole }) {
             : pageMeta[page] || pageMeta.home;
 
     useEffect(() => {
+        // ⌘K/Ctrl+K mirrors the App-level shortcut policy: on mobile layouts
+        // (< lg) it only fires when the 'Keyboard shortcuts on mobile'
+        // accessibility preference is enabled.
+        const mobileQuery = window.matchMedia("(max-width: 1023.98px)");
+        const shortcutsActive = () =>
+            prefs.allowShortcuts && (!mobileQuery.matches || prefs.mobileShortcuts);
         const onKeyDown = (e) => {
-            if (prefs.allowShortcuts) {
+            if (shortcutsActive()) {
                 const hasModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
                 if (hasModifier && !e.altKey && e.key.toLowerCase() === "k") {
                     e.preventDefault();
@@ -298,11 +321,11 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("mousedown", onMouseDown);
         };
-    }, [prefs.allowShortcuts, profileOpen]);
+    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen]);
 
     const searchableItems = [
         ...baseSearchableItems,
-        ...(dbProjects.length > 0 ? dbProjects : fallbackSearchProjects),
+        ...(dbProjects.length > 0 ? dbProjects : (projectsApiConnected ? [] : fallbackSearchProjects)),
     ];
 
     const trimmedQuery = query.trim();
@@ -446,7 +469,32 @@ function Header({ page, currentUserRole }) {
     });
 
     return (
-        <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-6 py-2.5 md:px-8">
+        <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
+            {/* Hamburger trigger for the mobile sidebar drawer (Menu.jsx).
+                Only shown below lg; at lg+ the persistent rail is visible. */}
+            <button
+                type="button"
+                id="mobile-nav-trigger"
+                onClick={toggleMobileNav}
+                aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+                aria-expanded={mobileNavOpen}
+                aria-haspopup="dialog"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] lg:hidden"
+            >
+                <svg
+                    width={18}
+                    height={18}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                >
+                    {mobileNavOpen ? <path d="M18 6 6 18M6 6l12 12" /> : <path d="M3 6h18M3 12h18M3 18h18" />}
+                </svg>
+            </button>
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-left">
                 <nav aria-label="Breadcrumb">
                     <span
@@ -468,7 +516,8 @@ function Header({ page, currentUserRole }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-                <div ref={searchWrapRef} className="relative">
+                {/* Workspace search is desktop-only; hidden below lg alongside the drawer-based nav. */}
+                <div ref={searchWrapRef} className="relative hidden lg:block">
                     <form
                         role="search"
                         aria-label="Workspace search"

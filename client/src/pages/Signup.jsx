@@ -21,6 +21,7 @@
 
 import { useEffect, useState } from "react";
 import { fetchOAuthProviders, getSession, oauthStartUrl, saveSession, signUp } from "../api/auth";
+import kardexLogo from "../assets/kardex-logo.png";
 
 const iconProps = {
     width: 16,
@@ -150,8 +151,8 @@ function Signup() {
         try {
             const { user, token } = await signUp({ name: fullName.trim(), email: email.trim(), password });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
-            setStatus(`Welcome, ${user.name}! Opening home…`);
-            window.location.hash = "#home";
+            setStatus(`Welcome, ${user.name}! Opening workspace setup…`);
+            window.location.assign("#setup");
         } catch (error) {
             setStatus(error.message || "Sign-up failed. Please try again.");
         } finally {
@@ -187,10 +188,8 @@ function Signup() {
                     }}
                     className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                        G10
-                    </span>
-                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
+                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                 </a>
                 <button
                     type="button"
@@ -220,7 +219,7 @@ function Signup() {
                     Create your account
                 </h1>
                 <p className="mt-1 text-sm text-[var(--accent)]">
-                    Join the CM6311 — Group 10 Kanban workspace in seconds.
+                    Join KARDEX — the Kanban workspace for CM6311 Group 10 — in seconds.
                 </p>
             </div>
 
@@ -325,8 +324,9 @@ function Signup() {
                         />
                         {fieldError("confirmPassword", "signup-confirm")}
                     </div>
-                    {/* Remember me checkbox — controls token storage (localStorage vs sessionStorage). */}
-                    <div className="flex items-center gap-2.5">
+                    {/* Remember me checkbox — controls token storage (localStorage vs sessionStorage).
+                        Label wraps the input so the tap target is >=36px tall (WCAG 2.2 target size). */}
+                    <label className="inline-flex min-h-9 cursor-pointer items-center gap-2.5">
                         <input
                             id="signup-remember"
                             type="checkbox"
@@ -334,10 +334,10 @@ function Signup() {
                             onChange={(e) => setRemember(e.target.checked)}
                             className="h-4 w-4 accent-[var(--accent)]"
                         />
-                        <label htmlFor="signup-remember" className="text-sm text-[var(--text)]">
+                        <span className="text-sm text-[var(--text)]">
                             Stay signed in for 30 days
-                        </label>
-                    </div>
+                        </span>
+                    </label>
                     {/* Submit and "already have account" buttons. */}
                     <div className="flex flex-col gap-2 pt-1">
                         <button

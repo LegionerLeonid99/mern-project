@@ -16,6 +16,11 @@ export const DEFAULT_PREFERENCES = {
   showDeliverablesBanner: true,
   showWipLimits: true,
   showDeadlineBadges: true,
+  // Mobile (< lg) accessibility — keyboard shortcuts are off by default on touch
+  // layouts; 1024px+ always follows allowShortcuts only.
+  mobileShortcuts: false,
+  largeTapTargets: false,
+  mobileTextScale: 'default',
 };
 
 export const DEFAULT_PROFILE = {
@@ -32,6 +37,7 @@ const VALID_CONTRAST = new Set(['standard', 'high-contrast', 'colorblind-safe'])
 const VALID_LANDING = new Set(['home', 'kanban', 'projects', 'tasksitems']);
 const VALID_WIDTH = new Set(['fixed', 'fluid']);
 const VALID_DENSITY = new Set(['comfortable', 'compact']);
+const VALID_MOBILE_TEXT = new Set(['default', 'large']);
 
 export function resolveEffectiveTheme(themePref) {
   if (themePref === 'light' || themePref === 'dark') return themePref;
@@ -56,6 +62,9 @@ function sanitizePreferences(raw) {
   if (typeof raw.showDeliverablesBanner === 'boolean') base.showDeliverablesBanner = raw.showDeliverablesBanner;
   if (typeof raw.showWipLimits === 'boolean') base.showWipLimits = raw.showWipLimits;
   if (typeof raw.showDeadlineBadges === 'boolean') base.showDeadlineBadges = raw.showDeadlineBadges;
+  if (typeof raw.mobileShortcuts === 'boolean') base.mobileShortcuts = raw.mobileShortcuts;
+  if (typeof raw.largeTapTargets === 'boolean') base.largeTapTargets = raw.largeTapTargets;
+  if (VALID_MOBILE_TEXT.has(raw.mobileTextScale)) base.mobileTextScale = raw.mobileTextScale;
 
   return base;
 }
@@ -86,6 +95,10 @@ export function applyPreferencesToDom(prefs) {
   root.dataset.layoutWidth = prefs.layoutWidth || 'fixed';
   root.dataset.cardDensity = prefs.cardDensity || 'comfortable';
   root.dataset.reduceMotion = String(Boolean(prefs.reduceMotion));
+  // Mobile-only accessibility hooks; the CSS rules are wrapped in a < 1024px media query
+  // so these attributes never affect desktop layouts.
+  root.dataset.largeTapTargets = String(Boolean(prefs.largeTapTargets));
+  root.dataset.mobileTextScale = prefs.mobileTextScale || 'default';
 
   try {
     localStorage.setItem('theme', resolvedTheme);

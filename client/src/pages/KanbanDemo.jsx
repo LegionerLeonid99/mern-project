@@ -17,6 +17,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
+import NewUserSetupCard from '../components/NewUserSetupCard.jsx';
 import KanbanPage from './KanbanPage.jsx';
 import { demoMembers, demoProject } from '../utils/kanban.js';
 import { mergeAssignees, toBoardMembers } from '../utils/assignees.js';
@@ -59,6 +60,8 @@ export default function KanbanDemo() {
   const [projects, setProjects] = useState([]);
   // Public DB users from GET /api/users for task assignee pickers.
   const [dbUsers, setDbUsers] = useState([]);
+  // True once GET /api/projects responded cleanly so 0 projects shows onboarding instead of demo data.
+  const [apiConnected, setApiConnected] = useState(false);
   // True after first load attempt (success or failure) — gates loading UI.
   const [loaded, setLoaded] = useState(false);
   // Currently selected project ID (init from localStorage, synced via events).
@@ -85,10 +88,12 @@ export default function KanbanDemo() {
 
       const json = await projResponse.json();
       if (!projResponse.ok || !json.ok || !Array.isArray(json.data)) {
+        setApiConnected(false);
         setProjects([]);
         setLoaded(true);
         return;
       }
+      setApiConnected(true);
       const list = json.data;
       setProjects(list);
       if (list.length > 0) {
@@ -99,6 +104,7 @@ export default function KanbanDemo() {
       }
     } catch (err) {
       if (err.name === 'AbortError') return;
+      setApiConnected(false);
       setProjects([]);
     } finally {
       if (!signal?.aborted) setLoaded(true);
@@ -156,6 +162,20 @@ export default function KanbanDemo() {
           Loading projects...
         </p>
       </section>
+    );
+  }
+
+  // Online with zero projects: prompt to create a real project instead of loading fake demo data.
+  if (apiConnected && projects.length === 0) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
+        <NewUserSetupCard
+          onCreated={(created) => {
+            setProjects([created]);
+            setSelectedId(created.id);
+          }}
+        />
+      </div>
     );
   }
 

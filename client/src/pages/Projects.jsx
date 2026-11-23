@@ -25,6 +25,7 @@ import { useEffect, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
 import CreateProjectDialog from '../components/CreateProjectDialog';
 import ConfirmNameDialog from '../components/ConfirmNameDialog';
+import NewUserSetupCard from '../components/NewUserSetupCard';
 import ProjectPopup from '../components/ProjectPopup';
 import { api } from '../api/projects';
 import { formatDate, formatDateTime } from '../utils/formatDate';
@@ -499,7 +500,15 @@ export default function Projects() {
       {/* Loading / empty states */}
       {loading && <p role="status" className="page-note">Loading your projects…</p>}
       {!loading && projects.length === 0 && !error && (
-        <p className="page-note">You have no projects yet. Use "Create a New Project" to add one.</p>
+        <div className="mt-6">
+          <NewUserSetupCard
+            compact
+            onCreated={(created) => {
+              setProjects([created]);
+              setMessage('Project created.');
+            }}
+          />
+        </div>
       )}
       {!loading && projects.length > 0 && visibleProjects.length === 0 && (
         <p role="status" className="page-note">
