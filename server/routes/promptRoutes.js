@@ -6,17 +6,8 @@
 // so the route can be tested without a real database.
 
 const express = require('express');
-const mongoose = require('mongoose');
 const { summarisePrompts } = require('../utils/promptEntries');
-
-// Same demo fallback as projectRoutes.js: when nobody is signed in, we act as the demo user.
-const CURRENT_USER = { email: 'demo@example.com' };
-
-function httpError(status, message) {
-  const error = new Error(message);
-  error.status = status;
-  return error;
-}
+const { findProjectForMember } = require('../utils/projectAccess');
 
 function createPromptRouter({ ProjectModel, TaskModel } = {}) {
   // mergeParams lets this router see :projectId from the path it is mounted on in index.js.
@@ -25,16 +16,9 @@ function createPromptRouter({ ProjectModel, TaskModel } = {}) {
   router.get('/', async (req, res) => {
     const Project = ProjectModel || require('../models/Project');
     const Task = TaskModel || require('../kanban/models').Task;
-    const { projectId } = req.params;
 
-    if (!mongoose.isValidObjectId(projectId)) throw httpError(400, 'That project id is not valid.');
-
-    // Only members can read a project's prompts. Anyone else gets the same "not found" as a missing project.
-    const project = await Project.findById(projectId).lean();
-    const email = req.user ? req.user.email : CURRENT_USER.email;
-    if (!project || !project.members.some((member) => member.email === email)) {
-      throw httpError(404, 'Project not found.');
-    }
+    // Only members can read a project's prompts (anyone else gets "not found").
+    const project = await findProjectForMember(Project, req.params.projectId, req);
 
     // The board saves the project id as text on each task.
     const tasks = await Task.find({ projectId: String(project._id) }).lean();

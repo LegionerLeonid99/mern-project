@@ -70,13 +70,14 @@ async function getTaskCounts(projects) {
   const tasks = await Task.find({
     [TASK_PROJECT_FIELD]: { $in: projects.map((p) => String(p._id)) },
   })
-    .select(`${TASK_PROJECT_FIELD} ${TASK_STATUS_FIELD} ${TASK_DUE_FIELD}`)
+    .select(`${TASK_PROJECT_FIELD} ${TASK_STATUS_FIELD} ${TASK_DUE_FIELD} archived`)
     .lean();
 
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 
   tasks.forEach((task) => {
+    if (task.archived) return; // archived tasks are off the board, so they are not counted
     const entry = counts.get(String(task[TASK_PROJECT_FIELD]));
     if (!entry) return;
 

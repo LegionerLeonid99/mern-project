@@ -9,6 +9,7 @@ const projectRoutes = require('./routes/projectRoutes'); // ADDED by Gustas
 const createDashboardRouter = require('./routes/dashboardRoutes');
 const memberRoutes = require('./routes/memberRoutes'); // ADDED for Members backend
 const createPromptRouter = require('./routes/promptRoutes'); // ADDED by Gustas: Prompt Library
+const createTaskArchiveRouter = require('./routes/taskArchiveRoutes'); // ADDED by Gustas: Task Archive
 const Project = require('./models/Project');
 const authRoutes = require('./routes/authRoutes');
 const User = require('./models/User');
@@ -28,6 +29,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects/:projectId/members', memberRoutes);
 app.use('/api/projects/:projectId/prompts', createPromptRouter());
+app.use('/api/projects/:projectId/archive', createTaskArchiveRouter());
 
 const createKanbanRouter = require('./kanban/router');
 const kanbanModels = require('./kanban/models');

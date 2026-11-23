@@ -167,7 +167,7 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
           <a href="#kanban" onClick={() => onEnter(project.id, false)} className={focusRing}>Board</a>
           <a href="#members" onClick={() => onEnter(project.id, false)} className={focusRing}>Members</a>
           <a href="#prompts" onClick={() => onEnter(project.id, false)} className={focusRing}>Prompt Library</a>
-          <a href="#archived" onClick={() => onEnter(project.id, false)} className={focusRing}>Archived projects</a>
+          <a href="#taskarchive" onClick={() => onEnter(project.id, false)} className={focusRing}>Archived tasks</a>
           <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Items</a>
           <a href="#tasksdone" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Done</a>
         </nav>
