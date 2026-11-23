@@ -1,14 +1,18 @@
 // client/src/pages/Prompts.jsx
-// The Prompt Library for the project that is open (the one saved as activeProjectId).
-// It shows every task of that project that has a prompt written in its "Context / AI Briefing" box.
+// The Prompt Library. It shows every task that has a prompt written in its "Context / AI Briefing" box.
+// Two scopes use this same page:
+//   the project that is open (#prompts, opened from a project's popup), and
+//   all the projects the user is a member of (#allprompts, opened from the sidebar, see AllPrompts.jsx).
 // Nothing is saved here: prompts are written on the Kanban board, this page only shows and copies them.
 
 import { useEffect, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
 import { api } from '../api/projects';
+import { loadAllPrompts } from '../api/prompts';
+import { getSession } from '../api/auth';
 import { formatDateTime } from '../utils/formatDate';
 import { STAGES, taskMarkdown } from '../utils/kanban';
-import { filterPrompts, toolOptions } from '../utils/promptView';
+import { filterPrompts, toolOptions, projectOptions } from '../utils/promptView';
 import './Projects.css'; // the page reuses the scoped styles of the Projects page
 
 const focusRing =
@@ -31,8 +35,8 @@ function readActiveProject() {
   }
 }
 
-// Outer part: only works out which project is open. The list below gets key={id}, so
-// switching project starts a fresh page (new loading state, new search) without extra reset code.
+// Outer part for the one-project page: only works out which project is open. The library below gets
+// key={id}, so switching project starts a fresh page (new loading state, new search) without extra reset code.
 export default function Prompts() {
   const [active, setActive] = useState(readActiveProject);
 
@@ -42,22 +46,32 @@ export default function Prompts() {
     return () => window.removeEventListener('activeprojectchange', refresh);
   }, []);
 
-  return <PromptLibrary key={active.id} projectId={active.id} fallbackName={active.name} />;
+  return <PromptLibrary key={active.id} scope="project" projectId={active.id} fallbackName={active.name} />;
 }
 
-function PromptLibrary({ projectId, fallbackName }) {
-  const [data, setData] = useState(null); // { projectName, prompts, stats } from the server
-  const [loading, setLoading] = useState(Boolean(projectId));
+// scope is 'project' (one project, needs projectId) or 'all' (every project the user is in).
+export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' }) {
+  const isAll = scope === 'all';
+  const canLoad = isAll || Boolean(projectId);
+
+  const [data, setData] = useState(null); // { prompts, stats, projects?, projectName? } from the server
+  const [loading, setLoading] = useState(canLoad);
   const [error, setError] = useState('');
   const [message, setMessage] = useState(''); // read out by screen readers
   const [search, setSearch] = useState('');
   const [tool, setTool] = useState('all');
+  const [project, setProject] = useState('all'); // only used when isAll
+  const [onlyMine, setOnlyMine] = useState(false); // only used when isAll
+
+  // The person who is signed in (the same demo fallback as the server uses when nobody is).
+  const myEmail = getSession()?.user?.email || 'demo@example.com';
 
   // Load the prompts once when the page opens.
   useEffect(() => {
-    if (!projectId) return undefined;
+    if (!canLoad) return undefined;
     const controller = new AbortController();
-    api(`/${projectId}/prompts`, { signal: controller.signal })
+    const request = isAll ? loadAllPrompts(controller.signal) : api(`/${projectId}/prompts`, { signal: controller.signal });
+    request
       .then(setData)
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message);
@@ -66,7 +80,7 @@ function PromptLibrary({ projectId, fallbackName }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [projectId]);
+  }, [canLoad, isAll, projectId]);
 
   // Copies one prompt as Markdown, using the same function as the "Copy as Markdown" button on the board.
   const handleCopy = async (prompt) => {
@@ -79,31 +93,36 @@ function PromptLibrary({ projectId, fallbackName }) {
     }
   };
 
-  const projectName = data ? data.projectName : fallbackName;
-  const visible = data ? filterPrompts(data.prompts, { search, tool }) : [];
+  const projectName = data && data.projectName ? data.projectName : fallbackName;
+  const visible = data ? filterPrompts(data.prompts, { search, tool, project, assignee: onlyMine ? myEmail : '' }) : [];
   const statusLabel = (status) => STAGES.find((stage) => stage.id === status)?.label || status;
+
+  const trail = isAll
+    ? [{ label: 'Home', onClick: goTo('#home') }, { label: 'Prompt Library' }]
+    : [
+        { label: 'Home', onClick: goTo('#home') },
+        { label: 'Projects', onClick: goTo('#projects') },
+        { label: projectName, onClick: goTo('#kanban') },
+        { label: 'Prompt Library' },
+      ];
 
   return (
     <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
-      <Breadcrumb
-        trail={[
-          { label: 'Home', onClick: goTo('#home') },
-          { label: 'Projects', onClick: goTo('#projects') },
-          { label: projectName, onClick: goTo('#kanban') },
-          { label: 'Prompt Library' },
-        ]}
-      />
-      <h1>Prompt library</h1>
+      <Breadcrumb trail={trail} />
+      <h1>{isAll ? 'Prompt library, all projects' : 'Prompt library'}</h1>
       {data && (
         <p className="project-meta">
-          {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task has' : 'tasks have'} a prompt saved.
+          {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task has' : 'tasks have'} a prompt saved
+          {isAll && ` across ${data.projects.length} ${data.projects.length === 1 ? 'project' : 'projects'}`}.
         </p>
       )}
 
       {data && data.prompts.length > 0 && (
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="min-w-48 flex-1">
-            <label htmlFor="prompt-search" className="sr-only">Search prompts by task title or prompt text</label>
+            <label htmlFor="prompt-search" className="sr-only">
+              Search prompts by task title, prompt text{isAll ? ' or project name' : ''}
+            </label>
             <input
               id="prompt-search"
               type="search"
@@ -113,6 +132,16 @@ function PromptLibrary({ projectId, fallbackName }) {
               className={`${control} w-full`}
             />
           </div>
+          {isAll && data.projects.length > 1 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="prompt-project">Project</label>
+              <select id="prompt-project" value={project} onChange={(event) => setProject(event.target.value)} className={control}>
+                {projectOptions(data.projects, data.prompts).map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <label htmlFor="prompt-tool">AI tool</label>
             <select id="prompt-tool" value={tool} onChange={(event) => setTool(event.target.value)} className={control}>
@@ -121,6 +150,17 @@ function PromptLibrary({ projectId, fallbackName }) {
               ))}
             </select>
           </div>
+          {isAll && (
+            <label className="flex min-h-9 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={onlyMine}
+                onChange={(event) => setOnlyMine(event.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              Assigned to me
+            </label>
+          )}
         </div>
       )}
 
@@ -128,15 +168,18 @@ function PromptLibrary({ projectId, fallbackName }) {
       <p role="status" className="sr-only">{message}</p>
       {error && <p role="alert" className="page-note text-[var(--danger)]">{error}</p>}
 
-      {!projectId && <p className="page-note">No project is open. Pick one on the Projects page first.</p>}
+      {!canLoad && <p className="page-note">No project is open. Pick one on the Projects page first.</p>}
       {loading && <p role="status" className="page-note">Loading prompts…</p>}
       {data && data.prompts.length === 0 && (
         <p className="page-note">
-          No prompts yet. Write one in the "Context / AI Briefing" box of a task on the Kanban board and it will show up here.
+          {isAll
+            ? 'No prompts yet in any of your projects. '
+            : 'No prompts yet. '}
+          Write one in the "Context / AI Briefing" box of a task on the Kanban board and it will show up here.
         </p>
       )}
       {data && data.prompts.length > 0 && visible.length === 0 && (
-        <p role="status" className="page-note">No prompts match your search.</p>
+        <p role="status" className="page-note">No prompts match your search and filters.</p>
       )}
 
       <ul aria-label="Prompts" className="m-0 mt-6 list-none p-0">
@@ -159,6 +202,7 @@ function PromptLibrary({ projectId, fallbackName }) {
               </div>
             </div>
             <p className="project-meta">
+              {isAll && <>{prompt.projectName} · </>}
               {statusLabel(prompt.status)} · {prompt.type === 'bug' ? 'Bug' : 'Feature'}
               {prompt.updatedAt && (
                 <>

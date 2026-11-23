@@ -31,4 +31,4 @@ async function findProjectForMember(Project, projectId, req) {
   return project;
 }
 
-module.exports = { httpError, findProjectForMember };
+module.exports = { httpError, actorEmail, findProjectForMember };

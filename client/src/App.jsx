@@ -12,6 +12,7 @@ import Members from './pages/Members'
 import Preferences from './pages/Preferences'
 import Projects from './pages/Projects'
 import Prompts from './pages/Prompts'
+import AllPrompts from './pages/AllPrompts'
 import TaskArchive from './pages/TaskArchive'
 import Archived from './pages/Archived'
 import Signup from './pages/Signup'
@@ -33,6 +34,7 @@ const pages = {
   projects: Projects,
   archived: Archived,
   prompts: Prompts,
+  allprompts: AllPrompts,
   taskarchive: TaskArchive,
   kanban: KanbanDemo,
   members: Members,
@@ -45,7 +47,7 @@ const pages = {
 }
 
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
-const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'taskarchive', 'kanban', 'members', 'invitations', 'activity'])
+const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'members', 'invitations', 'activity'])
 
 function resolvePageKey(fallback = 'home') {
   const raw = window.location.hash.slice(1)
