@@ -201,7 +201,7 @@ function SearchField({
                 <div
                     role="region"
                     aria-label="Search results"
-                    className="absolute top-full right-0 left-0 z-20 mt-1.5 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--code-bg)] shadow-[var(--shadow)]"
+                    className="kardex-popover-in absolute top-full right-0 left-0 z-20 mt-1.5 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--code-bg)] shadow-[var(--shadow)]"
                 >
                     {matches.length > 0 ? (
                         <ul className="m-0 list-none p-0">
@@ -830,7 +830,7 @@ function Header({ page, currentUserRole }) {
                         <div
                             role="menu"
                             aria-label="Account options"
-                            className="absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
+                            className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
                         >
                             {/* Top Identity Block */}
                             <div className="border-b border-[var(--border)] px-4 py-3.5">
@@ -896,7 +896,7 @@ function Header({ page, currentUserRole }) {
                                 {activePanel === "status" && (
                                     <form
                                         onSubmit={handleSaveStatus}
-                                        className="mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
+                                        className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
                                     >
                                         <div className="grid grid-cols-1 gap-1">
                                             {QUICK_STATUSES.map((item) => (
@@ -975,7 +975,7 @@ function Header({ page, currentUserRole }) {
                                 {activePanel === "edit" && (
                                     <form
                                         onSubmit={handleSaveProfile}
-                                        className="mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
+                                        className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
                                     >
                                         <div>
                                             <label
@@ -1073,7 +1073,7 @@ function Header({ page, currentUserRole }) {
                                         return e && e !== currentEmail && !savedEmails.has(e);
                                     });
                                     return (
-                                        <div className="mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5">
+                                        <div className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5">
                                             {switchError && (
                                                 <p role="alert" className="text-[11px] font-medium text-[#b42318]">
                                                     {switchError}

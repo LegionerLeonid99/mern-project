@@ -121,7 +121,7 @@ export default function TaskCard({
         disabled={busy}
         onClick={() => onEdit(task)}
         aria-label={`Edit task: ${task.title}`}
-        className={`absolute inset-0 rounded-lg text-left ${busy ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`no-press-scale absolute inset-0 rounded-lg text-left ${busy ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'}`}
       >
         <span className="sr-only">Open task details</span>
       </button>

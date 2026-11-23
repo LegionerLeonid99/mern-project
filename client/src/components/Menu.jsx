@@ -143,7 +143,9 @@ const dashboardNavItems = [
 const projectNavItems = [
     { id: "home", hash: "#kanban", label: "Home", icon: homeIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
-    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    // Per-project calendar page: the Kanban route's Calendar tab (KanbanPage
+    // readView() honours ?view= on #kanban), not the workspace-wide Tasks Due list.
+    { id: "calendar", hash: "#kanban?view=calendar", label: "Calendar", icon: calendarIcon },
 ];
 
 const HASH_TO_ACTIVE = {
@@ -165,7 +167,16 @@ const HASH_TO_ACTIVE = {
 
 function getHashKey() {
     if (typeof window === "undefined") return "";
-    return window.location.hash.slice(1).toLowerCase();
+    // Strip ?key=value params (e.g. #kanban?view=calendar) so route matching still works.
+    return window.location.hash.slice(1).split("?")[0].toLowerCase();
+}
+
+// Kanban view tab carried in the hash query (#kanban?view=calendar), or null.
+// Must stay in sync with KanbanPage's readView/selectView URL scheme.
+function getHashView() {
+    if (typeof window === "undefined") return null;
+    const [, query] = window.location.hash.slice(1).split("?");
+    return new URLSearchParams(query || "").get("view");
 }
 
 // "Rhys Meredith" -> "RM" (for the small avatar in the sidebar footer)
@@ -180,14 +191,22 @@ function getInitials(name) {
 }
 
 function Menu() {
-    const [active, setActive] = useState(() => HASH_TO_ACTIVE[getHashKey()] || "home");
+    // Sidebar highlight/tab state derived from the URL, incl. the Kanban view
+    // param (#kanban?view=calendar → "Calendar" entry/tab instead of "Kanban Board").
+    const [active, setActive] = useState(() => {
+        const key = getHashKey();
+        if (key === "kanban" && getHashView() === "calendar") return "calendar";
+        return HASH_TO_ACTIVE[key] || "home";
+    });
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
     const [allProjects, setAllProjects] = useState(FALLBACK_PROJECTS);
     const [apiConnected, setApiConnected] = useState(false);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
-    const [projectTab, setProjectTab] = useState("home");
+    const [projectTab, setProjectTab] = useState(() =>
+        getHashKey() === "kanban" && getHashView() === "calendar" ? "calendar" : "home",
+    );
     const [prefs, updatePrefs] = usePreferences();
     const [session, setSession] = useState(getSession); // signed-in user, or null
 
@@ -233,27 +252,32 @@ function Menu() {
         const onVisitsRefresh = () => setVisitMap(getProjectVisitMap());
         const onHashChange = () => {
             const key = getHashKey();
-            const mapped = HASH_TO_ACTIVE[key];
-            if (mapped) {
-                setActive(mapped);
-            }
-            if (
-                key === "projects" ||
-                key === "archived" ||
-                key === "" ||
-                key === "home" ||
-                key === "setup" ||
-                key === "preferences" ||
-                key === "invitations" ||
-                key === "activity"
-            ) {
-                setSelectedProject(null);
-            } else if (key === "kanban") {
-                setProjectTab("home");
-            } else if (key === "members") {
-                setProjectTab("members");
-            } else if (key === "tasksdue") {
-                setProjectTab("calendar");
+            if (key === "kanban") {
+                // Kanban route: highlight/tab follows the ?view= tab param.
+                const onCalendar = getHashView() === "calendar";
+                setActive(onCalendar ? "calendar" : "kanban");
+                setProjectTab(onCalendar ? "calendar" : "home");
+            } else {
+                const mapped = HASH_TO_ACTIVE[key];
+                if (mapped) {
+                    setActive(mapped);
+                }
+                if (
+                    key === "projects" ||
+                    key === "archived" ||
+                    key === "" ||
+                    key === "home" ||
+                    key === "setup" ||
+                    key === "preferences" ||
+                    key === "invitations" ||
+                    key === "activity"
+                ) {
+                    setSelectedProject(null);
+                } else if (key === "members") {
+                    setProjectTab("members");
+                } else if (key === "tasksdue") {
+                    setProjectTab("calendar");
+                }
             }
             loadSidebarProjects();
         };
@@ -306,12 +330,14 @@ function Menu() {
         window.location.hash = hash;
     };
 
+    // Switches sidebar to project mode and lands on the project's calendar page
+    // (Kanban route Calendar tab); every project has one, so no per-project check needed.
     const selectProject = (project) => {
         recordProjectVisit(project.id, project.name);
         setSelectedProject(project);
-        setProjectTab("home");
-        setActive("kanban");
-        window.location.assign("#kanban");
+        setProjectTab("calendar");
+        setActive("calendar");
+        window.location.assign("#kanban?view=calendar");
     };
 
     const navigateProjectItem = (item) => {
@@ -684,7 +710,7 @@ function Menu() {
                             </div>
 
                             {projectsOpen && (
-                                <div className="py-0.5">
+                                <div className="kardex-panel-in py-0.5">
                                     {apiConnected && projectsList.length === 0 ? (
                                         <button
                                             type="button"

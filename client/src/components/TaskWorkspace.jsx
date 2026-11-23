@@ -1100,7 +1100,7 @@ function TaskWorkspace({
                             <div
                                 role="menu"
                                 aria-label="Select project"
-                                className="absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                className="kardex-popover-in absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                             >
                                 <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                     Create work item in
@@ -1127,7 +1127,7 @@ function TaskWorkspace({
                     <form
                         onSubmit={handleCreateTask}
                         aria-label="New work item"
-                        className="rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-4 shadow-xs"
+                        className="kardex-panel-in rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-4 shadow-xs"
                     >
                         <div className="flex items-center justify-between gap-2 pb-3">
                             <h2 className="!m-0 !text-sm !font-semibold text-[var(--text-h)]">
@@ -1310,7 +1310,7 @@ function TaskWorkspace({
                             <div
                                 role="menu"
                                 aria-label="Work item bulk actions"
-                                className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                className="kardex-popover-in absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                             >
                                 <button
                                     type="button"
@@ -1378,7 +1378,7 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Recent searches"
-                                        className="absolute top-full left-0 z-20 mt-1.5 w-64 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="kardex-popover-in absolute top-full left-0 z-20 mt-1.5 w-64 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                             Recent searches
@@ -1465,7 +1465,7 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Add filter token"
-                                        className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="kardex-popover-in absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         {["Assignee", "Project", "Priority", "Due"].map((group) => (
                                             <div key={group} className="border-b border-[var(--border)] py-1 last:border-b-0">

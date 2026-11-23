@@ -448,7 +448,7 @@ function Preferences() {
                 <div
                     role="status"
                     aria-live="polite"
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-2.5 text-xs font-medium text-[var(--accent)]"
+                    className="kardex-toast-in flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-2.5 text-xs font-medium text-[var(--accent)]"
                 >
                     <span>{statusMessage}</span>
                     <button

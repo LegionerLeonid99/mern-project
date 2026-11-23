@@ -36,6 +36,13 @@
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
+  /* Motion tokens: fast tactile micro-interactions, smooth cubic-bezier easing */
+  --motion-fast: 140ms;
+  --motion-base: 200ms;
+  --motion-slow: 280ms;
+  --ease-out-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
   color-scheme: light;
@@ -248,6 +255,133 @@ code {
   animation-duration: 0.01ms !important;
 }
 
+:root[data-reduce-motion="true"] :is(.kardex-card-lift:hover, .kardex-card-lift:active, .prototype-kanban .kanban-task-card:hover, button:active, [role="button"]:active) {
+  transform: none !important;
+}
+
+/* Global interactive control transitions & tactile press feedback inside @layer base
+   so Tailwind utility classes can override individual properties cleanly. */
+@layer base {
+  button,
+  [role="button"],
+  [role="menuitem"],
+  [role="tab"],
+  [role="switch"],
+  a[href],
+  summary,
+  input,
+  select,
+  textarea {
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard),
+      opacity var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-out-smooth);
+  }
+
+  :is(button, [role="button"]):not(:disabled):not([aria-disabled="true"]):not([role="switch"]):not(.no-press-scale):active {
+    transform: scale(0.975);
+  }
+}
+
+/* Global native <dialog> enter + backdrop fade transitions */
+@keyframes kardex-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+dialog[open] {
+  animation: kardex-dialog-in var(--motion-base) var(--ease-out-smooth);
+}
+
+dialog[open]::backdrop {
+  animation: kardex-fade-in 160ms ease-out;
+}
+
+/* Reusable micro-interaction primitives (no fill-mode on panel/popover so transforms clear) */
+@keyframes kardex-popover-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes kardex-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kardex-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.kardex-popover-in {
+  animation: kardex-popover-in 160ms var(--ease-out-smooth);
+}
+
+.kardex-panel-in {
+  animation: kardex-panel-in 180ms var(--ease-out-smooth);
+}
+
+.kardex-toast-in {
+  animation: kardex-toast-in var(--motion-base) var(--ease-out-smooth);
+}
+
+.kardex-card-lift {
+  transition:
+    transform var(--motion-fast) var(--ease-out-smooth),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+.kardex-card-lift:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: var(--shadow);
+}
+
+.kardex-card-lift:active {
+  transform: translate3d(0, 0, 0) scale(0.99);
+}
+
+.prototype-kanban .kanban-task-card:not([style*="opacity"]):hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.kardex-stagger > * {
+  animation: kardex-panel-in 220ms var(--ease-out-smooth) both;
+}
+.kardex-stagger > *:nth-child(2) { animation-delay: 25ms; }
+.kardex-stagger > *:nth-child(3) { animation-delay: 50ms; }
+.kardex-stagger > *:nth-child(4) { animation-delay: 75ms; }
+.kardex-stagger > *:nth-child(5) { animation-delay: 100ms; }
+.kardex-stagger > *:nth-child(6) { animation-delay: 125ms; }
+
 /* Workspace layout width preference */
 :root[data-layout-width="fluid"] .projects-page,
 :root[data-layout-width="fluid"] .members-page .members-container,
@@ -398,12 +532,35 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+
   .kardex-switch-overlay,
   .kardex-switch-phase-in,
   .kardex-switch-progress,
   .kardex-page-in-forward,
-  .kardex-page-in-back {
+  .kardex-page-in-back,
+  .kardex-drawer,
+  .kardex-backdrop,
+  .kardex-popover-in,
+  .kardex-panel-in,
+  .kardex-toast-in,
+  .kardex-stagger > *,
+  dialog[open],
+  dialog[open]::backdrop {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+  }
+
+  .kardex-card-lift:hover,
+  .kardex-card-lift:active,
+  .prototype-kanban .kanban-task-card:hover,
+  button:active,
+  [role="button"]:active {
+    transform: none !important;
   }
 }

@@ -301,7 +301,7 @@ export default function NewUserSetupCard({
             {invites.map((email) => (
               <li
                 key={email}
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-xs text-[var(--text-h)]"
+                className="kardex-toast-in inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-xs text-[var(--text-h)]"
               >
                 <span>{email}</span>
                 <button
@@ -318,7 +318,7 @@ export default function NewUserSetupCard({
         )}
 
         {submitError && (
-          <p role="alert" className="rounded-md border border-[#b42318]/40 bg-[#b42318]/10 px-3 py-2 text-xs font-medium text-[var(--text-h)]">
+          <p role="alert" className="kardex-toast-in rounded-md border border-[#b42318]/40 bg-[#b42318]/10 px-3 py-2 text-xs font-medium text-[var(--text-h)]">
             {submitError}
           </p>
         )}
