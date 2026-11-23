@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
-import KanbanPage from './KanbanPage.jsx';
+import KanbanPage, { KanbanHeading } from './KanbanPage.jsx';
 import { demoMembers, demoProject } from '../utils/kanban.js';
 import { recordProjectVisit } from '../utils/recentProjects.js';
 
@@ -100,7 +100,7 @@ export default function KanbanDemo() {
   if (!loaded) {
     return (
       <section className="prototype-kanban" aria-label="Kanban Board" aria-busy="true">
-        <h2 className="kanban-page-title">Kanban Board</h2>
+        <KanbanHeading showBreadcrumb />
         <p role="status" className="my-3 text-sm text-[var(--text)]">
           Loading projects...
         </p>
@@ -129,6 +129,7 @@ export default function KanbanDemo() {
       members={mergedMembers}
       projects={projects}
       onSelectProject={handleSelectProject}
+      showBreadcrumb
     />
   );
 }
