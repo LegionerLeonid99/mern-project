@@ -108,6 +108,29 @@ export default function KanbanDemo() {
     );
   }
 
+  // No real projects to show a board for yet — this used to fall through to
+  // a fake demo project/board, which looked like real content to a brand-new
+  // account. Point them at creating a project instead of faking one.
+  if (projects.length === 0) {
+    return (
+      <section className="prototype-kanban" aria-label="Kanban Board">
+        <h2 className="kanban-page-title">Kanban Board</h2>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '48px 24px', textAlign: 'center' }}>
+          <p style={{ margin: 0, fontSize: 14.5, color: 'var(--text)' }}>
+            You don't have a project yet, so there's no board to show.
+          </p>
+          <a
+            href="#projects"
+            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            style={{ display: 'inline-flex', alignItems: 'center', padding: '8px 16px', borderRadius: 8, background: 'var(--accent)', color: '#fff', fontSize: 13.5, fontWeight: 600, textDecoration: 'none' }}
+          >
+            Create a project
+          </a>
+        </div>
+      </section>
+    );
+  }
+
   const activeDbProject = projects.find((p) => p.id === selectedId) || projects[0] || null;
   const activeProjectId = activeDbProject ? activeDbProject.id : fallbackProject.id;
   const activeProjectName = activeDbProject ? activeDbProject.name : fallbackProject.name;
