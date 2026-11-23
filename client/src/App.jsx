@@ -181,7 +181,7 @@ function App() {
         window.location.hash = '#preferences'
       } else if (key === 'n') {
         event.preventDefault()
-        if (window.location.hash.slice(1).toLowerCase() !== 'kanban') {
+        if (resolvePageKey() !== 'kanban') {
           try {
             sessionStorage.setItem('kanban_pending_new_task', '1')
           } catch {

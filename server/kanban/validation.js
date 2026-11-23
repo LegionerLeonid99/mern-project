@@ -95,6 +95,10 @@ function taskFields(body, partial = false) {
     if (body.contextTool && !TOOLS.includes(body.contextTool)) invalid('Invalid AI tool.');
     result.contextTool = body.contextTool || null;
   }
+  if ('archived' in body) {
+    if (typeof body.archived !== 'boolean') invalid('Archived must be true or false.');
+    result.archived = body.archived;
+  }
   if (partial && !Object.keys(result).length) invalid('No editable task fields supplied.');
   return result;
 }
@@ -132,4 +136,14 @@ function deliverableLinks(body) {
   });
 }
 
-module.exports = { STAGES, DELIVERABLES, taskFields, deliverableLinks };
+function milestoneFields(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    invalid('Expected a milestone object.');
+  const title = text(body.title, 'Title', 200, true).trim();
+  const description = text(body.description ?? '', 'Description', 10000);
+  const targetDate = body.targetDate ?? '';
+  if (targetDate !== '' && !validDate(targetDate)) invalid('Enter a valid target date.');
+  return { title, description, targetDate: targetDate || null };
+}
+
+module.exports = { STAGES, DELIVERABLES, taskFields, deliverableLinks, milestoneFields };

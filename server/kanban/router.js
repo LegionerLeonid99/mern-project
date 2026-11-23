@@ -20,12 +20,13 @@
  */
 const express = require('express');
 const mongoose = require('mongoose');
-const { DELIVERABLES, taskFields, deliverableLinks } = require('./validation');
+const { DELIVERABLES, taskFields, deliverableLinks, milestoneFields } = require('./validation');
 
 // Dependency injection lets the HTTP contract be tested without writing to the team's database.
 function createKanbanRouter({
   Task,
   Deliverable,
+  Milestone,
   isReady = () => mongoose.connection.readyState === 1,
 }) {
   const router = express.Router({ mergeParams: true });
@@ -42,10 +43,16 @@ function createKanbanRouter({
     if (!/^[a-f\d]{24}$/i.test(id)) return res.status(400).json({ error: 'Invalid task ID.' });
     next();
   });
+  router.param('milestoneId', (req, res, next, id) => {
+    if (!/^[a-f\d]{24}$/i.test(id)) return res.status(400).json({ error: 'Invalid milestone ID.' });
+    next();
+  });
 
   // GET /tasks — returns all tasks for the project, sorted by creation order (oldest first).
   router.get('/tasks', async (req, res) => {
-    res.json(await Task.find({ projectId: req.params.projectId }).sort({ createdAt: 1 }).lean());
+    // $ne keeps older tasks visible when they have no archived field.
+    const query = { projectId: req.params.projectId, archived: { $ne: true } };
+    res.json(await Task.find(query).sort({ createdAt: 1 }).lean());
   });
   // POST /tasks — creates a new task. Validates body via taskFields, injects projectId,
   // sets createdDate to today (YYYY-MM-DD), and contextUpdatedAt if context/tool provided.
@@ -117,6 +124,37 @@ function createKanbanRouter({
       { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
     );
     res.json(group);
+  });
+  router.get('/milestones', async (req, res) => {
+    res.json(await Milestone.find({ projectId: req.params.projectId }).sort({ createdAt: 1 }).lean());
+  });
+  router.post('/milestones', async (req, res) => {
+    const fields = milestoneFields(req.body);
+    const milestone = await Milestone.create({
+      ...fields,
+      projectId: req.params.projectId,
+      status: 'incomplete',
+    });
+    res.status(201).json(milestone);
+  });
+  router.put('/milestones/:milestoneId', async (req, res) => {
+    const fields = milestoneFields(req.body);
+    const query = { _id: req.params.milestoneId, projectId: req.params.projectId };
+    const milestone = await Milestone.findOneAndUpdate(
+      query,
+      { $set: fields },
+      { new: true, runValidators: true },
+    );
+    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+    res.json(milestone);
+  });
+  router.delete('/milestones/:milestoneId', async (req, res) => {
+    const milestone = await Milestone.findOneAndDelete({
+      _id: req.params.milestoneId,
+      projectId: req.params.projectId,
+    });
+    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+    res.status(204).end();
   });
   // Centralized error handler: maps Mongoose errors to HTTP status + user-facing message.
   router.use((error, req, res, next) => {

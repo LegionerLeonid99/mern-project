@@ -35,6 +35,8 @@ const taskSchema = new mongoose.Schema(
     type: { type: String, enum: ['feature', 'bug'], default: 'feature' },
     // Kanban stage — one of STAGES (todo, in-progress, review, done), defaults to 'todo'.
     status: { type: String, enum: STAGES, default: 'todo' },
+    // Archived tasks stay in the database and are hidden from the board.
+    archived: { type: Boolean, default: false },
     // Assignee user ID (email) — optional, nullable.
     assigneeUserId: { type: String, default: null },
     // Due date as YYYY-MM-DD string — optional, nullable.
@@ -67,9 +69,21 @@ const deliverableSchema = new mongoose.Schema(
 // Unique index ensures one deliverable group per type per project.
 deliverableSchema.index({ projectId: 1, type: 1 }, { unique: true });
 
+const milestoneSchema = new mongoose.Schema(
+  {
+    projectId: { type: String, required: true, index: true },
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    description: { type: String, default: '', maxlength: 10000 },
+    targetDate: { type: String, default: null },
+    status: { type: String, enum: ['incomplete', 'complete'], default: 'incomplete' },
+  },
+  { timestamps: true, collection: 'milestones' },
+);
+
 module.exports = {
   // Reuse existing model if already compiled (supports hot-reload / test doubles).
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),
+  Milestone: mongoose.models.KanbanMilestone || mongoose.model('KanbanMilestone', milestoneSchema),
   Deliverable:
     mongoose.models.KanbanDeliverable || mongoose.model('KanbanDeliverable', deliverableSchema),
 };
