@@ -1,4 +1,3 @@
-
 const express = require('express');
 
 const cors = require('cors');
@@ -32,27 +31,46 @@ const kanbanModels = require('./kanban/models');
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/dashboard', createDashboardRouter());
 
-async function getWorkspaceSnapshot() {
-  const projects = await Project.find({ archived: { $ne: true } })
+// TEMPORARY fallback: same as projectRoutes.js — when no one is signed in,
+// act as this demo user rather than showing nothing or erroring.
+const CURRENT_USER_EMAIL = 'demo@example.com';
+function userEmail(req) {
+  return req.user ? req.user.email : CURRENT_USER_EMAIL;
+}
+
+async function getWorkspaceSnapshot(email) {
+  // One-off cleanup, kept global rather than scoped to one user: links any
+  // leftover seed tasks still on the placeholder "demo-project" id to a
+  // real project, so they don't linger invisible to everyone. This doesn't
+  // affect who can see what below.
+  const anyProject = await Project.findOne({ archived: { $ne: true } })
     .sort({ order: 1, createdAt: 1 })
     .lean();
-  if (projects.length > 0) {
-    const targetId = String(projects[0]._id);
+  if (anyProject) {
     await kanbanModels.Task.updateMany(
       { projectId: 'demo-project' },
-      { $set: { projectId: targetId } },
+      { $set: { projectId: String(anyProject._id) } },
     );
   }
-  const projectMap = new Map(projects.map((p) => [String(p._id), p.name]));
-  const rawTasks = await kanbanModels.Task.find({}).sort({ createdAt: -1 }).lean();
+
+  // Scoped to the acting user's own projects (same membership rule as
+  // GET /api/projects) — this endpoint used to return every task in the
+  // whole database to anyone signed in, which is why a brand-new account
+  // could see other people's project tasks here.
+  const myProjects = await Project.find({ archived: { $ne: true }, 'members.email': email })
+    .sort({ order: 1, createdAt: 1 })
+    .lean();
+  const projectMap = new Map(myProjects.map((p) => [String(p._id), p.name]));
+  const myProjectIds = myProjects.map((p) => String(p._id));
+  const rawTasks = await kanbanModels.Task.find({ projectId: { $in: myProjectIds } })
+    .sort({ createdAt: -1 })
+    .lean();
   const tasks = rawTasks.map((t) => ({
     ...t,
     id: String(t._id),
-    projectName:
-      projectMap.get(String(t.projectId)) ||
-      (t.projectId === 'demo-project' ? 'Demo Projects' : t.projectId),
+    projectName: projectMap.get(String(t.projectId)) || t.projectId,
   }));
-  const formattedProjects = projects.map((p) => ({
+  const formattedProjects = myProjects.map((p) => ({
     id: String(p._id),
     name: p.name,
   }));
@@ -63,7 +81,7 @@ app.get('/api/tasks', async (req, res) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({ ok: false, error: 'Database is unavailable.' });
   }
-  const data = await getWorkspaceSnapshot();
+  const data = await getWorkspaceSnapshot(userEmail(req));
   res.json({ ok: true, data });
 });
 
@@ -82,14 +100,24 @@ app.post('/api/tasks', async (req, res) => {
     let resolvedProjectName = typeof projectName === 'string' ? projectName.trim() : '';
 
     if (!resolvedProjectId && resolvedProjectName) {
+      // Matched by name within the acting user's own projects only — a name
+      // match against the whole workspace could silently attach the new
+      // task to a project that belongs to someone else entirely.
       const matched = await Project.findOne({
         name: resolvedProjectName,
         archived: { $ne: true },
+        'members.email': userEmail(req),
       }).lean();
       if (matched) resolvedProjectId = String(matched._id);
     }
     if (!resolvedProjectId) {
-      const firstProject = await Project.findOne({ archived: { $ne: true } })
+      // Same reasoning: the "first project" fallback must come from the
+      // acting user's own projects, not the first project in the whole
+      // database (which this used to do).
+      const firstProject = await Project.findOne({
+        archived: { $ne: true },
+        'members.email': userEmail(req),
+      })
         .sort({ order: 1, createdAt: 1 })
         .lean();
       if (firstProject) {
