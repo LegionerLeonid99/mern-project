@@ -10,6 +10,7 @@ const taskSchema = new mongoose.Schema(
     status: { type: String, enum: STAGES, default: 'todo' },
     // Archived tasks stay in the database and are hidden from the board.
     archived: { type: Boolean, default: false },
+    archivedAt: { type: Date, default: null },
     assigneeUserId: { type: String, default: null },
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },

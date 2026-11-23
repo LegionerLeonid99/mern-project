@@ -52,12 +52,24 @@ function createKanbanRouter({
       ('contextTool' in fields && fields.contextTool !== previous.contextTool)
     )
       fields.contextUpdatedAt = new Date();
+    const updateQuery = { ...query };
+    if ('archived' in fields) {
+      const wasArchived = previous.archived === true;
+      // Match the state we read so concurrent requests cannot reset the archive timestamp.
+      updateQuery.archived = wasArchived ? true : { $ne: true };
+      if (fields.archived !== wasArchived)
+        fields.archivedAt = fields.archived ? new Date() : null;
+    }
     const task = await Task.findOneAndUpdate(
-      query,
+      updateQuery,
       { $set: fields },
       { new: true, runValidators: true },
     );
-    if (!task) return res.status(404).json({ error: 'Task no longer exists.' });
+    if (!task) {
+      if ('archived' in fields && await Task.findOne(query).lean())
+        return res.status(409).json({ error: 'Task archive status changed. Reload and try again.' });
+      return res.status(404).json({ error: 'Task no longer exists.' });
+    }
     res.json(task);
   });
   router.delete('/tasks/:taskId', async (req, res) => {

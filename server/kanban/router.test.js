@@ -137,13 +137,26 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const invalidArchive = await request('a', taskPath, 'PATCH', { archived: 'yes' });
   assert.equal(invalidArchive.status, 400);
   assert.equal(invalidArchive.data.error, 'Archived must be true or false.');
-  const archived = await request('a', taskPath, 'PATCH', { archived: true });
+  const suppliedArchiveDate = '2000-01-01T00:00:00.000Z';
+  assert.equal((await request('a', taskPath, 'PATCH', { archivedAt: suppliedArchiveDate })).status, 400);
+  const archiveStarted = Date.now();
+  const archived = await request('a', taskPath, 'PATCH', {
+    archived: true,
+    archivedAt: suppliedArchiveDate,
+  });
   assert.equal(archived.status, 200);
   assert.equal(archived.data.archived, true);
+  const archivedAt = Date.parse(archived.data.archivedAt);
+  assert.ok(archivedAt >= archiveStarted && archivedAt <= Date.now());
+  const archiveEdit = await request('a', taskPath, 'PATCH', { title: 'Edited while archived' });
+  assert.equal(archiveEdit.data.archivedAt, archived.data.archivedAt);
+  const repeatedArchive = await request('a', taskPath, 'PATCH', { archived: true });
+  assert.equal(repeatedArchive.data.archivedAt, archived.data.archivedAt);
   assert.deepEqual((await request('a', '/tasks')).data, []);
   const restored = await request('a', taskPath, 'PATCH', { archived: false });
   assert.equal(restored.status, 200);
   assert.equal(restored.data.archived, false);
+  assert.equal(restored.data.archivedAt, null);
   assert.deepEqual((await request('a', '/tasks')).data, [restored.data]);
   assert.deepEqual((await request('b', '/tasks')).data, []);
   assert.equal(
