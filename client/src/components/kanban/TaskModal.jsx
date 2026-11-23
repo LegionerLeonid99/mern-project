@@ -21,6 +21,7 @@ export default function TaskModal({
   stages,
   team,
   initialStatus,
+  initialDueDate = '',
   onSave,
   onDelete,
   onClose,
@@ -35,7 +36,7 @@ export default function TaskModal({
     type: task?.type ?? 'feature',
     status: task?.status ?? initialStatus ?? stages[0].id,
     assigneeUserId: task?.assigneeUserId ?? '',
-    dueDate: task?.dueDate ?? '',
+    dueDate: task ? task.dueDate ?? '' : initialDueDate,
     context: task?.context ?? (task ? '' : CONTEXT_TEMPLATE),
     contextTool: task?.contextTool ?? '',
   }));

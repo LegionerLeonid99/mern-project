@@ -2,12 +2,15 @@ import '../components/kanban/kanban.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import KanbanBoard from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
+import { TaskType } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
-import { EMPTY_FILTERS, STAGES } from '../utils/kanban.js';
+import { EMPTY_FILTERS, STAGES, localDate } from '../utils/kanban.js';
+import { dateParts, deadlineState, getDeadline } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
 import { filterTasks } from '../utils/taskFilters.js';
 import { usePreferences } from '../utils/preferences.js';
+import useDialog from '../utils/useKanbanDialog.js';
 
 const VIEWS = [
   { id: 'board', label: 'Kanban Board' },
@@ -16,6 +19,227 @@ const VIEWS = [
 ];
 const headerButtonClass = 'inline-flex h-8 rounded-md border border-[var(--border-strong)] text-[13px] font-semibold sm:h-9';
 const filledButtonClass = 'bg-[var(--text-h)] text-[var(--bg)]';
+const MONTH_LABEL = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
+const DATE_LABEL = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const deadlineTextClass = {
+  done: 'text-[var(--kanban-due-safe)]',
+  overdue: 'text-[var(--kanban-due-overdue)]',
+  today: 'text-[var(--kanban-due-warning)]',
+  soon: 'text-[var(--kanban-due-warning)]',
+};
+
+function CalendarTaskCard({ task, assignee, now, onEdit, busy }) {
+  const dueColor = deadlineTextClass[deadlineState(task, now)] ?? 'text-[var(--text)]';
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => onEdit(task)}
+      className="flex w-full flex-col items-start gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-1.5 text-left [overflow-wrap:anywhere] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
+    >
+      <TaskType type={task.type} />
+      <span className="w-full text-xs font-semibold text-[var(--text-h)]">{task.title}</span>
+      <span className="w-full text-xs text-[var(--text)]">
+        <span className="sr-only">Assignee: </span>
+        {assignee || 'Unassigned'}
+      </span>
+      <span className={`w-full text-xs ${dueColor}`}>{getDeadline(task, now).label}</span>
+    </button>
+  );
+}
+
+function UndatedTasksDialog({ tasks, memberNames, onClose, onEdit, busy }) {
+  const dialogRef = useDialog();
+  const titleId = useId();
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+    >
+      <header className="mb-3 flex items-center justify-between gap-3">
+        <h2 id={titleId}>Tasks without a due date</h2>
+        <button
+          type="button"
+          aria-label="Close tasks without a due date"
+          onClick={onClose}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-[var(--text)] hover:text-[var(--text-h)]"
+        >
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </header>
+      {tasks.length ? (
+        <ul className="divide-y divide-[var(--border)]">
+          {tasks.map((task) => {
+            const details = [memberNames.get(task.assigneeUserId), task.description?.trim()].filter(Boolean);
+            return (
+              <li key={task.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
+                <span title={[task.title, ...details].join(' · ')} className="min-w-0 truncate text-sm">
+                  <strong className="font-bold">{task.title}</strong>
+                  {details.length > 0 && <span className="font-normal text-[var(--text)]">{` · ${details.join(' · ')}`}</span>}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Edit ${task.title}`}
+                  disabled={busy}
+                  onClick={() => onEdit(task)}
+                  className="min-h-6 shrink-0 text-sm font-bold text-[var(--text-h)] enabled:hover:underline disabled:opacity-50"
+                >
+                  Edit
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-[var(--text)]">No matching incomplete tasks without a due date.</p>
+      )}
+    </dialog>
+  );
+}
+
+function ProjectCalendar({ tasks, members, now, onEdit, onAddTask, busy }) {
+  const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
+  const [showUndated, setShowUndated] = useState(false);
+  const headingId = useId();
+  const monthLabel = MONTH_LABEL.format(month);
+  const monthKey = localDate(month).slice(0, 7);
+  const today = localDate(now);
+  const tasksByDate = new Map();
+  const memberNames = new Map(members.map(({ id, name }) => [id, name]));
+  const undatedTasks = [];
+
+  for (const task of tasks) {
+    if (!dateParts(task.dueDate)) {
+      if (task.status !== 'done') undatedTasks.push(task);
+    } else if (task.dueDate.startsWith(monthKey + '-')) {
+      const dayTasks = tasksByDate.get(task.dueDate) ?? [];
+      dayTasks.push(task);
+      tasksByDate.set(task.dueDate, dayTasks);
+    }
+  }
+
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstWeekday = (month.getDay() + 6) % 7;
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+  const weekCount = Math.ceil((firstWeekday + lastDay) / 7);
+  function moveMonth(offset) {
+    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
+  }
+
+  const controlClass = `${headerButtonClass} ${filledButtonClass} items-center justify-center hover:opacity-90`;
+  const arrowClass = `${controlClass} w-8 sm:w-9`;
+
+  return (
+    <section aria-labelledby={headingId} className="min-w-0">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 id={headingId} className="text-base font-semibold" aria-live="polite">{monthLabel}</h3>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setShowUndated(true)}
+            className="mt-1 text-left text-xs text-[var(--text)] underline underline-offset-2 hover:text-[var(--text-h)]"
+          >
+            {undatedTasks.length} matching {undatedTasks.length === 1 ? 'incomplete task has' : 'incomplete tasks have'} no due date.
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={arrowClass} aria-label="Previous month" onClick={() => moveMonth(-1)}>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+          <button type="button" className={`${controlClass} px-3`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
+          <button type="button" className={arrowClass} aria-label="Next month" onClick={() => moveMonth(1)}>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div role="region" aria-label="Monthly calendar" tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)]">
+        <table aria-labelledby={headingId} className="w-full min-w-[49rem] table-fixed border-collapse text-left">
+          <thead className="bg-[var(--code-bg)]">
+            <tr>
+              {WEEKDAYS.map((day) => (
+                <th key={day} scope="col" className="border-b border-[var(--border)] p-2 text-xs font-semibold text-[var(--text-h)]">
+                  {day}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: weekCount }, (_, week) => (
+              <tr key={week} className="h-24">
+                {WEEKDAYS.map((weekday, column) => {
+                  const day = week * 7 + column - firstWeekday + 1;
+                  const cellClass = 'border border-[var(--border)] p-2 align-top';
+                  if (day < 1 || day > lastDay) return <td key={weekday} className={cellClass} />;
+                  const date = new Date(year, monthIndex, day);
+                  const dateKey = localDate(date);
+                  const dayTasks = tasksByDate.get(dateKey);
+                  return (
+                    <td key={weekday} className={`relative ${cellClass}`}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Add task due ${DATE_LABEL.format(date)}`}
+                        onClick={() => onAddTask(dateKey)}
+                        className="absolute inset-0 w-full enabled:hover:bg-[var(--accent-bg)]"
+                      />
+                      <time
+                        dateTime={dateKey}
+                        aria-current={dateKey === today ? 'date' : undefined}
+                        className={`pointer-events-none relative inline-flex h-6 min-w-6 items-center justify-center rounded-full text-xs tabular-nums ${dateKey === today ? filledButtonClass : 'text-[var(--text-h)]'}`}
+                      >
+                        <span aria-hidden="true">{day}</span>
+                        <span className="sr-only">{DATE_LABEL.format(date)}</span>
+                      </time>
+                      {dayTasks && (
+                        <ul className="mt-1 space-y-1">
+                          {dayTasks.map((task) => (
+                            <li key={task.id} className="relative">
+                              <CalendarTaskCard
+                                task={task}
+                                assignee={memberNames.get(task.assigneeUserId)}
+                                now={now}
+                                onEdit={onEdit}
+                                busy={busy}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {showUndated && (
+        <UndatedTasksDialog
+          tasks={undatedTasks}
+          memberNames={memberNames}
+          onClose={() => setShowUndated(false)}
+          onEdit={onEdit}
+          busy={busy}
+        />
+      )}
+    </section>
+  );
+}
 
 function readView() {
   const [route, query] = window.location.hash.slice(1).split('?');
@@ -248,10 +472,10 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
     window.location.hash = `kanban?${params}`;
   }
 
-  function createTask(status = 'todo') {
+  function createTask(status = 'todo', dueDate = '') {
     if (lock.current) return;
     setFeedback(null);
-    setEditing({ task: null, status });
+    setEditing({ task: null, status, dueDate });
   }
 
   useEffect(() => {
@@ -526,20 +750,33 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
             showDeadlineBadges={prefs.showDeadlineBadges}
           />
         </div>
-        {VIEWS.filter(({ id }) => id !== 'board').map(({ id }) => (
-          <div
-            key={id}
-            id={`${viewId}-panel-${id}`}
-            role="tabpanel"
-            aria-labelledby={`${viewId}-tab-${id}`}
-            hidden={view !== id}
+        <div
+          id={`${viewId}-panel-calendar`}
+          role="tabpanel"
+          aria-labelledby={`${viewId}-tab-calendar`}
+          hidden={view !== 'calendar'}
+        >
+          <ProjectCalendar
+            tasks={visibleTasks}
+            members={members}
+            now={now}
+            onEdit={edit}
+            onAddTask={(dueDate) => createTask('todo', dueDate)}
+            busy={saving}
           />
-        ))}
+        </div>
+        <div
+          id={`${viewId}-panel-milestones`}
+          role="tabpanel"
+          aria-labelledby={`${viewId}-tab-milestones`}
+          hidden={view !== 'milestones'}
+        />
       </div>
       {editing && (
         <TaskModal
           task={editing.task}
           initialStatus={editing.status}
+          initialDueDate={editing.dueDate}
           stages={STAGES}
           team={members}
           onSave={saveTask}
