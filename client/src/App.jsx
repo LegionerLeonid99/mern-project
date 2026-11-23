@@ -47,6 +47,20 @@ const pages = {
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
 const selfPaddedPages = new Set(['home', 'projects', 'archived', 'kanban', 'members', 'invitations', 'activity'])
 
+// Relative navigation order used to pick the direction of the page-enter
+// transition (index.css kardex-page-in-*): moving to a later entry slides the
+// new page in from the right, an earlier entry from the left. Pages not listed
+// (auth flows) fall back to the neutral forward slide.
+const PAGE_FLOW = ['home', 'projects', 'archived', 'setup', 'kanban', 'members', 'invitations', 'activity', 'tasksitems', 'tasksdone', 'tasksdue', 'preferences']
+
+function pageFlowDirection(prevKey, nextKey) {
+  if (prevKey === nextKey) return 'forward'
+  const prevIdx = PAGE_FLOW.indexOf(prevKey)
+  const nextIdx = PAGE_FLOW.indexOf(nextKey)
+  if (prevIdx === -1 || nextIdx === -1) return 'forward'
+  return nextIdx >= prevIdx ? 'forward' : 'back'
+}
+
 function isAuthenticated() {
   return Boolean(getSession()?.token)
 }
@@ -77,6 +91,17 @@ function App() {
   const [prefs] = usePreferences()
   const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
   const [switchState, setSwitchState] = useState({ phase: 'idle', name: '' })
+
+  // Derived state for the page transition: whenever the resolved route changes we
+  // re-key the wrapper around <Page /> (forcing a fresh mount so the CSS enter
+  // animation replays) and remember the slide direction. Updating state during
+  // render from the previous value is the React-recommended "adjusting state"
+  // pattern — it re-renders before commit, so no frame of the stale page shows.
+  const [pageView, setPageView] = useState(() => ({ key: page, dir: 'forward' }))
+  if (pageView.key !== page) {
+    setPageView({ key: page, dir: pageFlowDirection(pageView.key, page) })
+  }
+  const pageTransitionClass = `kardex-page-in-${pageView.dir}`
 
   useEffect(() => {
     let phaseInTimer = null
@@ -180,7 +205,12 @@ function App() {
     return (
       <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
         <main className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
-          <Page />
+          {/* Keyed wrapper re-mounts on route change so the enter transition replays
+              on the standalone auth screens too (transitions pref / reduced motion
+              are honoured purely in CSS via the <html> data attributes). */}
+          <div key={pageView.key} className={`flex w-full flex-col items-stretch ${pageTransitionClass}`}>
+            <Page />
+          </div>
         </main>
         {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
       </div>
@@ -194,7 +224,11 @@ function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
           <main className={`flex min-w-0 flex-1 flex-col items-stretch justify-start ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
-            <Page />
+            {/* Keyed wrapper: fresh mount per route change replays the CSS page-enter
+                animation; layout classes keep pages stretching exactly as before. */}
+            <div key={pageView.key} className={`flex min-w-0 flex-1 flex-col items-stretch ${pageTransitionClass}`}>
+              <Page />
+            </div>
           </main>
         </div>
       </div>

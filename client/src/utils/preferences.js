@@ -8,6 +8,8 @@ export const DEFAULT_PREFERENCES = {
   theme: 'system',
   contrastTheme: 'standard',
   reduceMotion: false,
+  // Page-to-page transition animations (slide + fade on route change).
+  pageTransitions: true,
   allowShortcuts: true,
   confirmBeforeDelete: true,
   defaultLandingPage: 'home',
@@ -54,6 +56,7 @@ function sanitizePreferences(raw) {
   if (VALID_THEMES.has(raw.theme)) base.theme = raw.theme;
   if (VALID_CONTRAST.has(raw.contrastTheme)) base.contrastTheme = raw.contrastTheme;
   if (typeof raw.reduceMotion === 'boolean') base.reduceMotion = raw.reduceMotion;
+  if (typeof raw.pageTransitions === 'boolean') base.pageTransitions = raw.pageTransitions;
   if (typeof raw.allowShortcuts === 'boolean') base.allowShortcuts = raw.allowShortcuts;
   if (typeof raw.confirmBeforeDelete === 'boolean') base.confirmBeforeDelete = raw.confirmBeforeDelete;
   if (VALID_LANDING.has(raw.defaultLandingPage)) base.defaultLandingPage = raw.defaultLandingPage;
@@ -95,6 +98,8 @@ export function applyPreferencesToDom(prefs) {
   root.dataset.layoutWidth = prefs.layoutWidth || 'fixed';
   root.dataset.cardDensity = prefs.cardDensity || 'comfortable';
   root.dataset.reduceMotion = String(Boolean(prefs.reduceMotion));
+  // Page transition classes in index.css are disabled when this is "false".
+  root.dataset.pageTransitions = String(Boolean(prefs.pageTransitions));
   // Mobile-only accessibility hooks; the CSS rules are wrapped in a < 1024px media query
   // so these attributes never affect desktop layouts.
   root.dataset.largeTapTargets = String(Boolean(prefs.largeTapTargets));

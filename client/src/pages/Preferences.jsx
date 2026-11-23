@@ -803,6 +803,26 @@ function Preferences() {
                         }
                     />
                 </div>
+
+                {/* Page Transitions */}
+                <div className="mt-4 border-t border-[var(--border)] pt-4">
+                    {/* Toggle stored as prefs.pageTransitions; applies data-page-transitions to <html>,
+                        which disables the kardex-page-in-* enter keyframes in index.css when off. The
+                        Reduce motion setting and the OS prefers-reduced-motion media query also suppress
+                        these animations regardless of this switch. */}
+                    <SwitchRow
+                        id="pref-page-transitions"
+                        label="Page transition animations"
+                        description="Play a short directional slide-and-fade when switching between workspace pages. Turn off for instant page swaps; CSS-only, so it never adds load time."
+                        checked={prefs.pageTransitions}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { pageTransitions: val },
+                                val ? "Page transitions enabled." : "Page transitions disabled."
+                            )
+                        }
+                    />
+                </div>
             </section>
 
             {/* ---- Section 2: Behaviour & Keyboard Shortcuts ---- */}
