@@ -22,7 +22,8 @@
 /* ---- In-file attribution: OAuth callback page and code exchange — added by c24059454, 2026-11-19 ---- */
 
 import { useEffect, useState } from "react";
-import { exchangeOAuthCode } from "../api/auth";
+import { exchangeOAuthCode, getSession } from "../api/auth";
+import kardexLogo from "../assets/kardex-logo.png";
 
 /**
  * Parses the OAuth exchange code and error from the URL hash fragment.
@@ -86,12 +87,16 @@ function OAuthCallback() {
     return (
         // Bare centred card (max-w-md) matching Login/Signup chrome-less layout; no Menu/Header/Footer.
         <div className="mx-auto flex w-full max-w-md flex-col gap-4 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)]">
-            <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-[var(--accent)] text-xs font-bold text-[var(--code-bg)]">
-                    G10
-                </span>
-                <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">CM6311</span>
-            </div>
+            {/* KARDEX identity row — replaces the legacy course-code badge so the
+                auth flow shows the same product branding everywhere (Login/Signup,
+                Menu sidebar footer). Links to #login while unauthenticated. */}
+            <a
+                href={getSession()?.token ? "#home" : "#login"}
+                className="flex w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            >
+                <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+            </a>
 
             {error ? (
                 // Error state: red alert (role="alert" for immediate AT announcement) + retry link to #login.

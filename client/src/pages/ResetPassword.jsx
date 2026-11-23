@@ -19,7 +19,8 @@
 // #forgot page; opened directly, the user can paste the token instead.
 // Reset password page — created by c24059454 on 2026-11-18 (branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
 import { useEffect, useRef, useState } from "react";
-import { resetPassword } from "../api/auth";
+import { getSession, resetPassword } from "../api/auth";
+import kardexLogo from "../assets/kardex-logo.png";
 
 /**
  * Shared Tailwind class string for form inputs.
@@ -34,6 +35,33 @@ import { resetPassword } from "../api/auth";
  */
 const inputClass =
   "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
+
+/**
+ * Shared SVG icon props for the theme-toggle icons — identical 16px stroke
+ * icons as Login/Signup so the auth brand row renders the same everywhere.
+ */
+const iconProps = {
+  width: 16,
+  height: 16,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.7,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+};
+
+// Light/dark preference lives in localStorage and on <html data-theme>, exactly
+// like Login.jsx, Signup.jsx and Menu.jsx.
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem("theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
 
 /**
  * Extracts the `token` query parameter from the URL hash.
@@ -74,8 +102,21 @@ function ResetPassword() {
   const [busy, setBusy] = useState(false);
   // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
+  // Light/dark toggle state — persisted to localStorage + <html data-theme> like Login/Signup.
+  const [theme, setTheme] = useState(getInitialTheme);
   // Ref to the password input for auto-focus on mount.
   const passwordInputRef = useRef(null);
+
+  // Apply theme to document root and persist to localStorage on every change
+  // (same effect as Login/Signup so the brand-row toggle behaves identically).
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("theme", theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   // Focus the password field on mount for better UX.
   // Runs once after initial render (empty dependency array).
@@ -116,10 +157,42 @@ function ResetPassword() {
   };
 
   return (
-    <div className="flex min-h-svh w-full flex-1 flex-col text-left">
-      <main className="flex min-w-0 w-full flex-1 flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
-        {/* Card container using theme tokens for light/dark support */}
-        <div className="w-full max-w-md rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]">
+    // No <main> and no page padding here: App.jsx's chromeHidden shell already wraps
+    // standalone auth pages in a padded, centred <main>, so rendering our own main
+    // nested landmarks and double-padded the layout on mobile. Root layout matches
+    // Signup.jsx (mx-auto max-w-md column inside the shell's main).
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4 text-left">
+      {/* Top row: workspace identity (left) + utility theme control (right) —
+          the same brand row Login/Signup render above their cards. */}
+      <div className="flex items-center justify-between gap-4">
+        <a
+          href={getSession()?.token ? "#home" : "#login"}
+          className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+          <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+        </a>
+        <button
+          type="button"
+          onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          {theme === "dark" ? (
+            <svg {...iconProps} aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+            </svg>
+          ) : (
+            <svg {...iconProps} aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          )}
+        </button>
+      </div>
+
+      {/* Card container using theme tokens for light/dark support */}
+      <div className="w-full rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]">
           <h1 className="text-2xl font-semibold text-[var(--text-h)]">
             Choose a new password
           </h1>
@@ -247,7 +320,6 @@ function ResetPassword() {
             {status}
           </p>
         </div>
-      </main>
     </div>
   );
 }

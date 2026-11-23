@@ -24,8 +24,9 @@ const API_BASE = (
 
 // Context header for the content column (right of the sidebar).
 // Not a primary navigation bar: primary navigation lives in Menu.jsx. This bar
-// shows where the user is, what the page is for, a workspace search box (⌘K / Ctrl+K),
-// today's date (task scheduling context), and the user profile account menu.
+// shows where the user is, what the page is for, a workspace search box (inline
+// + ⌘K / Ctrl+K on lg+, icon-toggled full-width search row below lg), today's
+// date (task scheduling context), and the user profile account menu.
 
 const pageMeta = {
     home: { crumb: "Home", blurb: "Workspace overview." },
@@ -88,12 +89,175 @@ function getInitials(name, email) {
     return String(email || "U").slice(0, 2).toUpperCase();
 }
 
+/**
+ * Presentational workspace search field shared by both responsive Header slots:
+ * the inline top-bar input (lg+) and the togglable full-width row (< lg), so
+ * mobile/tablet users get the same input, results panel, and clear button as
+ * desktop. All state lives in Header; this is module-level (not re-created per
+ * render) so the focused input never remounts while typing.
+ */
+function SearchField({
+    inputId,
+    desktop = false,
+    query,
+    setQuery,
+    open,
+    setOpen,
+    matches,
+    trimmedQuery,
+    allowShortcuts,
+    onSubmit,
+    onNavigate,
+    inputRef,
+    wrapRef,
+}) {
+    return (
+        <div ref={wrapRef} className="relative">
+            <form
+                role="search"
+                aria-label="Workspace search"
+                onSubmit={onSubmit}
+                className="relative"
+            >
+                <label
+                    htmlFor={inputId}
+                    className="sr-only"
+                >
+                    Search tasks, projects, and pages
+                </label>
+
+                <svg
+                    width={16}
+                    height={16}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.7}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--text)]"
+                >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                </svg>
+
+                <input
+                    id={inputId}
+                    ref={inputRef}
+                    type="search"
+                    aria-keyshortcuts={allowShortcuts ? shortcutAria : undefined}
+                    value={query}
+                    onChange={(e) => {
+                        setQuery(e.target.value);
+                        setOpen(true);
+                    }}
+                    onFocus={() => setOpen(true)}
+                    placeholder="Search tasks, projects…"
+                    className={`min-h-9 ${desktop ? "w-48 sm:w-64 md:w-72" : "w-full"} rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] [&::-webkit-search-cancel-button]:hidden ${query || (desktop && allowShortcuts) ? "pr-14" : "pr-3"} ${focusRing}`}
+                />
+
+                {query ? (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setQuery("");
+                            setOpen(false);
+                            inputRef.current?.focus();
+                        }}
+                        aria-label="Clear search"
+                        className={`absolute top-1/2 right-1 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-sm text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                    >
+                        <svg
+                            width={14}
+                            height={14}
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={1.8}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                    </button>
+                ) : (
+                    // The ⌘K hint chip only makes sense on the keyboard-reachable
+                    // desktop input; the mobile row omits it.
+                    desktop &&
+                    allowShortcuts && (
+                        <kbd
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--text)]"
+                        >
+                            {shortcutLabel}
+                        </kbd>
+                    )
+                )}
+            </form>
+
+            {open && trimmedQuery.length > 0 && (
+                <div
+                    role="region"
+                    aria-label="Search results"
+                    className="absolute top-full right-0 left-0 z-20 mt-1.5 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--code-bg)] shadow-[var(--shadow)]"
+                >
+                    {matches.length > 0 ? (
+                        <ul className="m-0 list-none p-0">
+                            {matches.map((item) => (
+                                <li
+                                    key={item.id}
+                                    className="border-b border-[var(--border)] last:border-b-0"
+                                >
+                                    <a
+                                        href={item.href}
+                                        onClick={(e) => {
+                                            e.preventDefault();
+                                            onNavigate(item);
+                                        }}
+                                        className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    >
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate text-[13px] font-medium text-[var(--text-h)]">
+                                                {item.label}
+                                            </span>
+
+                                            <span className="block truncate text-[11px] text-[var(--text)]">
+                                                {item.blurb}
+                                            </span>
+                                        </span>
+
+                                        <span className="shrink-0 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text)]">
+                                            {item.category}
+                                        </span>
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p
+                            role="status"
+                            className="px-3 py-2.5 text-left text-xs text-[var(--text)]"
+                        >
+                            No results for “{trimmedQuery}”.
+                        </p>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function Header({ page, currentUserRole }) {
     const [prefs] = usePreferences();
     const [profile, updateProfile] = useUserProfile();
 
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
+    // Below lg the inline search input is hidden; this toggles the full-width
+    // search row revealed by the header search button (see mobileSearchOpen row).
+    const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
     const [dbProjects, setDbProjects] = useState([]);
     const [projectsApiConnected, setProjectsApiConnected] = useState(false);
     const [isMemberProfile, setIsMemberProfile] = useState(false);
@@ -171,6 +335,11 @@ function Header({ page, currentUserRole }) {
 
     const inputRef = useRef(null);
     const searchWrapRef = useRef(null);
+    // Mobile/tablet (< lg) search row refs: the input itself, its outside-click
+    // wrapper, and the toggle button (Escape returns focus there, WCAG 2.4.3).
+    const mobileInputRef = useRef(null);
+    const mobileSearchWrapRef = useRef(null);
+    const mobileSearchBtnRef = useRef(null);
     const profileWrapRef = useRef(null);
     const profileBtnRef = useRef(null);
 
@@ -285,13 +454,29 @@ function Header({ page, currentUserRole }) {
                 const hasModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
                 if (hasModifier && !e.altKey && e.key.toLowerCase() === "k") {
                     e.preventDefault();
-                    inputRef.current?.focus();
-                    setOpen(true);
                     setProfileOpen(false);
+                    if (mobileQuery.matches) {
+                        // Below lg the inline input is display:none — open the
+                        // full-width mobile search row instead; an effect focuses it.
+                        setOpen(false);
+                        setMobileSearchOpen(true);
+                    } else {
+                        inputRef.current?.focus();
+                        setOpen(true);
+                    }
                     return;
                 }
             }
             if (e.key === "Escape") {
+                if (mobileSearchOpen) {
+                    // Close the mobile search row, clear the draft query, and
+                    // return focus to the toggle that opened it (WCAG focus mgmt).
+                    setMobileSearchOpen(false);
+                    setQuery("");
+                    setOpen(false);
+                    mobileSearchBtnRef.current?.focus();
+                    return;
+                }
                 setOpen(false);
                 if (profileOpen) {
                     setProfileOpen(false);
@@ -304,9 +489,20 @@ function Header({ page, currentUserRole }) {
         const onMouseDown = (e) => {
             if (
                 searchWrapRef.current &&
-                !searchWrapRef.current.contains(e.target)
+                !searchWrapRef.current.contains(e.target) &&
+                !mobileSearchWrapRef.current?.contains(e.target)
             ) {
                 setOpen(false);
+            }
+            // Dismiss the mobile search row on outside click; skip the toggle
+            // button so its own click handler stays the single source of truth.
+            if (
+                mobileSearchOpen &&
+                mobileSearchWrapRef.current &&
+                !mobileSearchWrapRef.current.contains(e.target) &&
+                !mobileSearchBtnRef.current?.contains(e.target)
+            ) {
+                setMobileSearchOpen(false);
             }
             if (profileWrapRef.current && !profileWrapRef.current.contains(e.target)) {
                 setProfileOpen(false);
@@ -321,7 +517,7 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("mousedown", onMouseDown);
         };
-    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen]);
+    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen, mobileSearchOpen]);
 
     const searchableItems = [
         ...baseSearchableItems,
@@ -346,6 +542,9 @@ function Header({ page, currentUserRole }) {
         }
         window.location.hash = item.href;
         setOpen(false);
+        // Navigating also dismisses the mobile search row (WCAG 3.2.x: leaving
+        // the search context should not leave an orphaned open panel).
+        setMobileSearchOpen(false);
     };
 
     const handleSearchSubmit = (e) => {
@@ -355,6 +554,23 @@ function Header({ page, currentUserRole }) {
             navigateToSearchItem(matches[0]);
         }
     };
+
+    // Open/close the mobile (< lg) search row. Closing clears the draft query so
+    // the next open starts fresh; the ⌘K hint and kbd chip are desktop-only.
+    const toggleMobileSearch = () => {
+        const next = !mobileSearchOpen;
+        if (!next) setQuery("");
+        setMobileSearchOpen(next);
+        setOpen(false);
+    };
+
+    // Move focus into the mobile search input as soon as the row opens (pointer
+    // users go straight to typing; keyboard users keep focus context).
+    useEffect(() => {
+        if (mobileSearchOpen) {
+            mobileInputRef.current?.focus();
+        }
+    }, [mobileSearchOpen]);
 
     const toggleProfileMenu = () => {
         setProfileOpen((prev) => {
@@ -516,139 +732,58 @@ function Header({ page, currentUserRole }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-                {/* Workspace search is desktop-only; hidden below lg alongside the drawer-based nav. */}
-                <div ref={searchWrapRef} className="relative hidden lg:block">
-                    <form
-                        role="search"
-                        aria-label="Workspace search"
+                {/* Workspace search (lg+). Below lg the same search is reachable via
+                    the icon toggle beside it, revealing a full-width row under the header. */}
+                <div className="hidden lg:block">
+                    <SearchField
+                        inputId="header-search-input"
+                        desktop
+                        query={query}
+                        setQuery={setQuery}
+                        open={open}
+                        setOpen={setOpen}
+                        matches={matches}
+                        trimmedQuery={trimmedQuery}
+                        allowShortcuts={prefs.allowShortcuts}
                         onSubmit={handleSearchSubmit}
-                        className="relative"
-                    >
-                        <label
-                            htmlFor="header-search-input"
-                            className="sr-only"
-                        >
-                            Search tasks, projects, and pages
-                        </label>
-
-                        <svg
-                            width={16}
-                            height={16}
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth={1.7}
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--text)]"
-                        >
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="m20 20-3.5-3.5" />
-                        </svg>
-
-                        <input
-                            id="header-search-input"
-                            ref={inputRef}
-                            type="search"
-                            aria-keyshortcuts={prefs.allowShortcuts ? shortcutAria : undefined}
-                            value={query}
-                            onChange={(e) => {
-                                setQuery(e.target.value);
-                                setOpen(true);
-                            }}
-                            onFocus={() => setOpen(true)}
-                            placeholder="Search tasks, projects…"
-                            className={`min-h-9 w-48 rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] [&::-webkit-search-cancel-button]:hidden sm:w-64 md:w-72 ${query || prefs.allowShortcuts ? "pr-14" : "pr-3"
-                                } ${focusRing}`}
-                        />
-
-                        {query ? (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setQuery("");
-                                    setOpen(false);
-                                    inputRef.current?.focus();
-                                }}
-                                aria-label="Clear search"
-                                className={`absolute top-1/2 right-1 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-sm text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
-                            >
-                                <svg
-                                    width={14}
-                                    height={14}
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth={1.8}
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                >
-                                    <path d="M18 6 6 18M6 6l12 12" />
-                                </svg>
-                            </button>
-                        ) : (
-                            prefs.allowShortcuts && (
-                                <kbd
-                                    aria-hidden="true"
-                                    className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--text)]"
-                                >
-                                    {shortcutLabel}
-                                </kbd>
-                            )
-                        )}
-                    </form>
-
-                    {open && trimmedQuery.length > 0 && (
-                        <div
-                            role="region"
-                            aria-label="Search results"
-                            className="absolute top-full right-0 left-0 z-20 mt-1.5 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--code-bg)] shadow-[var(--shadow)]"
-                        >
-                            {matches.length > 0 ? (
-                                <ul className="m-0 list-none p-0">
-                                    {matches.map((item) => (
-                                        <li
-                                            key={item.id}
-                                            className="border-b border-[var(--border)] last:border-b-0"
-                                        >
-                                            <a
-                                                href={item.href}
-                                                onClick={(e) => {
-                                                    e.preventDefault();
-                                                    navigateToSearchItem(item);
-                                                }}
-                                                className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                            >
-                                                <span className="min-w-0 flex-1">
-                                                    <span className="block truncate text-[13px] font-medium text-[var(--text-h)]">
-                                                        {item.label}
-                                                    </span>
-
-                                                    <span className="block truncate text-[11px] text-[var(--text)]">
-                                                        {item.blurb}
-                                                    </span>
-                                                </span>
-
-                                                <span className="shrink-0 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text)]">
-                                                    {item.category}
-                                                </span>
-                                            </a>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) : (
-                                <p
-                                    role="status"
-                                    className="px-3 py-2.5 text-left text-xs text-[var(--text)]"
-                                >
-                                    No results for “{trimmedQuery}”.
-                                </p>
-                            )}
-                        </div>
-                    )}
+                        onNavigate={navigateToSearchItem}
+                        inputRef={inputRef}
+                        wrapRef={searchWrapRef}
+                    />
                 </div>
+
+                {/* Mobile/tablet (< lg) search toggle — the inline input above is
+                    display:none there, so this button owns search access below lg. */}
+                <button
+                    type="button"
+                    ref={mobileSearchBtnRef}
+                    onClick={toggleMobileSearch}
+                    aria-label={mobileSearchOpen ? "Close workspace search" : "Open workspace search"}
+                    aria-expanded={mobileSearchOpen}
+                    aria-controls={mobileSearchOpen ? "mobile-search-row" : undefined}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] lg:hidden"
+                >
+                    <svg
+                        width={18}
+                        height={18}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.8}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        {mobileSearchOpen ? (
+                            <path d="M18 6 6 18M6 6l12 12" />
+                        ) : (
+                            <>
+                                <circle cx="11" cy="11" r="7" />
+                                <path d="m20 20-3.5-3.5" />
+                            </>
+                        )}
+                    </svg>
+                </button>
 
                 <div className="flex shrink-0 items-baseline gap-2">
                     <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--text)]">
@@ -1095,6 +1230,29 @@ function Header({ page, currentUserRole }) {
                     )}
                 </div>
             </div>
+
+            {/* Full-width workspace search row for < lg, revealed by the header
+                search toggle; basis-full forces it onto its own wrapped line of
+                the sticky header and lg:hidden drops it once the inline input
+                returns. The results panel inside SearchField spans this row. */}
+            {mobileSearchOpen && (
+                <div id="mobile-search-row" className="w-full basis-full pt-1 lg:hidden">
+                    <SearchField
+                        inputId="mobile-search-input"
+                        query={query}
+                        setQuery={setQuery}
+                        open={open}
+                        setOpen={setOpen}
+                        matches={matches}
+                        trimmedQuery={trimmedQuery}
+                        allowShortcuts={prefs.allowShortcuts}
+                        onSubmit={handleSearchSubmit}
+                        onNavigate={navigateToSearchItem}
+                        inputRef={mobileInputRef}
+                        wrapRef={mobileSearchWrapRef}
+                    />
+                </div>
+            )}
         </header>
     );
 }
