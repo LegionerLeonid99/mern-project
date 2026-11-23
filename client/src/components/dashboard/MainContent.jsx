@@ -10,6 +10,7 @@ import RecentActivity from './RecentActivity';
 import FirstTimeDashboard from './FirstTimeDashboard';
 import { getSessionIdentity } from '../../utils/preferences';
 import { api as fetchProjects } from '../../api/projects';
+import { fetchMyInvitations } from '../../api/dashboard';
 
 /**
  * Renders the full #home dashboard body inside App.jsx's own <main>
@@ -33,6 +34,25 @@ export default function MainContent() {
   const identity = getSessionIdentity();
   const greetingName = (identity?.name || 'there').trim().split(/\s+/)[0];
   const [invitationsDismissed, setInvitationsDismissed] = useState(false);
+  // Real pending-invitation count from GET /api/dashboard/my-invitations
+  // (was previously hardcoded to 2 regardless of the signed-in account).
+  const [invitationCount, setInvitationCount] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMyInvitations()
+      .then((data) => {
+        if (!cancelled) setInvitationCount(Array.isArray(data) ? data.length : 0);
+      })
+      .catch(() => {
+        // Signed out, or server unreachable — treat as "nothing to show"
+        // rather than surfacing an error pill on the dashboard.
+        if (!cancelled) setInvitationCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Whether the signed-in user has any projects yet. null while we don't
   // know yet (still loading, or the request failed before resolving).
@@ -110,9 +130,9 @@ export default function MainContent() {
         userName={greetingName}
         statusLine="Here's an overview of your work and what needs attention."
       >
-        {!invitationsDismissed && (
+        {!invitationsDismissed && invitationCount > 0 && (
           <InvitationsBar
-            invitationCount={2}
+            invitationCount={invitationCount}
             onReviewClick={() => {
               window.location.hash = '#invitations';
             }}

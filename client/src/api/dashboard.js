@@ -1,0 +1,42 @@
+// client/src/api/dashboard.js
+// Talks to the /api/dashboard part of the server (currently just the
+// invitations inbox — "projects someone has invited me to that I
+// haven't accepted or declined yet").
+
+import { authHeaders } from './auth';
+
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '');
+
+async function api(path = '', options = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_URL}/api/dashboard${path}`, {
+      ...options,
+      headers: authHeaders({ 'Content-Type': 'application/json', ...options.headers }),
+    });
+  } catch {
+    throw new Error('Could not reach the server. Is it running?');
+  }
+  const json = await response.json();
+  if (!json.ok) throw new Error(json.error);
+  return json.data;
+}
+
+// GET /api/dashboard/my-invitations
+export function fetchMyInvitations() {
+  return api('/my-invitations');
+}
+
+// POST /api/dashboard/my-invitations/:projectId/accept
+export function acceptInvitation(projectId) {
+  return api(`/my-invitations/${encodeURIComponent(projectId)}/accept`, { method: 'POST' });
+}
+
+// POST /api/dashboard/my-invitations/:projectId/decline
+export function declineInvitation(projectId) {
+  return api(`/my-invitations/${encodeURIComponent(projectId)}/decline`, { method: 'POST' });
+}

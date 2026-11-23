@@ -5,6 +5,7 @@
 // task/project data instead of a duplicate.
 
 const express = require('express');
+const mongoose = require('mongoose');
 const Project = require('../models/Project');
 
 // TEMPORARY: same demo-user stand-in as projectRoutes.js, until real
@@ -68,6 +69,96 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
     res.json({
       ok: true,
       data: { total: tasks.length, dueThisWeek, overdue, projectCount: projectsWithTasks.size },
+    });
+  });
+
+  // GET /api/dashboard/my-invitations
+  // Projects where the current user's email is in project.invites but they
+  // aren't a member yet — the "Received" list on the Invitations page.
+  // Project.invites only has emails, so inviteDetails (same array index by
+  // email) supplies the offered role, and the member with role "owner" is
+  // who invited them (only owners can invite — see memberRoutes.js).
+  router.get('/my-invitations', async (req, res) => {
+    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
+    const projects = await Project.find(
+      { invites: actorEmail, archived: { $ne: true } },
+      'name description createdAt members invites inviteDetails'
+    ).lean();
+
+    const data = projects.map((project) => {
+      const detail = (project.inviteDetails || []).find((item) => item.email === actorEmail);
+      const owner = (project.members || []).find((member) => member.role === 'owner');
+      return {
+        id: String(project._id),
+        projectName: project.name,
+        description: project.description || '',
+        role: detail?.role || 'member',
+        invitedAt: detail?.invitedAt || project.createdAt,
+        invitedByName: owner?.name || null,
+        memberCount: (project.members || []).length,
+        memberNames: (project.members || []).slice(0, 4).map((member) => member.name),
+      };
+    });
+
+    res.json({ ok: true, data });
+  });
+
+  function httpError(status, message) {
+    const error = new Error(message);
+    error.status = status;
+    return error;
+  }
+
+  async function findInvitedProject(projectId, actorEmail) {
+    if (!mongoose.isValidObjectId(projectId)) throw httpError(400, 'That project id is not valid.');
+    const project = await Project.findById(projectId);
+    if (!project) throw httpError(404, 'Project not found.');
+    if (!project.invites.includes(actorEmail)) {
+      throw httpError(409, "You don't have a pending invitation to this project.");
+    }
+    return project;
+  }
+
+  // POST /api/dashboard/my-invitations/:projectId/accept
+  // Moves the current user from invites/inviteDetails into members, using
+  // the role they were offered (defaults to "member" if somehow missing).
+  router.post('/my-invitations/:projectId/accept', async (req, res) => {
+    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
+    const actorName = req.user ? req.user.name : CURRENT_USER.name;
+    const project = await findInvitedProject(req.params.projectId, actorEmail);
+
+    const detail = project.inviteDetails.find((item) => item.email === actorEmail);
+    const role = detail?.role || 'member';
+
+    project.members.push({ name: actorName, email: actorEmail, role, joinedAt: new Date() });
+    project.invites = project.invites.filter((email) => email !== actorEmail);
+    project.inviteDetails = project.inviteDetails.filter((item) => item.email !== actorEmail);
+    await project.save();
+
+    res.json({ ok: true, data: { id: String(project._id), projectName: project.name, role } });
+  });
+
+  // POST /api/dashboard/my-invitations/:projectId/decline
+  // Just removes the pending invite — never touches members.
+  router.post('/my-invitations/:projectId/decline', async (req, res) => {
+    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
+    const project = await findInvitedProject(req.params.projectId, actorEmail);
+
+    project.invites = project.invites.filter((email) => email !== actorEmail);
+    project.inviteDetails = project.inviteDetails.filter((item) => item.email !== actorEmail);
+    await project.save();
+
+    res.json({ ok: true, data: { id: String(project._id), declined: true } });
+  });
+
+  // Error handler for the two routes above (findInvitedProject throws
+  // status-carrying errors). Express 5 forwards async rejections here.
+  // eslint-disable-next-line no-unused-vars
+  router.use((err, req, res, next) => {
+    if (!err.status) console.error(err);
+    res.status(err.status || 500).json({
+      ok: false,
+      error: err.status ? err.message : 'Something went wrong on the server.',
     });
   });
 

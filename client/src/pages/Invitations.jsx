@@ -1,14 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FolderIcon } from '../components/dashboard/dashboardIcons'
-
-// Temporary invitations until the backend exposes "invitations addressed to
-// me" (today Project.invites is just a list of invited emails on each
-// project — there's no per-user inbox endpoint yet). Swap this for a fetch
-// to something like GET /api/dashboard/my-invitations once that exists.
-// Starts empty rather than showing made-up invitations from projects/people
-// this account has no real connection to — the "No pending invitations"
-// empty state below already covers a zero-length list.
-const initialReceived = []
+import { fetchMyInvitations, acceptInvitation, declineInvitation } from '../api/dashboard'
 
 // Cycled per avatar so a stack of initials reads as distinct people,
 // not one repeated accent-green blob.
@@ -17,13 +9,39 @@ const AVATAR_PALETTE = ['#0F766E', '#7C3AED', '#2563EB', '#D97706', '#DB2777']
 // Each project role gets its own badge color instead of every role
 // showing the same brand green.
 const ROLE_STYLES = {
-  Developer: { border: 'var(--border-strong)', color: 'var(--text-h)' },
-  Observer: { border: '#0F766E', color: '#0F766E' },
-  'Project Manager': { border: '#2563EB', color: '#2563EB' },
-  Owner: { border: '#D97706', color: '#D97706' },
+  developer: { border: 'var(--border-strong)', color: 'var(--text-h)' },
+  observer: { border: '#0F766E', color: '#0F766E' },
+  'project manager': { border: '#2563EB', color: '#2563EB' },
+  owner: { border: '#D97706', color: '#D97706' },
 }
 function getRoleStyle(role) {
   return ROLE_STYLES[role] || { border: 'var(--accent-border)', color: 'var(--accent)' }
+}
+function formatRole(role) {
+  return role.replace(/\b\w/g, (c) => c.toUpperCase())
+}
+function initialsOf(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  return (parts[0][0] + (parts[1]?.[0] || '')).toUpperCase()
+}
+
+// "3 days ago" / "just now" from an ISO date string. No backend field for
+// this — it's computed client-side from invitedAt, same as elsewhere
+// (e.g. Activity.jsx's avatarColor hashing) favors small local helpers
+// over a shared util for one-off display formatting.
+function timeAgo(isoDate) {
+  if (!isoDate) return 'recently'
+  const diffMs = Date.now() - new Date(isoDate).getTime()
+  const minutes = Math.floor(diffMs / 60000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`
+  const months = Math.floor(days / 30)
+  return `${months} month${months === 1 ? '' : 's'} ago`
 }
 
 function AvatarStack({ initials, extra }) {
@@ -31,7 +49,7 @@ function AvatarStack({ initials, extra }) {
     <div className="flex items-center" aria-hidden="true">
       {initials.map((item, index) => (
         <span
-          key={item}
+          key={item + index}
           className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--bg)] text-[10px] font-semibold text-white"
           style={{ marginLeft: index === 0 ? 0 : -8, background: AVATAR_PALETTE[index % AVATAR_PALETTE.length] }}
         >
@@ -50,7 +68,7 @@ function AvatarStack({ initials, extra }) {
   )
 }
 
-function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
+function PreviewProjectModal({ invitation, onClose, onAccept, onDecline, busy }) {
   const dialogRef = useRef(null)
   const closeButtonRef = useRef(null)
 
@@ -94,14 +112,7 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
         onKeyDown={handleKeyDown}
         className="w-full max-w-[420px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6 text-left shadow-xl"
       >
-        <div className="flex items-start justify-between gap-4">
-          <span
-            className="rounded-full px-2 py-0.5 text-[11px] font-medium"
-            style={{ background: invitation.categoryBg, color: invitation.categoryColor }}
-          >
-            {invitation.category}
-          </span>
-
+        <div className="flex items-start justify-end">
           <button
             ref={closeButtonRef}
             type="button"
@@ -115,17 +126,18 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
           </button>
         </div>
 
-        <h2 id="preview-project-title" className="mt-3 text-[19px] font-semibold text-[var(--text-h)]">
+        <h2 id="preview-project-title" className="mt-1 text-[19px] font-semibold text-[var(--text-h)]">
           {invitation.projectName}
         </h2>
-        <p className="mt-2 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
+        {invitation.description && (
+          <p className="mt-2 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
+        )}
 
         <dl className="mt-4 flex flex-col gap-2 border-t border-[var(--border)] pt-4 text-[13px]">
           {[
-            ['Added by', invitation.invitedBy],
-            ['Their role', invitation.theirRole],
-            ['Your role if you accept', invitation.role],
-            ['Team size', `${invitation.memberCount} members`],
+            ['Invited by', invitation.invitedByName || 'A project owner'],
+            ['Your role if you accept', formatRole(invitation.role)],
+            ['Team size', `${invitation.memberCount} member${invitation.memberCount === 1 ? '' : 's'}`],
             ['Invited', invitation.invitedAgo],
           ].map(([label, value]) => (
             <div key={label} className="flex items-center justify-between gap-3">
@@ -138,15 +150,17 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
         <div className="mt-6 flex gap-2">
           <button
             type="button"
+            disabled={busy}
             onClick={() => onAccept(invitation)}
-            className="flex-1 inline-flex h-10 items-center justify-center rounded-md bg-[var(--accent)] px-4 text-[13px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            className="flex-1 inline-flex h-10 items-center justify-center rounded-md bg-[var(--accent)] px-4 text-[13px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
           >
             Accept invitation
           </button>
           <button
             type="button"
+            disabled={busy}
             onClick={() => onDecline(invitation)}
-            className="flex-1 inline-flex h-10 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            className="flex-1 inline-flex h-10 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
           >
             Decline
           </button>
@@ -164,30 +178,22 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline }) {
   )
 }
 
-function InvitationCard({ invitation, onAccept, onDecline, onPreview }) {
+function InvitationCard({ invitation, onAccept, onDecline, onPreview, busy }) {
   return (
     <li className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5">
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[13px] font-semibold"
-          style={{ background: invitation.avatarBg, color: invitation.avatarColor }}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-bg)] text-[13px] font-semibold text-[var(--accent)]"
         >
-          {invitation.initials}
+          {initialsOf(invitation.projectName)}
         </span>
 
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="m-0 text-[15px] font-semibold text-[var(--text-h)]">{invitation.projectName}</p>
-            <span
-              className="rounded-full px-2 py-0.5 text-[11px] font-medium"
-              style={{ background: invitation.categoryBg, color: invitation.categoryColor }}
-            >
-              {invitation.category}
-            </span>
-          </div>
+          <p className="m-0 text-[15px] font-semibold text-[var(--text-h)]">{invitation.projectName}</p>
           <p className="mt-1 text-[13px] text-[var(--text)]">
-            Invited by {invitation.invitedBy} · {invitation.invitedAgo} · {invitation.memberCount} members
+            Invited by {invitation.invitedByName || 'a project owner'} · {invitation.invitedAgo} ·{' '}
+            {invitation.memberCount} member{invitation.memberCount === 1 ? '' : 's'}
           </p>
         </div>
 
@@ -195,32 +201,36 @@ function InvitationCard({ invitation, onAccept, onDecline, onPreview }) {
           className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide uppercase"
           style={{ borderColor: getRoleStyle(invitation.role).border, color: getRoleStyle(invitation.role).color }}
         >
-          {invitation.role}
+          {formatRole(invitation.role)}
         </span>
       </div>
 
-      <p className="mt-3 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
-      <p className="mt-2 text-[12px] text-[var(--text)]">
-        {invitation.openTasks} open tasks · last activity {invitation.lastActivity}
-      </p>
+      {invitation.description && (
+        <p className="mt-3 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <AvatarStack initials={invitation.avatarStack} extra={invitation.extraMembers} />
+          <AvatarStack
+            initials={invitation.memberNames.slice(0, 4).map(initialsOf)}
+            extra={Math.max(0, invitation.memberCount - 4)}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={busy}
             onClick={() => onAccept(invitation)}
-            className="inline-flex h-9 items-center justify-center rounded-md bg-[var(--accent)] px-4 text-[13px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            className="inline-flex h-9 items-center justify-center rounded-md bg-[var(--accent)] px-4 text-[13px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
           >
             Accept invitation
           </button>
           <button
             type="button"
+            disabled={busy}
             onClick={() => onDecline(invitation)}
-            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
           >
             Decline
           </button>
@@ -238,39 +248,86 @@ function InvitationCard({ invitation, onAccept, onDecline, onPreview }) {
 }
 
 function Invitations() {
-  const [received, setReceived] = useState(initialReceived)
+  const [received, setReceived] = useState([])
+  const [status, setStatus] = useState('loading') // loading | ready | error
   const [activeTab, setActiveTab] = useState('received')
   const [search, setSearch] = useState('')
   const [sortOrder, setSortOrder] = useState('newest')
   const [message, setMessage] = useState('')
   const [previewInvitation, setPreviewInvitation] = useState(null)
+  const [busyId, setBusyId] = useState(null)
 
-  // TODO: wire to a real endpoint (e.g. POST /api/projects/:id/invite/accept)
-  // once invitations are tracked per-user on the backend.
-  function handleAccept(invitation) {
-    setReceived((current) => current.filter((item) => item.id !== invitation.id))
-    setMessage(`You joined ${invitation.projectName}.`)
-    setPreviewInvitation(null)
+  // .then()/.catch() rather than async/await (same style as
+  // MainContent.jsx's checkProjects) so the setState calls happen inside
+  // callbacks, not the effect's own synchronous call stack
+  // (react-hooks/set-state-in-effect).
+  const load = useCallback(() => {
+    fetchMyInvitations()
+      .then((data) => {
+        setReceived(
+          data.map((item) => ({
+            ...item,
+            invitedAgo: timeAgo(item.invitedAt),
+          }))
+        )
+        setStatus('ready')
+      })
+      .catch(() => {
+        setStatus('error')
+      })
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function handleAccept(invitation) {
+    setBusyId(invitation.id)
+    try {
+      await acceptInvitation(invitation.id)
+      setReceived((current) => current.filter((item) => item.id !== invitation.id))
+      setMessage(`You joined ${invitation.projectName}.`)
+      setPreviewInvitation(null)
+      window.dispatchEvent(new Event('projectschange'))
+    } catch (error) {
+      setMessage(error.message || 'Could not accept that invitation.')
+    } finally {
+      setBusyId(null)
+    }
   }
 
-  // TODO: wire to a real endpoint (e.g. POST /api/projects/:id/invite/decline)
-  // once invitations are tracked per-user on the backend.
-  function handleDecline(invitation) {
-    setReceived((current) => current.filter((item) => item.id !== invitation.id))
-    setMessage(`Declined the invitation to ${invitation.projectName}.`)
-    setPreviewInvitation(null)
+  async function handleDecline(invitation) {
+    setBusyId(invitation.id)
+    try {
+      await declineInvitation(invitation.id)
+      setReceived((current) => current.filter((item) => item.id !== invitation.id))
+      setMessage(`Declined the invitation to ${invitation.projectName}.`)
+      setPreviewInvitation(null)
+    } catch (error) {
+      setMessage(error.message || 'Could not decline that invitation.')
+    } finally {
+      setBusyId(null)
+    }
   }
 
-  function handleAcceptAll() {
-    received.forEach((invitation) => setMessage(`You joined ${invitation.projectName}.`))
-    setMessage(`Accepted all ${received.length} invitations.`)
-    setReceived([])
+  async function handleAcceptAll() {
+    const toAccept = received
+    for (const invitation of toAccept) {
+      // Sequential on purpose: each accept mutates `received`, so running
+      // them concurrently could race on that state update.
+      await handleAccept(invitation)
+    }
+    setMessage(`Accepted all ${toAccept.length} invitations.`)
   }
 
   const search_ = search.trim().toLowerCase()
   const visibleReceived = received
     .filter((invitation) => invitation.projectName.toLowerCase().includes(search_))
-    .sort((a, b) => (sortOrder === 'newest' ? b.id - a.id : a.id - b.id))
+    .sort((a, b) =>
+      sortOrder === 'newest'
+        ? new Date(b.invitedAt) - new Date(a.invitedAt)
+        : new Date(a.invitedAt) - new Date(b.invitedAt)
+    )
 
   return (
     <div className="w-full py-8" style={{ padding: '32px clamp(20px, 4vw, 56px) 40px' }}>
@@ -394,7 +451,26 @@ function Invitations() {
             </div>
 
           {activeTab === 'received' ? (
-            visibleReceived.length === 0 ? (
+            status === 'loading' ? (
+              <div role="status" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
+                <p className="text-[15px] font-medium text-[var(--text-h)]">Loading invitations…</p>
+              </div>
+            ) : status === 'error' ? (
+              <div role="alert" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
+                <p className="text-[15px] font-medium text-[var(--text-h)]">Could not load invitations</p>
+                <p className="text-sm text-[var(--text)]">Check that the backend is running, then try again.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatus('loading')
+                    load()
+                  }}
+                  className="mt-2 inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : visibleReceived.length === 0 ? (
               <div className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
                 <p className="text-[15px] font-medium text-[var(--text-h)]">No pending invitations</p>
                 <p className="text-sm text-[var(--text)]">
@@ -410,6 +486,7 @@ function Invitations() {
                     onAccept={handleAccept}
                     onDecline={handleDecline}
                     onPreview={setPreviewInvitation}
+                    busy={busyId === invitation.id}
                   />
                 ))}
               </ul>
@@ -461,6 +538,7 @@ function Invitations() {
           onClose={() => setPreviewInvitation(null)}
           onAccept={handleAccept}
           onDecline={handleDecline}
+          busy={busyId === previewInvitation.id}
         />
       )}
     </div>
