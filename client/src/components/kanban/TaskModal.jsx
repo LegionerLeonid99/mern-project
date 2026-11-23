@@ -24,6 +24,7 @@ export default function TaskModal({
   initialDueDate = '',
   onSave,
   onDelete,
+  onArchive,
   onClose,
 }) {
   const dialogRef = useDialog();
@@ -40,19 +41,27 @@ export default function TaskModal({
     context: task?.context ?? (task ? '' : CONTEXT_TEMPLATE),
     contextTool: task?.contextTool ?? '',
   }));
-  const [deleting, setDeleting] = useState(false);
+  const [action, setAction] = useState(null);
   const [confirmation, setConfirmation] = useState('');
   const confirmationRef = useRef(null);
-  const deleteButtonRef = useRef(null);
-  const deletePhrase = task ? `delete ${task.title}` : '';
+  const deleting = action === 'delete';
+  const actionLabel = deleting ? 'Delete task' : 'Archive task';
+  const confirmationPhrase = action ? `${action} ${task.title}` : '';
   useEffect(() => {
-    if (deleting) confirmationRef.current?.focus();
-  }, [deleting]);
-  function cancelDelete() {
+    if (action) confirmationRef.current?.focus();
+  }, [action]);
+  function confirmAction(nextAction) {
     setSaveError('');
-    setDeleting(false);
     setConfirmation('');
-    requestAnimationFrame(() => deleteButtonRef.current?.focus());
+    setAction(nextAction);
+  }
+  function cancelAction() {
+    setSaveError('');
+    setAction(null);
+    setConfirmation('');
+    requestAnimationFrame(() => {
+      dialogRef.current?.querySelector(`[data-task-action="${action}"]`)?.focus();
+    });
   }
   const [error, setError] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
@@ -87,8 +96,8 @@ export default function TaskModal({
   async function submit(event) {
     event.preventDefault();
     if (submitting.current) return;
-    if (deleting && (!task || confirmation !== deletePhrase)) return;
-    if (!deleting && !draft.title.trim()) {
+    if (action && confirmation !== confirmationPhrase) return;
+    if (!action && !draft.title.trim()) {
       setError('Enter a task title.');
       event.currentTarget.elements.title.focus();
       return;
@@ -98,6 +107,7 @@ export default function TaskModal({
     setSaveError('');
     try {
       if (deleting) await onDelete(task.id);
+      else if (action === 'archive') await onArchive(task.id);
       else
         await onSave({
           ...draft,
@@ -126,29 +136,29 @@ export default function TaskModal({
         event.preventDefault();
         event.stopPropagation();
         if (submitting.current) return;
-        if (deleting) cancelDelete();
+        if (action) cancelAction();
         else onClose();
       }}
       className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 font-sans text-[var(--text-h)] shadow-xl backdrop:bg-black/50 sm:p-6"
     >
       <form noValidate onSubmit={submit} aria-busy={pending}>
         <fieldset disabled={pending} className="min-w-0 border-0 p-0">
-          {deleting ? (
+          {action ? (
             <div className="space-y-4">
-              <h2 id="task-modal-title">Delete task</h2>
+              <h2 id="task-modal-title">{actionLabel}</h2>
               <p className="text-sm">
-                You are deleting <strong className="break-words">{task.title}</strong>. This cannot
-                be undone.
+                <strong className="break-words">{task.title}</strong>{' '}
+                {deleting ? 'will be permanently deleted.' : 'will be removed from the Board and Calendar.'}
               </p>
-              <label htmlFor="delete-task-confirmation" className="block text-sm">
+              <label htmlFor="task-action-confirmation" className="block text-sm">
                 Type{' '}
                 <code className="break-words font-semibold" style={{ color: 'var(--kanban-bug)' }}>
-                  {deletePhrase}
+                  {confirmationPhrase}
                 </code>{' '}
                 to confirm, then press Enter.
                 <input
                   ref={confirmationRef}
-                  id="delete-task-confirmation"
+                  id="task-action-confirmation"
                   value={confirmation}
                   onChange={(event) => setConfirmation(event.target.value)}
                   autoComplete="off"
@@ -157,15 +167,15 @@ export default function TaskModal({
                 />
               </label>
               <div className="flex flex-wrap justify-end gap-2">
-                <button type="button" className={buttonClass} onClick={cancelDelete}>
+                <button type="button" className={buttonClass} onClick={cancelAction}>
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={confirmation !== deletePhrase}
+                  disabled={confirmation !== confirmationPhrase}
                   className={`kanban-primary ${buttonClass} bg-[var(--kanban-bug)] text-[var(--bg)] disabled:cursor-not-allowed disabled:opacity-50`}
                 >
-                  Delete task permanently
+                  {deleting ? 'Delete task permanently' : actionLabel}
                 </button>
               </div>
             </div>
@@ -343,18 +353,26 @@ export default function TaskModal({
               </div>
               <div className="mt-6 flex flex-wrap justify-end gap-2">
                 {task && (
-                  <button
-                    type="button"
-                    className={`${buttonClass} mr-auto`}
-                    ref={deleteButtonRef}
-                    onClick={() => {
-                      setSaveError('');
-                      setConfirmation('');
-                      setDeleting(true);
-                    }}
-                  >
-                    Delete task
-                  </button>
+                  <div className="mr-auto flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      data-task-action="delete"
+                      onClick={() => confirmAction('delete')}
+                    >
+                      Delete task
+                    </button>
+                    {onArchive && (
+                      <button
+                        type="button"
+                        className={buttonClass}
+                        data-task-action="archive"
+                        onClick={() => confirmAction('archive')}
+                      >
+                        Archive task
+                      </button>
+                    )}
+                  </div>
                 )}
                 <button type="button" onClick={onClose} className={buttonClass}>
                   Cancel
@@ -375,7 +393,7 @@ export default function TaskModal({
           </p>
         )}
         <p role="status" aria-live="polite" className="mt-2 text-sm text-[var(--text)]">
-          {pending ? (deleting ? 'Deleting task...' : 'Saving task...') : ''}
+          {pending ? (deleting ? 'Deleting task...' : action === 'archive' ? 'Archiving task...' : 'Saving task...') : ''}
         </p>
       </form>
     </dialog>

@@ -29,6 +29,258 @@ const deadlineTextClass = {
   soon: 'text-[var(--kanban-due-warning)]',
 };
 
+function MilestoneDialog({ milestone, onSave, onDelete, onClose }) {
+  const dialogRef = useDialog();
+  const id = useId();
+  const pending = useRef(false);
+  const cancelRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState('');
+  const [titleError, setTitleError] = useState('');
+  const [draft, setDraft] = useState({
+    title: milestone?.title ?? '',
+    description: milestone?.description ?? '',
+    targetDate: milestone?.targetDate ?? '',
+  });
+  const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text-h)]';
+  const actionClass = `${headerButtonClass} items-center px-3 disabled:opacity-50`;
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus();
+  }, [confirming]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (pending.current) return;
+    if (!confirming && !draft.title.trim()) {
+      setTitleError('Enter a milestone title.');
+      event.currentTarget.elements.title.focus();
+      return;
+    }
+
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (confirming) await onDelete(milestone._id);
+      else await onSave(milestone?._id, draft);
+      onClose();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  function cancel() {
+    if (pending.current) return;
+    if (confirming) {
+      setConfirming(false);
+      setError('');
+    } else onClose();
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={`${id}-heading`}
+      onCancel={(event) => {
+        event.preventDefault();
+        cancel();
+      }}
+      className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+    >
+      <form onSubmit={submit} aria-busy={busy}>
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          <h2 id={`${id}-heading`}>
+            {confirming ? 'Delete milestone' : milestone ? 'Edit milestone' : 'Add milestone'}
+          </h2>
+          {confirming ? (
+            <p className="break-words text-sm">
+              Delete <strong>{milestone.title}</strong> permanently? Project tasks will be kept.
+            </p>
+          ) : (
+            <>
+              <label className="block space-y-1 text-sm">
+                <span>Title (required)</span>
+                <input
+                  name="title"
+                  autoFocus
+                  maxLength={200}
+                  aria-required="true"
+                  aria-invalid={!!titleError}
+                  aria-describedby={titleError ? `${id}-title-error` : undefined}
+                  value={draft.title}
+                  onChange={(event) => {
+                    setDraft({ ...draft, title: event.target.value });
+                    setTitleError('');
+                  }}
+                  className={formClass}
+                />
+              </label>
+              {titleError && <p id={`${id}-title-error`} role="alert" className="text-sm">{titleError}</p>}
+              <label className="block space-y-1 text-sm">
+                <span>Description (optional)</span>
+                <textarea
+                  rows={3}
+                  maxLength={10000}
+                  value={draft.description}
+                  onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+                  className={formClass}
+                />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span>Target date (optional)</span>
+                <input
+                  type="date"
+                  value={draft.targetDate}
+                  onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
+                  className={formClass}
+                />
+              </label>
+            </>
+          )}
+          {error && <p role="alert" className="text-sm">{error}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            {milestone && !confirming && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setConfirming(true);
+                }}
+                className={`${actionClass} mr-auto text-[var(--kanban-bug)]`}
+              >
+                Delete
+              </button>
+            )}
+            <button ref={cancelRef} type="button" onClick={cancel} className={actionClass}>Cancel</button>
+            <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
+              {busy ? (confirming ? 'Deleting…' : 'Saving…') : confirming ? 'Delete milestone' : 'Save milestone'}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </dialog>
+  );
+}
+
+function ProjectMilestones({ projectId }) {
+  const [result, setResult] = useState({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState(null);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.loadMilestones(projectId, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted) setResult({ status: 'success', items });
+      },
+      (failure) => {
+        if (!controller.signal.aborted) setResult({ status: 'error', message: failure.message });
+      },
+    );
+    return () => controller.abort();
+  }, [projectId, attempt]);
+
+  async function saveMilestone(id, fields) {
+    const saved = await api.saveMilestone(projectId, id, fields);
+    setResult((current) => ({
+      ...current,
+      items: id ? current.items.map((item) => item._id === id ? saved : item) : [...current.items, saved],
+    }));
+    setNotice(id ? 'Milestone updated.' : 'Milestone created.');
+  }
+
+  async function deleteMilestone(id) {
+    await api.deleteMilestone(projectId, id);
+    setResult((current) => ({ ...current, items: current.items.filter((item) => item._id !== id) }));
+    setNotice('Milestone deleted.');
+  }
+
+  const buttonClass = `${headerButtonClass} items-center px-3`;
+
+  return (
+    <section aria-label="Project milestones">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h3 className="text-base font-semibold">Milestones</h3>
+        <button
+          type="button"
+          onClick={() => {
+            setNotice('');
+            setEditing({ milestone: null });
+          }}
+          disabled={result.status !== 'success'}
+          className={`${buttonClass} ${filledButtonClass} disabled:opacity-50`}
+        >
+          Add Milestone
+        </button>
+      </div>
+      <p role="status" className="sr-only">{notice}</p>
+      {result.status === 'loading' && <p role="status" className="text-sm">Loading milestones…</p>}
+      {result.status === 'error' && (
+        <div className="space-y-2">
+          <p role="alert" className="text-sm">{result.message}</p>
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() => {
+              setResult({ status: 'loading' });
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {result.status === 'success' && (
+        result.items.length ? (
+          <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+            {result.items.map((milestone) => {
+              const target = dateParts(milestone.targetDate);
+              return (
+                <li key={milestone._id} className="flex items-start justify-between gap-4 p-4">
+                  <div className="min-w-0 break-words">
+                    <h4 className="text-sm font-semibold">{milestone.title}</h4>
+                    {milestone.description && <p className="mt-1 whitespace-pre-wrap text-sm text-[var(--text)]">{milestone.description}</p>}
+                    <p className="mt-2 text-xs text-[var(--text)]">
+                      {milestone.status === 'complete' ? 'Complete' : 'Incomplete'}
+                      {target && <> · Target <time dateTime={milestone.targetDate}>{DATE_LABEL.format(target.date)}</time></>}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${milestone.title}`}
+                    className={`${buttonClass} shrink-0`}
+                    onClick={() => {
+                      setNotice('');
+                      setEditing({ milestone });
+                    }}
+                  >
+                    Edit
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-sm text-[var(--text)]">No milestones in this project yet.</p>
+        )
+      )}
+      {editing && (
+        <MilestoneDialog
+          milestone={editing.milestone}
+          onSave={saveMilestone}
+          onDelete={deleteMilestone}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </section>
+  );
+}
+
 function CalendarTaskCard({ task, assignee, now, onEdit, busy }) {
   const dueColor = deadlineTextClass[deadlineState(task, now)] ?? 'text-[var(--text)]';
   return (
@@ -507,13 +759,13 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
 
   useEffect(() => {
     const onNewTaskShortcut = () => {
-      if (!board || lock.current) return;
+      if (!board || view === 'milestones' || lock.current) return;
       setFeedback(null);
       setEditing({ task: null, status: 'todo' });
     };
     window.addEventListener('kanban:new-task', onNewTaskShortcut);
     return () => window.removeEventListener('kanban:new-task', onNewTaskShortcut);
-  }, [board]);
+  }, [board, view]);
   async function mutate(operation, confirm) {
     if (lock.current) throw new Error('Please wait for the current save to finish.');
     lock.current = true;
@@ -601,16 +853,26 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
     }
     return mutate(
       () => api.deleteTask(projectId, id),
-      () => {
-        setBoard((current) => ({
-          ...current,
-          tasks: current.tasks.filter((task) => task.id !== id),
-        }));
-        setEditing(null);
-        setFeedback({ taskId: null, message: 'Task deleted.' });
-        window.dispatchEvent(new Event('taskschange'));
-      },
+      () => removeTaskFromBoard(id, 'Task deleted.'),
     );
+  }
+  function archiveTask(id) {
+    return mutate(
+      async () => {
+        const updated = await api.updateTask(projectId, id, { archived: true });
+        if (updated.archived !== true) throw new Error('The server did not confirm the archive.');
+      },
+      () => removeTaskFromBoard(id, 'Task archived.'),
+    );
+  }
+  function removeTaskFromBoard(id, message) {
+    setBoard((current) => ({
+      ...current,
+      tasks: current.tasks.filter((task) => task.id !== id),
+    }));
+    setEditing(null);
+    setFeedback({ taskId: null, message });
+    window.dispatchEvent(new Event('taskschange'));
   }
   function saveDeliverable(group) {
     return mutate(
@@ -770,7 +1032,9 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
           role="tabpanel"
           aria-labelledby={`${viewId}-tab-milestones`}
           hidden={view !== 'milestones'}
-        />
+        >
+          {view === 'milestones' && <ProjectMilestones projectId={projectId} />}
+        </div>
       </div>
       {editing && (
         <TaskModal
@@ -781,6 +1045,7 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
           team={members}
           onSave={saveTask}
           onDelete={deleteTask}
+          onArchive={archiveTask}
           onClose={() => {
             if (!lock.current) setEditing(null);
           }}

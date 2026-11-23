@@ -8,6 +8,8 @@ const taskSchema = new mongoose.Schema(
     description: { type: String, default: '' },
     type: { type: String, enum: ['feature', 'bug'], default: 'feature' },
     status: { type: String, enum: STAGES, default: 'todo' },
+    // Archived tasks stay in the database and are hidden from the board.
+    archived: { type: Boolean, default: false },
     assigneeUserId: { type: String, default: null },
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },
@@ -29,8 +31,20 @@ const deliverableSchema = new mongoose.Schema(
 );
 deliverableSchema.index({ projectId: 1, type: 1 }, { unique: true });
 
+const milestoneSchema = new mongoose.Schema(
+  {
+    projectId: { type: String, required: true, index: true },
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    description: { type: String, default: '', maxlength: 10000 },
+    targetDate: { type: String, default: null },
+    status: { type: String, enum: ['incomplete', 'complete'], default: 'incomplete' },
+  },
+  { timestamps: true, collection: 'milestones' },
+);
+
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),
+  Milestone: mongoose.models.KanbanMilestone || mongoose.model('KanbanMilestone', milestoneSchema),
   Deliverable:
     mongoose.models.KanbanDeliverable || mongoose.model('KanbanDeliverable', deliverableSchema),
 };

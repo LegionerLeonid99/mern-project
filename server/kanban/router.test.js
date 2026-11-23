@@ -46,13 +46,17 @@ test('deliverable URL validation permits web links and rejects executable URLs',
 // HTTP contract tests with in-memory model doubles: no real team data is read or changed.
 function models() {
   let sequence = 0;
-  const records = [];
   const groups = [];
   const matches = (record, query) =>
-    Object.entries(query).every(([key, value]) => record[key] === value);
+    Object.entries(query).every(([key, value]) =>
+      value && typeof value === 'object' && Object.hasOwn(value, '$ne')
+        ? record[key] !== value.$ne
+        : record[key] === value,
+    );
   const lean = (value) => ({ lean: async () => value });
-  return {
-    Task: {
+  function projectRecords() {
+    const records = [];
+    return {
       find: (query) => ({ sort: () => lean(records.filter((item) => matches(item, query))) }),
       create: async (fields) => {
         const task = { ...fields, _id: (++sequence).toString(16).padStart(24, '0') };
@@ -69,7 +73,11 @@ function models() {
         const index = records.findIndex((item) => matches(item, query));
         return index < 0 ? null : records.splice(index, 1)[0];
       },
-    },
+    };
+  }
+  return {
+    Task: projectRecords(),
+    Milestone: projectRecords(),
     Deliverable: {
       find: (query) => lean(groups.filter((item) => matches(item, query))),
       findOneAndUpdate: async (query, update) => {
@@ -85,7 +93,7 @@ function models() {
   };
 }
 
-test('HTTP CRUD, project scoping, context timestamps, deliverables and database errors', async (t) => {
+test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones and database errors', async (t) => {
   const app = express();
   app.use(express.json());
   let ready = true;
@@ -125,6 +133,18 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables and database 
   assert.equal(task.projectId, 'a');
   assert.ok(task.contextUpdatedAt);
   assert.equal((await request('a', '/tasks')).data.length, 1);
+  const taskPath = `/tasks/${task._id}`;
+  const invalidArchive = await request('a', taskPath, 'PATCH', { archived: 'yes' });
+  assert.equal(invalidArchive.status, 400);
+  assert.equal(invalidArchive.data.error, 'Archived must be true or false.');
+  const archived = await request('a', taskPath, 'PATCH', { archived: true });
+  assert.equal(archived.status, 200);
+  assert.equal(archived.data.archived, true);
+  assert.deepEqual((await request('a', '/tasks')).data, []);
+  const restored = await request('a', taskPath, 'PATCH', { archived: false });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.archived, false);
+  assert.deepEqual((await request('a', '/tasks')).data, [restored.data]);
   assert.deepEqual((await request('b', '/tasks')).data, []);
   assert.equal(
     (await request('b', `/tasks/${task._id}`, 'PATCH', { title: 'Wrong project' })).status,
@@ -162,9 +182,44 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables and database 
       .status,
     400,
   );
+  assert.equal((await request('a', '/milestones', 'POST', { title: ' ' })).status, 400);
+  assert.equal(
+    (await request('a', '/milestones', 'POST', { title: 'Release', targetDate: '2026-02-30' })).status,
+    400,
+  );
+  const milestone = await request('a', '/milestones', 'POST', {
+    title: ' Release ',
+    projectId: 'b',
+    status: 'complete',
+  });
+  assert.equal(milestone.status, 201);
+  assert.deepEqual(milestone.data, {
+    _id: milestone.data._id,
+    title: 'Release',
+    description: '',
+    targetDate: null,
+    projectId: 'a',
+    status: 'incomplete',
+  });
+  const milestonePath = `/milestones/${milestone.data._id}`;
+  assert.deepEqual((await request('b', '/milestones')).data, []);
+  assert.equal((await request('b', milestonePath, 'PUT', { title: 'Wrong project' })).status, 404);
+  assert.equal((await request('b', milestonePath, 'DELETE')).status, 404);
+  const milestoneUpdate = await request('a', milestonePath, 'PUT', {
+    title: 'First release',
+    description: 'Ship the initial version',
+    targetDate: '2028-02-29',
+  });
+  assert.equal(milestoneUpdate.status, 200);
+  assert.equal(milestoneUpdate.data.targetDate, '2028-02-29');
+  assert.deepEqual((await request('a', '/milestones')).data, [milestoneUpdate.data]);
+  assert.equal((await request('a', milestonePath, 'DELETE')).status, 204);
+  assert.deepEqual((await request('a', '/milestones')).data, []);
+  assert.equal((await request('a', '/tasks')).data[0]._id, task._id);
   assert.equal((await request('a', `/tasks/${task._id}`, 'DELETE')).status, 204);
   assert.deepEqual((await request('a', '/tasks')).data, []);
   assert.equal((await request('a', `/tasks/${task._id}`, 'DELETE')).status, 404);
   ready = false;
   assert.equal((await request('a', '/tasks')).status, 503);
+  assert.equal((await request('a', '/milestones')).status, 503);
 });
