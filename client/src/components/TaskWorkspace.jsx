@@ -24,9 +24,12 @@ const API_BASE = (
     "http://localhost:5001"
 ).replace(/\/$/, "");
 
-const SEED_STORAGE_KEY = "cm6311_workspace_tasks_v1";
-
-const DEFAULT_PROJECTS = ["Project A", "Project B", "Project Alpha", "Project Beta"];
+// Bumped to v2 so any browser that already cached the old hardcoded demo
+// tasks (fake "Project A"/"Project B" items under "Daniil Osadcenco") picks
+// up the new, empty default instead of reading the stale cache forever —
+// loadSeedTasks() only falls back to buildInitialTasks() when nothing is
+// stored yet under this exact key.
+const SEED_STORAGE_KEY = "cm6311_workspace_tasks_v2";
 
 const STAGE_LABELS = {
     todo: "To Do",
@@ -144,209 +147,15 @@ function classifyDueStatus(dueDate, status, todayIso, weekEndIso) {
     return "upcoming";
 }
 
+// Used to start (and to reset) the local work-item cache. Used to return ~25
+// hardcoded tasks ("Daniil Osadcenco" against fake "Project A"/"Project B"/
+// "Project Alpha"/"Project Beta") that showed up for every signed-in
+// account regardless of which real projects they belonged to. Now starts
+// genuinely empty — real tasks come from GET /api/tasks (scoped server-side
+// to the signed-in user's own projects); this local cache only holds tasks
+// created here while the API was unreachable, until it can be synced.
 function buildInitialTasks() {
-    const closedItemsDaniil = [
-        ["G10-100", "Configure Express 5 CORS and /ping health endpoint", "Project A", "High", -3, -2],
-        ["G10-099", "Build collapsible Menu sidebar with theme persistence", "Project A", "High", -4, -3],
-        ["G10-098", "Implement Header breadcrumb and Ctrl+K search popover", "Project A", "Medium", -5, -4],
-        ["G10-097", "Add bare-chrome #login route and split welcome layout", "Project B", "Medium", -6, -5],
-        ["G10-096", "Verify WCAG 2.2 AA contrast tokens for dark mode", "Project A", "High", -7, -6],
-        ["G10-095", "Create minimal Footer utility bar with back-to-top", "Project B", "Low", -8, -7],
-        ["G10-094", "Scaffold Mongoose 9 connection check in server/index.js", "Project Alpha", "High", -9, -8],
-        ["G10-093", "Set up Tailwind v4 CSS @import and Vite plugin", "Project Alpha", "Medium", -10, -9],
-        ["G10-092", "Add ESLint react-hooks and react-refresh flat config", "Project Beta", "Low", -11, -10],
-        ["G10-091", "Write dev.sh launcher script for concurrent dev servers", "Project Beta", "Medium", -12, -11],
-        ["G10-090", "Document API route stubs in GET /pages directory", "Project A", "Low", -13, -12],
-        ["G10-089", "Audit keyboard focus-visible rings on sidebar buttons", "Project B", "High", -14, -13],
-        ["G10-088", "Standardise tabular-nums alignment for date counters", "Project Beta", "Low", -15, -14],
-        ["G10-087", "Update AGENTS.md repository file index entries", "Project Alpha", "Low", -16, -15],
-    ].map(([key, title, project, priority, createdOffset, updatedOffset]) => ({
-        id: key.toLowerCase(),
-        key,
-        title,
-        project,
-        status: "closed",
-        priority,
-        assignee: "Daniil Osadcenco",
-        assigneeInitials: "DO",
-        dueDate: offsetIsoDate(updatedOffset),
-        dueNote: null,
-        createdAt: offsetIsoDate(createdOffset),
-        updatedAt: offsetIsoDate(updatedOffset),
-        stage: "Done",
-    }));
-
-    return [
-        // 4 open tasks for Daniil Osadcenco across 3 active projects (Project Alpha, Project A, Project B):
-        // 1 overdue (Project Alpha), 2 due this week (1 today by 3:00 PM), 1 upcoming.
-        {
-            id: "g10-104",
-            key: "G10-104",
-            title: "Fix Kanban column keyboard move fallback",
-            project: "Project Alpha",
-            status: "open",
-            priority: "High",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(-2),
-            dueNote: null,
-            createdAt: offsetIsoDate(-10),
-            updatedAt: offsetIsoDate(-1),
-            stage: "In Progress",
-        },
-        {
-            id: "g10-103",
-            key: "G10-103",
-            title: "Wire Work items filter token bar to Express endpoint",
-            project: "Project A",
-            status: "open",
-            priority: "High",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(0),
-            dueNote: "by 3:00 PM",
-            createdAt: offsetIsoDate(-9),
-            updatedAt: offsetIsoDate(0),
-            stage: "In Review",
-        },
-        {
-            id: "g10-102",
-            key: "G10-102",
-            title: "Add accessible status lozenges to Tasks Due view",
-            project: "Project B",
-            status: "open",
-            priority: "Medium",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(3),
-            dueNote: null,
-            createdAt: offsetIsoDate(-3),
-            updatedAt: offsetIsoDate(-1),
-            stage: "To Do",
-        },
-        {
-            id: "g10-101",
-            key: "G10-101",
-            title: "Document MongoDB Atlas colour tokens in style guide",
-            project: "Project A",
-            status: "open",
-            priority: "Low",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(10),
-            dueNote: null,
-            createdAt: offsetIsoDate(-2),
-            updatedAt: offsetIsoDate(-2),
-            stage: "To Do",
-        },
-        // Teammate tasks across Project B and Project Beta (4th active project)
-        {
-            id: "g10-107",
-            key: "G10-107",
-            title: "Design Project Beta milestone timeline cards",
-            project: "Project Beta",
-            status: "open",
-            priority: "Medium",
-            assignee: "Dylan Pritchard",
-            assigneeInitials: "DP",
-            dueDate: offsetIsoDate(4),
-            dueNote: null,
-            createdAt: offsetIsoDate(-2),
-            updatedAt: offsetIsoDate(-1),
-            stage: "In Progress",
-        },
-        {
-            id: "g10-106",
-            key: "G10-106",
-            title: "Review board stage transition validation rules",
-            project: "Project B",
-            status: "open",
-            priority: "High",
-            assignee: "Rhys Meredith",
-            assigneeInitials: "RM",
-            dueDate: offsetIsoDate(2),
-            dueNote: null,
-            createdAt: offsetIsoDate(-4),
-            updatedAt: offsetIsoDate(-1),
-            stage: "In Review",
-        },
-        {
-            id: "g10-105",
-            key: "G10-105",
-            title: "Prepare sprint retrospective checklist template",
-            project: "Project Beta",
-            status: "open",
-            priority: "Low",
-            assignee: "Rhys Meredith",
-            assigneeInitials: "RM",
-            dueDate: offsetIsoDate(9),
-            dueNote: null,
-            createdAt: offsetIsoDate(-5),
-            updatedAt: offsetIsoDate(-2),
-            stage: "To Do",
-        },
-        ...closedItemsDaniil,
-        {
-            id: "g10-086",
-            key: "G10-086",
-            title: "Refine Kanban board empty-state typography scale",
-            project: "Project A",
-            status: "closed",
-            priority: "Medium",
-            assignee: "Carys Bowen",
-            assigneeInitials: "CB",
-            dueDate: offsetIsoDate(-4),
-            dueNote: null,
-            createdAt: offsetIsoDate(-8),
-            updatedAt: offsetIsoDate(-4),
-            stage: "Done",
-        },
-        {
-            id: "g10-085",
-            key: "G10-085",
-            title: "Test screen-reader announcements for toast alerts",
-            project: "Project B",
-            status: "closed",
-            priority: "High",
-            assignee: "Carys Bowen",
-            assigneeInitials: "CB",
-            dueDate: offsetIsoDate(-6),
-            dueNote: null,
-            createdAt: offsetIsoDate(-10),
-            updatedAt: offsetIsoDate(-6),
-            stage: "Done",
-        },
-        {
-            id: "g10-084",
-            key: "G10-084",
-            title: "Align mobile sidebar focus trap with WCAG 2.2",
-            project: "Project Alpha",
-            status: "closed",
-            priority: "High",
-            assignee: "Rhys Meredith",
-            assigneeInitials: "RM",
-            dueDate: offsetIsoDate(-7),
-            dueNote: null,
-            createdAt: offsetIsoDate(-12),
-            updatedAt: offsetIsoDate(-7),
-            stage: "Done",
-        },
-        {
-            id: "g10-083",
-            key: "G10-083",
-            title: "Seed sample Kanban board schema for Project Beta",
-            project: "Project Beta",
-            status: "closed",
-            priority: "Medium",
-            assignee: "Dylan Pritchard",
-            assigneeInitials: "DP",
-            dueDate: offsetIsoDate(-9),
-            dueNote: null,
-            createdAt: offsetIsoDate(-14),
-            updatedAt: offsetIsoDate(-9),
-            stage: "Done",
-        },
-    ];
+    return [];
 }
 
 function matchesToken(task, token, todayIso, weekEndIso) {
@@ -541,7 +350,7 @@ function TaskWorkspace({
     // Popover & inline creation state
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
     const [createFormOpen, setCreateFormOpen] = useState(false);
-    const [selectedCreateProject, setSelectedCreateProject] = useState("Project A");
+    const [selectedCreateProject, setSelectedCreateProject] = useState("");
     const [newTitle, setNewTitle] = useState("");
     const [newPriority, setNewPriority] = useState("Medium");
     const [newAssignee, setNewAssignee] = useState("Daniil Osadcenco");
@@ -644,9 +453,10 @@ function TaskWorkspace({
         };
     }, [syncWorkspaceFromApi]);
 
-    const projectOptions = Array.from(
-        new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS])
-    );
+    // Only real projects this account belongs to — no more hardcoded
+    // "Project A"/"Project B" fallback names in the create-task dropdown.
+    const projectOptions = Array.from(new Set(dbProjects.map((p) => p.name)));
+    const hasAnyProject = projectOptions.length > 0;
     const addFilterOptions = buildFilterOptions(projectOptions);
     const seenTaskIds = new Set(dbTasks.map((t) => t.id));
     const tasks = [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
@@ -956,7 +766,7 @@ function TaskWorkspace({
         setSortDir(defaultSortDir);
         setActionsMenuOpen(false);
         syncWorkspaceFromApi();
-        setStatusMessage("Reset demo work items to defaults.");
+        setStatusMessage("Cleared locally cached work items.");
     };
 
     const tabs = [
@@ -1024,53 +834,64 @@ function TaskWorkspace({
                         )}
                     </div>
 
-                    <div ref={createWrapRef} className="relative">
-                        <div className="inline-flex items-stretch overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--text-h)] text-[var(--bg)] shadow-2xs">
-                            <button
-                                type="button"
-                                onClick={() => setCreateMenuOpen((o) => !o)}
-                                className="min-h-9 px-3.5 text-[13px] font-semibold transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                            >
-                                Select project to create issue
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setCreateMenuOpen((o) => !o)}
-                                aria-label="Choose project for new work item"
-                                aria-haspopup="menu"
-                                aria-expanded={createMenuOpen}
-                                className="flex min-h-9 w-9 items-center justify-center border-l border-[var(--border-strong)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                            >
-                                <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
-                                    <path d="m6 9 6 6 6-6" />
-                                </svg>
-                            </button>
-                        </div>
-
-                        {createMenuOpen && (
-                            <div
-                                role="menu"
-                                aria-label="Select project"
-                                className="absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
-                            >
-                                <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
-                                    Create work item in
-                                </p>
-                                {projectOptions.map((project) => (
-                                    <button
-                                        key={project}
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={() => openCreateForProject(project)}
-                                        className="flex min-h-9 w-full items-center justify-between px-3 py-1.5 text-left text-xs font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                    >
-                                        <span>{project}</span>
-                                        <span className="text-[11px] text-[var(--accent)]">+ New</span>
-                                    </button>
-                                ))}
+                    {hasAnyProject ? (
+                        <div ref={createWrapRef} className="relative">
+                            <div className="inline-flex items-stretch overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--text-h)] text-[var(--bg)] shadow-2xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setCreateMenuOpen((o) => !o)}
+                                    className="min-h-9 px-3.5 text-[13px] font-semibold transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    Select project to create issue
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setCreateMenuOpen((o) => !o)}
+                                    aria-label="Choose project for new work item"
+                                    aria-haspopup="menu"
+                                    aria-expanded={createMenuOpen}
+                                    className="flex min-h-9 w-9 items-center justify-center border-l border-[var(--border-strong)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                                        <path d="m6 9 6 6 6-6" />
+                                    </svg>
+                                </button>
                             </div>
-                        )}
-                    </div>
+
+                            {createMenuOpen && (
+                                <div
+                                    role="menu"
+                                    aria-label="Select project"
+                                    className="absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                >
+                                    <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                        Create work item in
+                                    </p>
+                                    {projectOptions.map((project) => (
+                                        <button
+                                            key={project}
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => openCreateForProject(project)}
+                                            className="flex min-h-9 w-full items-center justify-between px-3 py-1.5 text-left text-xs font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                        >
+                                            <span>{project}</span>
+                                            <span className="text-[11px] text-[var(--accent)]">+ New</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        // No projects to attach a work item to yet — point at
+                        // creating one instead of offering fake project names.
+                        <a
+                            href="#projects"
+                            className="inline-flex min-h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-[13px] font-semibold text-[var(--text-h)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                            Create a project to get started
+                        </a>
+                    )}
                 </div>
 
                 {/* Inline Create Work Item Form */}
@@ -1284,7 +1105,7 @@ function TaskWorkspace({
                                     onClick={handleResetDemo}
                                     className="flex min-h-9 w-full items-center px-3 py-1.5 text-left text-xs text-[var(--text-h)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
-                                    Reset demo work items
+                                    Clear locally cached work items
                                 </button>
                             </div>
                         )}
@@ -1698,16 +1519,38 @@ function TaskWorkspace({
                                         <path d="M8.5 11h5" />
                                     </svg>
                                 </div>
-                                <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
-                                    {activeTab === "open"
-                                        ? "There are no open work items matching your filters"
-                                        : activeTab === "closed"
-                                          ? "No closed work items match your filters"
-                                          : "No work items match your filters"}
-                                </h2>
-                                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
-                                    Adjust or clear your filter tokens, switch status tabs, or create a new work item in one of your projects.
-                                </p>
+                                {(() => {
+                                    const noFiltersActive = tokens.length === 0 && !searchQuery.trim();
+                                    const genuinelyEmpty = allCount === 0 && noFiltersActive;
+                                    if (genuinelyEmpty) {
+                                        return (
+                                            <>
+                                                <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
+                                                    {hasAnyProject ? "No work items yet" : "No projects yet"}
+                                                </h2>
+                                                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
+                                                    {hasAnyProject
+                                                        ? "Nothing's been created in your projects yet — add the first one below."
+                                                        : "Create a project first, then work items you add to it will show up here."}
+                                                </p>
+                                            </>
+                                        );
+                                    }
+                                    return (
+                                        <>
+                                            <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
+                                                {activeTab === "open"
+                                                    ? "There are no open work items matching your filters"
+                                                    : activeTab === "closed"
+                                                      ? "No closed work items match your filters"
+                                                      : "No work items match your filters"}
+                                            </h2>
+                                            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
+                                                Adjust or clear your filter tokens, switch status tabs, or create a new work item in one of your projects.
+                                            </p>
+                                        </>
+                                    );
+                                })()}
                                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                                     {(tokens.length > 0 || searchQuery.length > 0) && (
                                         <button
@@ -1727,13 +1570,22 @@ function TaskWorkspace({
                                             View closed ({closedCount})
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={() => openCreateForProject(projectOptions[0])}
-                                        className="min-h-9 rounded-sm bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                    >
-                                        New work item
-                                    </button>
+                                    {hasAnyProject ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => openCreateForProject(projectOptions[0])}
+                                            className="min-h-9 rounded-sm bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                        >
+                                            New work item
+                                        </button>
+                                    ) : (
+                                        <a
+                                            href="#projects"
+                                            className="inline-flex min-h-9 items-center justify-center rounded-sm bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                        >
+                                            Create a project
+                                        </a>
+                                    )}
                                 </div>
                             </div>
                         )}
