@@ -9,7 +9,6 @@ import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
 import FirstTimeDashboard from './FirstTimeDashboard';
 import { getSessionIdentity } from '../../utils/preferences';
-import { getSession } from '../../api/auth';
 import { api as fetchProjects } from '../../api/projects';
 
 /**
@@ -36,29 +35,26 @@ export default function MainContent() {
   const [invitationsDismissed, setInvitationsDismissed] = useState(false);
 
   // Whether the signed-in user has any projects yet. null while we don't
-  // know (still loading, or the request failed) — in that case we show
-  // the normal dashboard rather than flash the empty state and then
-  // immediately replace it, since most visits are returning users with
-  // projects already.
+  // know yet (still loading, or the request failed before resolving).
+  // Previously this fell through to the normal (projects-filled)
+  // dashboard while loading, on the theory that most visits are
+  // returning users — but that meant a genuinely new account saw a
+  // flash of fake-looking populated widgets (stat cards, invitations
+  // count, project progress bars) before flipping to FirstTimeDashboard
+  // a moment later. Rendering a lightweight loading state instead avoids
+  // that flash in both directions.
   const [hasProjects, setHasProjects] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
 
     const checkProjects = () => {
-      // GET /api/projects returns every project in the workspace, not just
-      // this user's — it's shared with the sidebar and header search, which
-      // are meant to show everything. So "does this user have a project
-      // yet" has to be worked out here, by checking whether their email is
-      // in each project's members list, rather than just checking the
-      // list's length.
-      const myEmail = (getSession()?.user?.email || '').toLowerCase();
+      // GET /api/projects is scoped server-side to projects the signed-in
+      // user is a member of (see server/routes/projectRoutes.js), so an
+      // empty list here genuinely means this account has no projects yet.
       fetchProjects()
         .then((projects) => {
-          if (cancelled) return;
-          const isMine = (project) =>
-            Array.isArray(project.members) && project.members.some((m) => m.email?.toLowerCase() === myEmail);
-          setHasProjects(myEmail ? projects.some(isMine) : Array.isArray(projects) && projects.length > 0);
+          if (!cancelled) setHasProjects(Array.isArray(projects) && projects.length > 0);
         })
         .catch(() => {
           // Can't tell either way (signed out, server unreachable) — fall
@@ -77,6 +73,27 @@ export default function MainContent() {
       window.removeEventListener('projectschange', checkProjects);
     };
   }, []);
+
+  if (hasProjects === null) {
+    return (
+      <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+        {/* Explicit neutral "Welcome" rather than letting this fall back to
+            WelcomeStrip's own default ("Welcome back") — without this, a
+            brand-new account saw "Welcome back" flash here for a moment
+            before flipping to FirstTimeDashboard's "Welcome" once
+            hasProjects resolved to false, which read as the wrong
+            (returning-user) dashboard appearing first. */}
+        <WelcomeStrip greeting="Welcome" userName={greetingName} statusLine="Loading your dashboard…" />
+        <div
+          role="status"
+          aria-live="polite"
+          style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', padding: '48px 0', textAlign: 'center' }}
+        >
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text)' }}>Loading…</p>
+        </div>
+      </div>
+    );
+  }
 
   if (hasProjects === false) {
     return (
