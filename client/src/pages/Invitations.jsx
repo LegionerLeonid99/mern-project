@@ -5,50 +5,10 @@ import { FolderIcon } from '../components/dashboard/dashboardIcons'
 // me" (today Project.invites is just a list of invited emails on each
 // project — there's no per-user inbox endpoint yet). Swap this for a fetch
 // to something like GET /api/dashboard/my-invitations once that exists.
-const initialReceived = [
-  {
-    id: 1,
-    initials: 'DS',
-    avatarBg: '#E5E7EB',
-    avatarColor: 'var(--text-h)',
-    projectName: 'Design Systems Guild',
-    category: 'Design',
-    categoryBg: 'rgba(59,130,246,0.12)',
-    categoryColor: '#2563EB',
-    role: 'Developer',
-    invitedBy: 'Darwin',
-    theirRole: 'Project Manager',
-    invitedAgo: '2 days ago',
-    memberCount: 6,
-    description:
-      'A shared component library and visual language used across every team project — join to help define and review the design system.',
-    openTasks: 18,
-    lastActivity: '2h ago',
-    avatarStack: ['DM', 'AK', 'SL'],
-    extraMembers: 3,
-  },
-  {
-    id: 2,
-    initials: 'MS',
-    avatarBg: '#EDE9FE',
-    avatarColor: '#6D28D9',
-    projectName: 'Marketing Site Revamp',
-    category: 'Marketing',
-    categoryBg: 'rgba(168,85,247,0.12)',
-    categoryColor: '#9333EA',
-    role: 'Project Manager',
-    invitedBy: 'Chidi',
-    theirRole: 'Owner',
-    invitedAgo: 'yesterday',
-    memberCount: 4,
-    description:
-      'Rebuilding the public marketing site in React — invited as a contributor to the homepage and pricing page.',
-    openTasks: 6,
-    lastActivity: 'yesterday',
-    avatarStack: ['CH', 'MI', 'JR'],
-    extraMembers: 1,
-  },
-]
+// Starts empty rather than showing made-up invitations from projects/people
+// this account has no real connection to — the "No pending invitations"
+// empty state below already covers a zero-length list.
+const initialReceived = []
 
 // Cycled per avatar so a stack of initials reads as distinct people,
 // not one repeated accent-green blob.
