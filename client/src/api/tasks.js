@@ -1,7 +1,15 @@
 import { DELIVERABLES } from '../utils/kanban.js';
 
-// Override VITE_API_BASE_URL when the API is not running on localhost:5001.
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001').replace(/\/$/, '');
+// Matches every other api/* file's lookup order (VITE_API_BASE_URL, then
+// VITE_API_URL, then localhost:5001) — this file used to check only
+// VITE_API_BASE_URL, so setting just VITE_API_URL (as client/.env does)
+// silently left the Kanban board pointed at a different port than every
+// other page.
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '');
 
 async function request(projectId, path, { signal, method = 'GET', body } = {}) {
   if (!projectId) throw new Error('A project ID is required.');
