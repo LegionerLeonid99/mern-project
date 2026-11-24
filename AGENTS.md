@@ -228,7 +228,7 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 - `client/src/components/kanban/KanbanBoard.jsx` — Stage columns, task cards, drag-and-drop, and task feedback.
 - `client/src/components/kanban/TaskCard.jsx` — Default export `TaskCard` displays task, assignee, and deadline details. Named export `TaskType` renders Feature and Bug icons and labels. Deadline state takes priority over task type for the card stripe.
 - `client/src/components/kanban/TaskFilters.jsx` — Controlled search, assignee, type, and overdue filters.
-- `client/src/components/kanban/TaskModal.jsx` — Task creation, editing, stage changes, and deletion confirmation.
+- `client/src/components/kanban/TaskModal.jsx` — Task creation, editing, and stage changes. Existing tasks have Delete and Archive task buttons with typed confirmation. The optional `onArchive` callback lets `KanbanPage` remove a confirmed archive from shared Board and Calendar state.
 - `client/src/components/kanban/DeliverablesBoard.jsx` — Deliverable link groups and editing controls. Group indicators use the shared Kanban green in both themes.
 - `client/src/components/kanban/kanban.css` — Scoped board and dialog styles. Update status colours here through `--kanban-green`, `--kanban-yellow`, and `--kanban-red`. Each uses `light-dark(light, dark)` and follows the shell's CSS `color-scheme`. “Kanban light green” means the first value of `--kanban-green`, and “Kanban dark green” means the second. Use the same convention for yellow and red. Deadline labels, card stripes, task-type labels and icons, and deliverable indicators consume these variables.
 - `client/src/api/tasks.js` — Project-scoped board loading, task CRUD, and deliverable saves.

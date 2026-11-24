@@ -1,4 +1,4 @@
-function dateParts(value) {
+export function dateParts(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
   const [year, month, day] = value.split('-').map(Number);
   const date = new Date(year, month - 1, day);
@@ -36,5 +36,5 @@ export function getDeadline(task, now = new Date()) {
   if (state === 'overdue') return { tint: 'bg-due-overdue/10', label: `Overdue · ${formatted}` };
   if (state === 'today') return { tint: 'bg-due-warning/10', label: `Due today · ${formatted}` };
   if (state === 'soon') return { tint: 'bg-due-warning/10', label: `Due soon · ${formatted}` };
-  return { tint: 'bg-surface-card', label: `Due ${formatted}` };
+  return { tint: 'bg-surface-card', label: `Due · ${formatted}` };
 }

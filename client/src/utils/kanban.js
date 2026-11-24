@@ -12,7 +12,12 @@ export const DELIVERABLES = [
   { id: 'report', label: 'Report' },
   { id: 'documentation', label: 'Documentation' },
 ];
-export const EMPTY_FILTERS = { search: '', assignee: '*', type: 'all', overdue: false };
+export const TASK_PRIORITIES = [
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+];
+export const EMPTY_FILTERS = { search: '', assignee: '*', project: '*', type: 'all', due: 'all', priority: 'all' };
 export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
@@ -48,6 +53,13 @@ export function saveTaskRecord(fields, previous, projectId, id, now = new Date()
 }
 export function taskMarkdown(task) {
   return `# ${task.title.trim()}\n\n## Description\n\n${task.description || ''}\n\n## Context\n\n${task.context || ''}`;
+}
+export function taskContextMarkdown(task, comments) {
+  const discussion = comments.map(({ authorName, text }) => {
+    const quote = text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
+    return `${authorName}\n\n${quote}`;
+  }).join('\n\n');
+  return `# ${task.title.trim()}\n\n## Description\n\n${task.description || ''}\n\n## AI Briefing\n\n${task.context || ''}\n\n## Comments\n\n${discussion || 'No comments.'}`;
 }
 export function isWebUrl(value) {
   try {

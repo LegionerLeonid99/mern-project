@@ -16,8 +16,10 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 */
+import { useEffect, useId, useRef, useState } from 'react';
+import { loadTaskComments } from '../../api/tasks.js';
 import { deadlineState, getDeadline } from '../../utils/deadline.js';
-import { initials } from '../../utils/kanban.js';
+import { initials, TASK_PRIORITIES, taskContextMarkdown } from '../../utils/kanban.js';
 // Lucide Bug and Sparkles icons (ISC license), rendered locally without a runtime dependency.
 export function TaskType({ type }) {
   const bug = type === 'bug';
@@ -53,22 +55,97 @@ export function TaskType({ type }) {
   );
 }
 
-function AssigneeBadge({ user }) {
+export function TaskPriority({ priority }) {
+  const option = TASK_PRIORITIES.find(({ id }) => id === priority);
+  if (!option) return null;
   return (
-    <span className="inline-flex max-w-full items-center gap-2 text-xs text-[var(--text)]">
-      {user && (
-        <span
-          aria-hidden="true"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] font-semibold"
-        >
-          {initials(user.name)}
-        </span>
-      )}
-      <span className="min-w-0 break-words">
-        <span className="sr-only">Assignee: </span>
-        {user?.name || 'Unassigned'}
-      </span>
+    <span className={`kanban-priority-badge kanban-priority-${option.id} inline-flex shrink-0 rounded-md border p-1 font-mono text-xs`}>
+      <span className="sr-only">Priority: </span>{option.label}
     </span>
+  );
+}
+
+function CardAssignee({ task, members, busy, onAssign }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const popover = useRef(null);
+  const [open, setOpen] = useState(false);
+  const assignee = members.find((member) => member.id === task.assigneeUserId);
+  const name = assignee?.name ?? 'Unassigned';
+
+  useEffect(() => {
+    if (!open) return;
+    function position() {
+      const anchor = trigger.current.getBoundingClientRect();
+      const panel = popover.current;
+      const left = Math.max(8, Math.min(anchor.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
+      const top = anchor.bottom + panel.offsetHeight + 12 <= window.innerHeight
+        ? anchor.bottom + 4
+        : Math.max(8, anchor.top - panel.offsetHeight - 4);
+      Object.assign(panel.style, { top: `${top}px`, left: `${left}px` });
+    }
+    position();
+    popover.current.querySelector('button')?.focus({ preventScroll: true });
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [open]);
+
+  function choose(value) {
+    popover.current.hidePopover();
+    trigger.current.focus({ preventScroll: true });
+    if (!busy && (task.assigneeUserId || '') !== value) onAssign(task.id, value || null);
+  }
+
+  return (
+    <div className="flex min-w-0 border-l border-[var(--border)]">
+      <button
+        ref={trigger}
+        id={`task-assignee-${task.id}`}
+        type="button"
+        popoverTarget={id}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={`Change assignee for ${task.title}. Current assignee: ${name}`}
+        aria-disabled={busy || undefined}
+        onClick={(event) => { if (busy && !open) event.preventDefault(); }}
+        className="flex h-full w-full min-w-0 items-center gap-2 rounded-br-md px-3 text-left text-sm font-normal text-[var(--text)] hover:bg-[var(--accent-bg)] aria-disabled:opacity-50"
+      >
+        {assignee && (
+          <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs text-[var(--accent)]">
+            {initials(name)}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      <div
+        ref={popover}
+        id={id}
+        popover="auto"
+        aria-label="Choose assignee"
+        onToggle={(event) => setOpen(event.newState === 'open')}
+        className="fixed inset-auto m-0 max-h-[min(14rem,calc(100dvh-1rem))] w-52 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-lg"
+      >
+        {[{ id: '', name: 'Unassigned' }, ...members].map(({ id: value, name: label }) => (
+          <button
+            key={value}
+            type="button"
+            aria-current={(task.assigneeUserId || '') === value || undefined}
+            onClick={() => choose(value)}
+            className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--accent-bg)]"
+          >
+            <span className="min-w-0 break-words">{label}</span>
+            {(task.assigneeUserId || '') === value && <span aria-hidden="true">✓</span>}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -77,53 +154,100 @@ export default function TaskCard({
   members,
   now,
   onEdit,
+  onAssign,
   busy = false,
   dragging = false,
   onDragStart,
   onDragEnd,
   showDeadlineBadges = true,
 }) {
+  const copyPending = useRef(false);
+  const [copyStatus, setCopyStatus] = useState(null);
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
-  const dateLabel =
-    state === 'done' ? deadline.label.replace(/^Completed \u00b7 /, '') : deadline.label;
+  const dateLabel = deadline.label;
+
+  async function copyContext() {
+    if (copyPending.current) return;
+    copyPending.current = true;
+    setCopyStatus({ pending: true, message: 'Copying…' });
+    try {
+      const clipboard = navigator.clipboard;
+      if (!clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
+      const content = loadTaskComments(task.projectId, task.id)
+        .then(({ comments }) => taskContextMarkdown(task, comments));
+      if (typeof ClipboardItem === 'function' && clipboard.write) {
+        const blob = content.then((markdown) => new Blob([markdown], { type: 'text/plain' }));
+        await Promise.all([blob, clipboard.write([new ClipboardItem({ 'text/plain': blob })])]);
+      } else {
+        await clipboard.writeText(await content);
+      }
+      setCopyStatus({ message: 'Context copied.' });
+    } catch (error) {
+      setCopyStatus({ error: true, message: `Could not copy context. ${error.message}` });
+    } finally {
+      copyPending.current = false;
+    }
+  }
+
   return (
     <article
       draggable={!busy}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      className={`kanban-task-card relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] p-4 [overflow-wrap:anywhere] ${showDeadlineBadges ? `kanban-deadline-${state}` : ''} ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
+      className={`kanban-task-card relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] [overflow-wrap:anywhere] ${showDeadlineBadges ? `kanban-deadline-${state}` : ''} ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <h4 className="min-w-0 flex-1 text-base font-semibold leading-snug">{task.title}</h4>
-        <span className="inline-flex shrink-0">
-          <TaskType type={task.type} />
-        </span>
-      </div>
-      <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">{task.description}</p>
-      <div
-        className={`mt-5 grid items-center gap-3 border-t border-[var(--border)] pt-3 ${
-          showDeadlineBadges ? 'grid-cols-2' : 'grid-cols-1'
-        }`}
-      >
-        <div className="min-w-0">
-          <AssigneeBadge user={members.find((item) => item.id === task.assigneeUserId)} />
+      <div className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-xs tabular-nums text-[var(--text)]">
+            {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
+          </span>
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
+            <TaskPriority priority={task.priority} />
+            <span className={`inline-flex shrink-0 rounded-md border p-1 ${
+              task.type === 'bug'
+                ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
+                : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
+            }`}>
+              <TaskType type={task.type} />
+            </span>
+          </div>
         </div>
+        <h4 className="text-base font-semibold leading-snug">{task.title}</h4>
+        <p className="text-sm leading-relaxed text-[var(--text)]">{task.description}</p>
         {showDeadlineBadges && (
-          <p className="kanban-deadline-label min-w-0 text-right text-xs leading-relaxed">
+          <span className="kanban-deadline-label inline-flex w-fit max-w-full items-center rounded-md border p-1 font-mono text-xs">
             {dateLabel}
-          </p>
+          </span>
         )}
+        {copyStatus?.error && <p role="alert" className="text-xs">{copyStatus.message}</p>}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onEdit(task)}
+          aria-label={`Edit task: ${task.title}`}
+          className={`absolute inset-0 rounded-t-lg text-left ${busy ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'}`}
+        >
+          <span className="sr-only">Open task details</span>
+        </button>
       </div>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => onEdit(task)}
-        aria-label={`Edit task: ${task.title}`}
-        className={`absolute inset-0 rounded-lg text-left ${busy ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'}`}
-      >
-        <span className="sr-only">Open task details</span>
-      </button>
+      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] border-t border-[var(--border)]">
+        <button
+          type="button"
+          disabled={copyStatus?.pending}
+          onClick={copyContext}
+          aria-label={`Copy context for ${task.title}`}
+          title="Copy context"
+          className="flex size-[3.25rem] items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
+        >
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="8" y="8" width="12" height="12" rx="2" />
+            <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+          </svg>
+        </button>
+        <CardAssignee task={task} members={members} busy={busy} onAssign={onAssign} />
+      </div>
+      <p role="status" className="sr-only">{copyStatus?.error ? '' : copyStatus?.message}</p>
     </article>
   );
 }

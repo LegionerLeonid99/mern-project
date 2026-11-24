@@ -121,13 +121,13 @@ const dashboardNavItems = [
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
-    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    { id: "calendar", hash: "#personalcalendar", label: "Calendar", icon: calendarIcon },
 ];
 
 const projectNavItems = [
     { id: "home", hash: "#kanban", label: "Home", icon: homeIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
-    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    { id: "calendar", hash: "#kanban?view=calendar", label: "Calendar", icon: calendarIcon },
 ];
 
 const HASH_TO_ACTIVE = {
@@ -142,12 +142,13 @@ const HASH_TO_ACTIVE = {
     invitations: "invitations",
     activity: "activity",
     tasksdue: "calendar",
+    personalcalendar: "calendar",
     preferences: "preferences",
 };
 
 function getHashKey() {
     if (typeof window === "undefined") return "";
-    return window.location.hash.slice(1).toLowerCase();
+    return window.location.hash.slice(1).split("?")[0].toLowerCase();
 }
 
 // "Rhys Meredith" -> "RM" (for the small avatar in the sidebar footer)
@@ -230,12 +231,15 @@ function Menu() {
                 key === "" ||
                 key === "home" ||
                 key === "preferences" ||
+                key === "personalcalendar" ||
                 key === "invitations" ||
                 key === "activity"
             ) {
                 setSelectedProject(null);
             } else if (key === "kanban") {
-                setProjectTab("home");
+                const query = window.location.hash.split("?")[1];
+                const view = new URLSearchParams(query).get("view");
+                setProjectTab(view === "calendar" ? "calendar" : "home");
             } else if (key === "members") {
                 setProjectTab("members");
             } else if (key === "tasksdue") {
@@ -285,6 +289,9 @@ function Menu() {
 
     const navigateProjectItem = (item) => {
         setProjectTab(item.id);
+        if (item.id === "calendar" && selectedProject) {
+            recordProjectVisit(selectedProject.id, selectedProject.name);
+        }
         window.location.assign(item.hash);
     };
 
