@@ -39,6 +39,7 @@ const milestoneSchema = new mongoose.Schema(
     description: { type: String, default: '', maxlength: 10000 },
     targetDate: { type: String, default: null },
     status: { type: String, enum: ['incomplete', 'complete'], default: 'incomplete' },
+    taskIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'KanbanTask' }],
   },
   { timestamps: true, collection: 'milestones' },
 );

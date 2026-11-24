@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
 import KanbanPage, { KanbanHeading } from './KanbanPage.jsx';
-import { demoMembers, demoProject } from '../utils/kanban.js';
+import { demoProject } from '../utils/kanban.js';
 import { recordProjectVisit } from '../utils/recentProjects.js';
 
 const API_BASE = (
@@ -11,7 +11,6 @@ const API_BASE = (
 ).replace(/\/$/, '');
 
 const fallbackProject = demoProject();
-const fallbackMembers = demoMembers();
 
 function readStoredProjectId() {
   try {
@@ -116,17 +115,11 @@ export default function KanbanDemo() {
     id: m.email || m.name,
     name: m.name,
   }));
-  const seenIds = new Set(projectMembers.map((m) => m.id));
-  const mergedMembers = [
-    ...projectMembers,
-    ...fallbackMembers.filter((m) => !seenIds.has(m.id)),
-  ];
-
   return (
     <KanbanPage
       projectId={activeProjectId}
       projectName={activeProjectName}
-      members={mergedMembers}
+      members={projectMembers}
       projects={projects}
       onSelectProject={handleSelectProject}
       showBreadcrumb

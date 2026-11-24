@@ -92,14 +92,26 @@ function deliverableLinks(body) {
   });
 }
 
-function milestoneFields(body) {
+function milestoneFields(body, updating = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     invalid('Expected a milestone object.');
+  const fields = {};
+  if (updating && 'status' in body) {
+    if (!['incomplete', 'complete'].includes(body.status)) invalid('Invalid milestone status.');
+    fields.status = body.status;
+    if (Object.keys(body).length === 1) return fields;
+  }
   const title = text(body.title, 'Title', 200, true).trim();
   const description = text(body.description ?? '', 'Description', 10000);
   const targetDate = body.targetDate ?? '';
   if (targetDate !== '' && !validDate(targetDate)) invalid('Enter a valid target date.');
-  return { title, description, targetDate: targetDate || null };
+  Object.assign(fields, { title, description, targetDate: targetDate || null });
+  if ('taskIds' in body) {
+    if (!Array.isArray(body.taskIds) || body.taskIds.some((id) => typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)))
+      invalid('Choose valid tasks for this milestone.');
+    fields.taskIds = [...new Set(body.taskIds.map((id) => id.toLowerCase()))];
+  }
+  return fields;
 }
 
 module.exports = { STAGES, DELIVERABLES, taskFields, deliverableLinks, milestoneFields };

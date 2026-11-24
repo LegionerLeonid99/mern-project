@@ -64,6 +64,20 @@ test('filters combine without changing the source array', () => {
   );
 });
 
+test('calendar project and date filters combine without excluding undated completed tasks', () => {
+  const now = new Date(2026, 10, 24);
+  const tasks = [
+    { id: '1', title: 'Today', projectId: 'a', status: 'todo', dueDate: '2026-11-24' },
+    { id: '2', title: 'Soon', projectId: 'a', status: 'todo', dueDate: '2026-11-27' },
+    { id: '3', title: 'Other project', projectId: 'b', status: 'todo', dueDate: '2026-11-27' },
+    { id: '4', title: 'Undated', projectId: 'a', status: 'done', dueDate: null },
+  ];
+  assert.deepEqual(filterTasks(tasks, { project: 'a', due: 'today' }, now).map(({ id }) => id), ['1']);
+  assert.deepEqual(filterTasks(tasks, { project: 'a', due: 'soon' }, now).map(({ id }) => id), ['2']);
+  assert.deepEqual(filterTasks(tasks, { due: 'soon' }, now).map(({ id }) => id), ['2', '3']);
+  assert.deepEqual(filterTasks(tasks, { due: 'undated' }, now).map(({ id }) => id), ['4']);
+});
+
 test('Markdown preserves multiline prompts and results from the current draft', () => {
   assert.equal(
     taskMarkdown({

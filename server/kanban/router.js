@@ -1,5 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
+const { requireAuth } = require('../middleware/auth');
 const { DELIVERABLES, taskFields, deliverableLinks, milestoneFields } = require('./validation');
 
 // Dependency injection lets the HTTP contract be tested without writing to the team's database.
@@ -7,6 +8,7 @@ function createKanbanRouter({
   Task,
   Deliverable,
   Milestone,
+  Project = require('../models/Project'),
   isReady = () => mongoose.connection.readyState === 1,
 }) {
   const router = express.Router({ mergeParams: true });
@@ -42,9 +44,7 @@ function createKanbanRouter({
     });
     res.status(201).json(task);
   });
-  router.patch('/tasks/:taskId', async (req, res) => {
-    const fields = taskFields(req.body, true);
-    const query = { _id: req.params.taskId, projectId: req.params.projectId };
+  async function updateTask(res, query, fields, formatTask = (task) => task) {
     const previous = await Task.findOne(query).lean();
     if (!previous) return res.status(404).json({ error: 'Task not found in this project.' });
     if (
@@ -70,7 +70,61 @@ function createKanbanRouter({
         return res.status(409).json({ error: 'Task archive status changed. Reload and try again.' });
       return res.status(404).json({ error: 'Task no longer exists.' });
     }
-    res.json(task);
+    res.json(formatTask(task));
+  }
+  router.patch('/tasks/:taskId', async (req, res) => {
+    const query = { _id: req.params.taskId, projectId: req.params.projectId };
+    return updateTask(res, query, taskFields(req.body, true));
+  });
+
+  function membershipQuery(user) {
+    return { $or: [{ 'members.userId': String(user._id) }, { 'members.email': user.email }] };
+  }
+  function assignmentKeys(project, user) {
+    const userId = String(user._id);
+    const member = project.members.find((item) => item.userId === userId || item.email === user.email);
+    if (!member) return [];
+    const keys = [userId, user.email, member.email];
+    // Older Tasks Items records use the member's display name as the assignee.
+    if (member.name && project.members.filter(({ name }) => name === member.name).length === 1)
+      keys.push(member.name);
+    return [...new Set(keys.filter(Boolean))];
+  }
+  router.get('/assigned-tasks', requireAuth, async (req, res) => {
+    if (req.params.projectId !== 'personal-calendar')
+      return res.status(404).json({ error: 'Calendar not found.' });
+    const projects = await Project.find(membershipQuery(req.user)).sort({ name: 1 }).lean();
+    const scopes = projects.map((project) => ({
+      projectId: String(project._id),
+      assigneeUserId: { $in: assignmentKeys(project, req.user) },
+    }));
+    const tasks = scopes.length ? await Task.find({ archived: { $ne: true }, $or: scopes })
+      .sort({ createdAt: 1 }).lean() : [];
+    res.json({
+      tasks,
+      viewerName: req.user.name,
+      projects: projects.map(({ _id, name, members }) => ({
+        id: String(_id),
+        name,
+        members: members.map(({ email, name: memberName }) => ({ id: email, name: memberName })),
+      })),
+    });
+  });
+  router.patch('/assigned-tasks/:taskId', requireAuth, async (req, res) => {
+    const { projectId, taskId } = req.params;
+    if (!mongoose.isObjectIdOrHexString(projectId))
+      return res.status(404).json({ error: 'Project not found.' });
+    const project = await Project.findOne({ _id: projectId, ...membershipQuery(req.user) }).lean();
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+    const keys = assignmentKeys(project, req.user);
+    const fields = taskFields(req.body, true);
+    if ('archived' in fields)
+      return res.status(400).json({ error: 'Use the project board to archive tasks.' });
+    const query = { _id: taskId, projectId, archived: { $ne: true }, assigneeUserId: { $in: keys } };
+    return updateTask(res, query, fields, (task) => ({
+      ...(task.toObject?.() ?? task),
+      assignedToViewer: keys.includes(task.assigneeUserId),
+    }));
   });
   router.delete('/tasks/:taskId', async (req, res) => {
     const task = await Task.findOneAndDelete({
@@ -106,28 +160,58 @@ function createKanbanRouter({
     );
     res.json(group);
   });
+  async function milestoneTasks(projectId, ids) {
+    if (!ids.length) return new Map();
+    const tasks = await Task.find({ projectId, _id: { $in: ids } }).sort({ createdAt: 1 }).lean();
+    return new Map(tasks.map(({ _id, title, status, archived }) => [
+      String(_id), { _id, title, status, archived: archived === true },
+    ]));
+  }
+  async function validateMilestoneLinks(projectId, fields) {
+    if (!fields.taskIds) return null;
+    const tasks = await milestoneTasks(projectId, fields.taskIds);
+    if (tasks.size !== fields.taskIds.length) {
+      const error = new Error('One or more selected tasks no longer exist in this project.');
+      error.status = 400;
+      throw error;
+    }
+    return tasks;
+  }
+  function withLinkedTasks(milestone, tasks) {
+    // Resolve links from current project tasks, including when another endpoint deletes a task.
+    const linkedTasks = (milestone.taskIds ?? []).map((id) => tasks.get(String(id))).filter(Boolean);
+    return { ...milestone, taskIds: linkedTasks.map(({ _id }) => _id), linkedTasks };
+  }
   router.get('/milestones', async (req, res) => {
-    res.json(await Milestone.find({ projectId: req.params.projectId }).sort({ createdAt: 1 }).lean());
+    const { projectId } = req.params;
+    const milestones = await Milestone.find({ projectId }).sort({ createdAt: 1 }).lean();
+    const ids = [...new Set(milestones.flatMap(({ taskIds = [] }) => taskIds.map(String)))];
+    const tasks = await milestoneTasks(projectId, ids);
+    res.json(milestones.map((milestone) => withLinkedTasks(milestone, tasks)));
   });
   router.post('/milestones', async (req, res) => {
     const fields = milestoneFields(req.body);
+    const tasks = await validateMilestoneLinks(req.params.projectId, fields);
     const milestone = await Milestone.create({
       ...fields,
       projectId: req.params.projectId,
       status: 'incomplete',
     });
-    res.status(201).json(milestone);
+    const record = milestone.toObject?.() ?? milestone;
+    res.status(201).json(withLinkedTasks(record, tasks ?? new Map()));
   });
   router.put('/milestones/:milestoneId', async (req, res) => {
-    const fields = milestoneFields(req.body);
+    const fields = milestoneFields(req.body, true);
     const query = { _id: req.params.milestoneId, projectId: req.params.projectId };
+    const tasks = await validateMilestoneLinks(query.projectId, fields);
     const milestone = await Milestone.findOneAndUpdate(
       query,
       { $set: fields },
       { new: true, runValidators: true },
     );
     if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
-    res.json(milestone);
+    const record = milestone.toObject?.() ?? milestone;
+    res.json(withLinkedTasks(record, tasks ?? await milestoneTasks(query.projectId, record.taskIds ?? [])));
   });
   router.delete('/milestones/:milestoneId', async (req, res) => {
     const milestone = await Milestone.findOneAndDelete({

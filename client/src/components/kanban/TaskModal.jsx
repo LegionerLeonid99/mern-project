@@ -352,16 +352,16 @@ export default function TaskModal({
                 )}
               </div>
               <div className="mt-6 flex flex-wrap justify-end gap-2">
-                {task && (
+                {task && (onDelete || onArchive) && (
                   <div className="mr-auto flex flex-wrap gap-2">
-                    <button
+                    {onDelete && <button
                       type="button"
                       className={buttonClass}
                       data-task-action="delete"
                       onClick={() => confirmAction('delete')}
                     >
                       Delete task
-                    </button>
+                    </button>}
                     {onArchive && (
                       <button
                         type="button"

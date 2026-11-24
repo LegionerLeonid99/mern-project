@@ -1,17 +1,19 @@
 import { DELIVERABLES } from '../utils/kanban.js';
+import { authHeaders } from './auth.js';
 
 // Override VITE_API_BASE_URL when the API is not running on localhost:5001.
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001').replace(/\/$/, '');
 
-async function request(projectId, path, { signal, method = 'GET', body } = {}) {
+async function request(projectId, path, { signal, method = 'GET', body, authenticated = false } = {}) {
   if (!projectId) throw new Error('A project ID is required.');
   let response;
   try {
+    const headers = body === undefined ? {} : { 'Content-Type': 'application/json' };
     response = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(projectId)}${path}`, {
       method,
       signal,
+      headers: authenticated ? authHeaders(headers) : headers,
       ...(body !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
     });
@@ -28,7 +30,11 @@ async function request(projectId, path, { signal, method = 'GET', body } = {}) {
   } catch {
     throw new Error('The server returned an unexpected response.');
   }
-  if (!response.ok) throw new Error(data.error || 'The request failed. Please try again.');
+  if (!response.ok) {
+    const error = new Error(data.error || 'The request failed. Please try again.');
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -101,4 +107,20 @@ export function saveMilestone(projectId, id, fields) {
 
 export function deleteMilestone(projectId, id) {
   return request(projectId, `/milestones/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function loadPersonalCalendar(signal) {
+  const data = await request('personal-calendar', '/assigned-tasks', { signal, authenticated: true });
+  if (!Array.isArray(data?.projects) || !Array.isArray(data.tasks))
+    throw new Error('The server returned invalid calendar data.');
+  return { ...data, tasks: data.tasks.map(taskFromApi) };
+}
+
+export async function updatePersonalCalendarTask(projectId, id, fields) {
+  const task = await request(projectId, `/assigned-tasks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: fields,
+    authenticated: true,
+  });
+  return taskFromApi(task);
 }

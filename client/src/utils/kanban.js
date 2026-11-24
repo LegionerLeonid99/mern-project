@@ -12,7 +12,7 @@ export const DELIVERABLES = [
   { id: 'report', label: 'Report' },
   { id: 'documentation', label: 'Documentation' },
 ];
-export const EMPTY_FILTERS = { search: '', assignee: '*', type: 'all', overdue: false };
+export const EMPTY_FILTERS = { search: '', assignee: '*', project: '*', type: 'all', due: 'all' };
 export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
