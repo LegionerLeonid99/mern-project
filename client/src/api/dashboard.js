@@ -26,6 +26,11 @@ async function api(path = '', options = {}) {
   return json.data;
 }
 
+// GET /api/dashboard/my-tasks
+export function fetchMyTaskStats() {
+  return api('/my-tasks');
+}
+
 // GET /api/dashboard/my-invitations
 export function fetchMyInvitations() {
   return api('/my-invitations');
