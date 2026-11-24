@@ -1,4 +1,4 @@
-import { EMPTY_FILTERS } from '../../utils/kanban.js';
+import { EMPTY_FILTERS, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { hasTaskFilters } from '../../utils/taskFilters.js';
 const control =
   'min-h-11 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2 text-sm';
@@ -8,7 +8,7 @@ export default function TaskFilters({ filters, members = [], projects, onChange 
     <fieldset
       role="search"
       aria-label="Find tasks"
-      className="task-filters mb-4 min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-4 disabled:opacity-50"
+      className={`task-filters mb-4 min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-4 disabled:opacity-50 ${projects ? '' : 'task-filters-with-priority'}`}
     >
       <label className="min-w-0 text-xs text-[var(--text)]">
         Search task titles
@@ -48,6 +48,19 @@ export default function TaskFilters({ filters, members = [], projects, onChange 
           <option value="feature">Feature</option>
         </select>
       </label>
+      {!projects && (
+        <label className="min-w-0 text-xs text-[var(--text)]">
+          Priority
+          <select
+            value={filters.priority}
+            onChange={(event) => onChange({ ...filters, priority: event.target.value })}
+            className={`${control} mt-1 block w-full min-w-0 text-[var(--text-h)]`}
+          >
+            <option value="all">All priorities</option>
+            {TASK_PRIORITIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      )}
       <label className="min-w-0 text-xs text-[var(--text)]">
         Due date
         <select

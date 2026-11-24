@@ -1,9 +1,10 @@
 const mongoose = require('mongoose');
-const { STAGES, DELIVERABLES } = require('./validation');
+const { STAGES, PRIORITIES, DELIVERABLES } = require('./validation');
 
 const taskSchema = new mongoose.Schema(
   {
     projectId: { type: String, required: true, index: true },
+    taskNumber: { type: Number, min: 1 },
     title: { type: String, required: true, maxlength: 200 },
     description: { type: String, default: '' },
     type: { type: String, enum: ['feature', 'bug'], default: 'feature' },
@@ -12,6 +13,7 @@ const taskSchema = new mongoose.Schema(
     archived: { type: Boolean, default: false },
     archivedAt: { type: Date, default: null },
     assigneeUserId: { type: String, default: null },
+    priority: { type: String, enum: PRIORITIES, default: null },
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },
     context: { type: String, default: '' },
@@ -21,6 +23,86 @@ const taskSchema = new mongoose.Schema(
   { timestamps: true, collection: 'tasks' },
 );
 taskSchema.index({ projectId: 1, status: 1 });
+taskSchema.index(
+  { projectId: 1, taskNumber: 1 },
+  { unique: true, partialFilterExpression: { taskNumber: { $type: 'number' } } },
+);
+
+const taskCounterSchema = new mongoose.Schema(
+  { _id: String, lastNumber: Number, backfill: { type: [mongoose.Schema.Types.ObjectId], default: undefined } },
+  { collection: 'kanbanTaskCounters' },
+);
+const TaskCounter = mongoose.models.KanbanTaskCounter ||
+  mongoose.model('KanbanTaskCounter', taskCounterSchema);
+
+taskSchema.statics.ensureTaskNumbers = async function ensureTaskNumbers(projectId) {
+  // Reserve the positions before writing them so concurrent readers assign the same numbers.
+  for (;;) {
+    const counter = await TaskCounter.findById(projectId).lean();
+    if (counter?.backfill) {
+      const firstNumber = counter.lastNumber - counter.backfill.length + 1;
+      await this.bulkWrite(counter.backfill.map((_id, index) => ({
+        updateOne: {
+          filter: { _id, projectId, taskNumber: null },
+          update: { $set: { taskNumber: firstNumber + index } },
+          timestamps: false,
+        },
+      })));
+      await TaskCounter.updateOne(
+        { _id: projectId, lastNumber: counter.lastNumber },
+        { $unset: { backfill: 1 } },
+      );
+      continue;
+    }
+    const legacy = await this.find({ projectId, taskNumber: null })
+      .sort({ createdAt: 1, _id: 1 }).select('_id').lean();
+    if (counter && !legacy.length) return;
+    const backfill = legacy.map(({ _id }) => _id);
+    if (counter) {
+      await TaskCounter.updateOne(
+        { _id: projectId, lastNumber: counter.lastNumber, backfill: { $exists: false } },
+        { $inc: { lastNumber: backfill.length }, $set: { backfill } },
+      );
+    } else {
+      const latest = await this.findOne({ projectId, taskNumber: { $type: 'number' } })
+        .sort({ taskNumber: -1 }).select('taskNumber').lean();
+      try {
+        await TaskCounter.create({
+          _id: projectId,
+          lastNumber: (latest?.taskNumber ?? 0) + backfill.length,
+          ...(backfill.length && { backfill }),
+        });
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+      }
+    }
+  }
+};
+
+taskSchema.pre('save', async function assignTaskNumber() {
+  if (!this.isNew) return;
+  for (;;) {
+    await this.constructor.ensureTaskNumbers(this.projectId);
+    const counter = await TaskCounter.findOneAndUpdate(
+      { _id: this.projectId, backfill: { $exists: false } },
+      { $inc: { lastNumber: 1 } },
+      { new: true },
+    );
+    if (counter) {
+      this.taskNumber = counter.lastNumber;
+      return;
+    }
+  }
+});
+
+// The workspace moves demo tasks to a real project, where they need numbers in that project.
+taskSchema.pre('updateMany', function resetMovedTaskNumbers() {
+  const update = this.getUpdate();
+  const target = update?.$set?.projectId;
+  const source = this.getFilter().projectId;
+  if (typeof target === 'string' && typeof source === 'string' && target !== source)
+    this.setUpdate({ ...update, $unset: { ...update.$unset, taskNumber: 1 } });
+});
 
 const deliverableSchema = new mongoose.Schema(
   {
@@ -44,8 +126,29 @@ const milestoneSchema = new mongoose.Schema(
   { timestamps: true, collection: 'milestones' },
 );
 
+const taskCommentSchema = new mongoose.Schema(
+  {
+    projectId: { type: String, required: true },
+    taskId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    authorId: { type: String, required: true },
+    authorName: { type: String, required: true },
+    text: { type: String, required: true, maxlength: 5000 },
+    mentions: [{
+      _id: false,
+      memberId: { type: String, required: true },
+      name: { type: String, required: true },
+      start: { type: Number, required: true },
+      end: { type: Number, required: true },
+    }],
+    editedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'taskComments' },
+);
+taskCommentSchema.index({ projectId: 1, taskId: 1, createdAt: 1, _id: 1 });
+
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),
+  TaskComment: mongoose.models.KanbanTaskComment || mongoose.model('KanbanTaskComment', taskCommentSchema),
   Milestone: mongoose.models.KanbanMilestone || mongoose.model('KanbanMilestone', milestoneSchema),
   Deliverable:
     mongoose.models.KanbanDeliverable || mongoose.model('KanbanDeliverable', deliverableSchema),

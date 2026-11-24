@@ -124,3 +124,26 @@ export async function updatePersonalCalendarTask(projectId, id, fields) {
   });
   return taskFromApi(task);
 }
+
+export function loadTaskComments(projectId, taskId, signal) {
+  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments`, {
+    signal,
+    authenticated: true,
+  });
+}
+
+export function saveTaskComment(projectId, taskId, commentId, fields) {
+  const path = `/tasks/${encodeURIComponent(taskId)}/comments`;
+  return request(projectId, commentId ? `${path}/${encodeURIComponent(commentId)}` : path, {
+    method: commentId ? 'PATCH' : 'POST',
+    body: fields,
+    authenticated: true,
+  });
+}
+
+export function deleteTaskComment(projectId, taskId, commentId) {
+  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+    authenticated: true,
+  });
+}

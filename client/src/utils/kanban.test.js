@@ -2,7 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deadlineState } from './deadline.js';
 import { filterTasks } from './taskFilters.js';
-import { taskMarkdown } from './kanban.js';
+import { taskContextMarkdown, taskMarkdown } from './kanban.js';
+
+test('card context copy includes the saved comments in order', () => {
+  assert.equal(
+    taskContextMarkdown({ title: 'Review', description: 'Run the demo', context: '## Background' }, [
+      { authorName: 'Alex', text: 'First line\nSecond line' },
+      { authorName: 'Sam', text: 'Ready' },
+    ]),
+    '# Review\n\n## Description\n\nRun the demo\n\n## AI Briefing\n\n## Background\n\n## Comments\n\nAlex\n\n> First line\n> Second line\n\nSam\n\n> Ready',
+  );
+});
 
 test('deadline states compare calendar dates and exclude completed tasks from overdue', () => {
   const now = new Date(2026, 10, 16, 23, 59);
@@ -14,6 +24,17 @@ test('deadline states compare calendar dates and exclude completed tasks from ov
   assert.equal(state('2026-02-30'), 'none');
   assert.equal(state(null), 'none');
   assert.equal(state('2026-11-15', 'done'), 'done');
+});
+
+test('priority filtering combines with the date filter and retains older tasks when cleared', () => {
+  const now = new Date(2026, 10, 24);
+  const tasks = [
+    { id: 'legacy', title: 'No stored priority', dueDate: '2026-11-24' },
+    { id: 'today', title: 'High today', priority: 'high', dueDate: '2026-11-24' },
+    { id: 'later', title: 'High later', priority: 'high', dueDate: '2026-12-01' },
+  ];
+  assert.deepEqual(filterTasks(tasks, { priority: 'high', due: 'today' }, now).map(({ id }) => id), ['today']);
+  assert.deepEqual(filterTasks(tasks, { priority: 'all' }, now).map(({ id }) => id), ['legacy', 'today', 'later']);
 });
 
 test('filters combine without changing the source array', () => {

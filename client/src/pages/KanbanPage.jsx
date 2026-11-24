@@ -1,8 +1,8 @@
 import '../components/kanban/kanban.css';
 import { useEffect, useId, useRef, useState } from 'react';
-import KanbanBoard from '../components/kanban/KanbanBoard.jsx';
+import KanbanBoard, { KanbanColourKey } from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
-import { TaskType } from '../components/kanban/TaskCard.jsx';
+import { TaskPriority, TaskType } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import { EMPTY_FILTERS, STAGES, localDate } from '../utils/kanban.js';
@@ -409,7 +409,10 @@ function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
       onClick={() => onOpen(task)}
       className="flex w-full flex-col items-start gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-1.5 text-left [overflow-wrap:anywhere] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
     >
-      <TaskType type={task.type} />
+      <span className="flex flex-wrap items-center gap-1">
+        <TaskType type={task.type} />
+        <TaskPriority priority={task.priority} />
+      </span>
       <span className="w-full text-xs font-semibold text-[var(--text-h)]">{task.title}</span>
       {projectName ? (
         <span className="w-full text-xs text-[var(--text)]">
@@ -861,7 +864,7 @@ function ProjectSwitcher({ projectId, projects, onSelectProject }) {
   return (
     <div
       ref={wrapperRef}
-      className="relative ml-auto"
+      className="relative"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -1084,6 +1087,25 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
         });
     }
   }
+  async function assignTask(id, assigneeUserId) {
+    if (lock.current) return;
+    try {
+      await mutate(() => api.updateTask(projectId, id, { assigneeUserId }), (task) => {
+        const hadFocus = document.activeElement?.id === `task-assignee-${id}`;
+        setBoard((current) => ({
+          ...current,
+          tasks: current.tasks.map((item) => item.id === id ? task : item),
+        }));
+        setFeedback({ taskId: id, message: 'Assignee updated.' });
+        window.dispatchEvent(new Event('taskschange'));
+        if (hadFocus) requestAnimationFrame(() => {
+          if (active.current && !document.getElementById(`task-assignee-${id}`)) panelRef.current?.focus();
+        });
+      });
+    } catch (error) {
+      if (active.current) setFeedback({ taskId: id, error: true, message: error.message });
+    }
+  }
   function deleteTask(id) {
     if (
       prefs.confirmBeforeDelete &&
@@ -1163,6 +1185,7 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
     );
   const visibleTasks = filterTasks(board.tasks, filters, now);
   const hasFilters = hasTaskFilters(filters);
+  const canSwitchProjects = projects.length > 0 && Boolean(onSelectProject);
   return (
     <section className="prototype-kanban" aria-label={`${projectName} Kanban`}>
       <a
@@ -1183,8 +1206,13 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
         onAddTask={() => createTask()}
         busy={saving}
       >
-        {projects.length > 0 && onSelectProject && (
-          <ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} />
+        {(view === 'board' || canSwitchProjects) && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+            {view === 'board' && <KanbanColourKey buttonClass={headerButtonClass} />}
+            {canSwitchProjects && (
+              <ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} />
+            )}
+          </div>
         )}
       </KanbanViewControls>
       {prefs.showDeliverablesBanner && (
@@ -1230,22 +1258,26 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
           role="tabpanel"
           aria-labelledby={`${viewId}-tab-board`}
           hidden={view !== 'board'}
-          className="min-w-0 overflow-x-auto"
+          className="min-w-0"
         >
-          <KanbanBoard
-            tasks={visibleTasks}
-            members={members}
-            now={now}
-            onEdit={edit}
-            onMove={moveTask}
-            busy={saving}
-            feedback={feedback}
-            onDismissFeedback={() => setFeedback(null)}
-            onCreate={createTask}
-            hasFilters={hasFilters}
-            showWipLimits={prefs.showWipLimits}
-            showDeadlineBadges={prefs.showDeadlineBadges}
-          />
+          <div className="overflow-x-auto">
+            <KanbanBoard
+              projectId={projectId}
+              tasks={visibleTasks}
+              members={members}
+              now={now}
+              onEdit={edit}
+              onMove={moveTask}
+              onAssign={assignTask}
+              busy={saving}
+              feedback={feedback}
+              onDismissFeedback={() => setFeedback(null)}
+              onCreate={createTask}
+              hasFilters={hasFilters}
+              showWipLimits={prefs.showWipLimits}
+              showDeadlineBadges={prefs.showDeadlineBadges}
+            />
+          </div>
         </div>
         <div
           id={`${viewId}-panel-calendar`}

@@ -1,4 +1,5 @@
 const STAGES = ['todo', 'in-progress', 'review', 'done'];
+const PRIORITIES = ['low', 'medium', 'high'];
 const DELIVERABLES = ['presentation', 'demo', 'report', 'documentation'];
 const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
 
@@ -51,6 +52,11 @@ function taskFields(body, partial = false) {
     result.assigneeUserId = body.assigneeUserId
       ? text(body.assigneeUserId, 'Assignee ID', 200, true)
       : null;
+  }
+  if ('priority' in body || !partial) {
+    const priority = 'priority' in body ? body.priority : null;
+    if (priority !== null && !PRIORITIES.includes(priority)) invalid('Invalid priority.');
+    result.priority = priority;
   }
   if ('dueDate' in body || !partial) {
     if (body.dueDate != null && body.dueDate !== '' && !validDate(body.dueDate))
@@ -114,4 +120,32 @@ function milestoneFields(body, updating = false) {
   return fields;
 }
 
-module.exports = { STAGES, DELIVERABLES, taskFields, deliverableLinks, milestoneFields };
+function commentFields(body, members, previousMentions = []) {
+  const supplied = text(body?.text, 'Comment', 5000, true);
+  const content = supplied.trim();
+  const leadingSpace = supplied.length - supplied.trimStart().length;
+  const requested = body.mentions ?? [];
+  if (!Array.isArray(requested) || requested.length > 100) invalid('Invalid comment mentions.');
+  const names = new Map(members.map(({ email, name }) => [email, name]));
+  const mentions = requested.map((mention) => {
+    if (!mention || typeof mention.memberId !== 'string' || !Number.isInteger(mention.start))
+      invalid('Invalid comment mention.');
+    const { memberId } = mention;
+    const start = mention.start - leadingSpace;
+    const namesForMember = [
+      names.get(memberId),
+      ...previousMentions.filter((item) => item.memberId === memberId).map(({ name }) => name),
+    ];
+    const name = namesForMember.find((item) =>
+      item && start >= 0 && content.startsWith(`@${item}`, start)
+      && !/[\p{L}\p{N}_]/u.test(content[start + item.length + 1] ?? ''),
+    );
+    if (!name) invalid('Choose a project member for each mention.');
+    return { memberId, name, start, end: start + name.length + 1 };
+  }).sort((a, b) => a.start - b.start);
+  if (mentions.some((mention, index) => index > 0 && mention.start < mentions[index - 1].end))
+    invalid('Comment mentions cannot overlap.');
+  return { text: content, mentions };
+}
+
+module.exports = { STAGES, PRIORITIES, DELIVERABLES, taskFields, deliverableLinks, milestoneFields, commentFields };
