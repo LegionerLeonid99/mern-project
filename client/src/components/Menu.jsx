@@ -217,7 +217,7 @@ function Menu() {
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
 
-    const projectsList = sortAndLimitRecentProjects(allProjects, visitMap, MAX_SIDEBAR_PROJECTS);
+    const projectsList = sortAndLimitRecentProjects(allProjects, MAX_SIDEBAR_PROJECTS, visitMap);
 
     const syncSelectedProject = useCallback((projects) => {
         const key = getHashKey();
