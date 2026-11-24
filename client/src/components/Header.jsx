@@ -45,10 +45,6 @@ const baseSearchableItems = [
     { id: "preferences", label: "Preferences", href: "#preferences", category: "Settings", blurb: "Contrast themes, keyboard shortcuts, layout width" },
 ];
 
-const fallbackSearchProjects = [
-    { id: "project-a", label: "Project A", href: "#kanban", projectName: "Project A", category: "Project", blurb: "Kanban board & tasks for Project A" },
-    { id: "project-b", label: "Project B", href: "#kanban", projectName: "Project B", category: "Project", blurb: "Kanban board & tasks for Project B" },
-];
 
 const QUICK_STATUSES = [
     { emoji: "🎯", text: "Focusing on sprint" },
@@ -265,10 +261,9 @@ function Header({ page, currentUserRole }) {
         };
     }, [prefs.allowShortcuts, profileOpen]);
 
-    const searchableItems = [
-        ...baseSearchableItems,
-        ...(dbProjects.length > 0 ? dbProjects : fallbackSearchProjects),
-    ];
+    // dbProjects comes from the now-scoped GET /api/projects, so an empty
+    // array genuinely means this account has no projects to search for yet.
+    const searchableItems = [...baseSearchableItems, ...dbProjects];
 
     const trimmedQuery = query.trim();
     const normalizedQuery = trimmedQuery.toLowerCase();

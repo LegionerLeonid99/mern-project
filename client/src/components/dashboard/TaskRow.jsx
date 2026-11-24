@@ -1,4 +1,5 @@
 import { DASHBOARD_COLORS } from './dashboardColors';
+import { openTaskOnBoard } from '../../utils/taskLinks';
 
 /**
  * A single row in the "For you" feed — covers the "Task Row Context"
@@ -23,12 +24,29 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * last row in each list, matching the wireframe exactly rather than
  * relying on a CSS :last-child rule that could silently stop matching
  * if the markup structure changes later.
+ *
+ * When a row carries a real taskId + projectId (currently only
+ * "Assigned to me"'s real rows — "Mentions"/"Recently viewed" are still
+ * hardcoded and have neither), clicking it goes straight to that task on
+ * the Kanban board (selects its project and auto-opens its edit modal —
+ * see utils/taskLinks.js) instead of the generic #tasksitems/#projects
+ * page link.
  */
-export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel }) {
-  const targetHash = metaLabel === 'Project' ? '#projects' : '#tasksitems';
+export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId }) {
+  const isTaskLink = metaLabel !== 'Project' && !!taskId && !!projectId;
+  const targetHash = isTaskLink ? '#kanban' : metaLabel === 'Project' ? '#projects' : '#tasksitems';
 
   return (
-    <a href={targetHash} aria-label={ariaLabel} style={{ display: 'block' }}>
+    <a
+      href={targetHash}
+      aria-label={ariaLabel}
+      style={{ display: 'block' }}
+      onClick={(event) => {
+        if (!isTaskLink) return;
+        event.preventDefault();
+        openTaskOnBoard({ id: taskId, projectId, projectName: metaProject });
+      }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
         <span style={{ width: 34, height: 34, borderRadius: 8, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           {icon({ size: 15, color: iconColor })}

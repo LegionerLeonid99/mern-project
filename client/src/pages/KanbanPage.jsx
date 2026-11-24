@@ -982,7 +982,27 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
         if (!controller.signal.aborted) {
           setBoard(data);
           try {
-            if (sessionStorage.getItem('kanban_pending_new_task') === '1') {
+            // Dashboard widgets (ForYouSection's "Assigned to me" rows,
+            // AIContextPanel's "Most recent" list) link straight to a
+            // specific task rather than just the board — see
+            // utils/taskLinks.js. That util already selects this task's
+            // project before navigating here; this is the other half:
+            // once this project's board has loaded, open that task's
+            // edit modal automatically. Checked before the new-task flag
+            // below since the two are mutually exclusive in practice.
+            const pendingTaskId = sessionStorage.getItem('kanban_pending_open_task');
+            if (pendingTaskId) {
+              sessionStorage.removeItem('kanban_pending_open_task');
+              const match = data.tasks.find((task) => task.id === pendingTaskId);
+              if (match) {
+                setEditing({ task: match });
+                // This IS the "recently viewed" entry for a task opened via
+                // a dashboard deep link — taskLinks.js deliberately skips
+                // logging the project visit for this case (see its
+                // comment), so this is the only view recorded.
+                recordView({ type: 'task', id: match.id, title: match.title, subtitle: projectName, projectId });
+              }
+            } else if (sessionStorage.getItem('kanban_pending_new_task') === '1') {
               sessionStorage.removeItem('kanban_pending_new_task');
               setEditing({ task: null, status: 'todo' });
             }
@@ -998,7 +1018,7 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
       active.current = false;
       controller.abort();
     };
-  }, [projectId, attempt]);
+  }, [projectId, attempt, projectName]);
 
   useEffect(() => {
     const onNewTaskShortcut = () => {
@@ -1151,6 +1171,10 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
     if (lock.current) return;
     setFeedback(null);
     setEditing({ task });
+    // Logs this as a "recently viewed" entry (see utils/recentViews.js) —
+    // the other place a task's edit modal opens, besides the dashboard
+    // deep-link auto-open above.
+    recordView({ type: 'task', id: task.id, title: task.title, subtitle: projectName, projectId });
   }
   if (!board)
     return (
