@@ -1,72 +1,69 @@
-/**
- * client/src/pages/ProjectBoard.jsx
- * Thin wrapper that shows the Kanban board for a specific project (selected from
- * the Projects page). Renders a Breadcrumb trail and delegates to KanbanPage.
- *
- * Hash route: nested under `#projects` → project click → `#kanban` (project-scoped).
- * Consumes: Breadcrumb, KanbanPage.
- * Props: project { id, name, members[] }, onBack() returns to Projects page.
- * Transforms project.members[{name,email,role}] → [{id:email, name}] for KanbanPage.
- *
- * Authorship (from git history across all team branches):
- * Created by Gustas Jarusevicius on 2026-11-19 (origin branch ProjectsSprint2-Gustas, commit "feat(projects): open a project's Kanban board from the Projects page (also swaps nested main for div)")
- * Contributors:
- *   - Gustas Jarusevicius: 3 commits
- */
 // client/src/pages/ProjectBoard.jsx
 // Shows the Kanban board (built by Fontaine) for the project chosen on the Projects page.
 // This file only passes the project's id, name and members to her KanbanPage.
 // If her props change, this is the only file that needs updating.
 
-import { useEffect, useState } from 'react';
+// SPRINT 3 - Also passes the authenticated user's project
+// role and permissions to support frontend RBAC.
+
 import Breadcrumb from '../components/Breadcrumb';
 import KanbanPage from './KanbanPage';
-import { authHeaders } from '../api/auth';
-import { mergeAssignees, toBoardMembers } from '../utils/assignees';
 
-const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:5001'
-).replace(/\/$/, '');
+// The board wants members as { id, name }.
+
+// SPRINT 3 - Use the registered user's ID instead of their email.
+// This ensures task assignments match the authenticated user
+// and the backend can correctly enforce role-based permissions.
+
+// SPRINT 3 - Only registered project members can be assigned tasks.
+const toBoardMembers = (members = []) =>
+  members
+    .filter((member) => member.userId)
+    .map((member) => ({
+      id: String(member.userId),
+      userId: String(member.userId),
+      name: member.name,
+      email: member.email,
+      role: member.role,
+    }));
+
+const goHome = () => {
+  window.location.hash = '#home';
+};
 
 export default function ProjectBoard({ project, onBack }) {
-  const [dbUsers, setDbUsers] = useState([]);
+  // SPRINT 3 - Use permissions supplied by the backend.
+  // Missing permissions default to an empty array rather
+  // than giving users unrestricted access.
+  const permissions = Array.isArray(project.permissions)
+    ? project.permissions
+    : [];
 
-  // Load public DB users so Kanban assignee pickers reflect real accounts alongside project members.
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${API_BASE}/api/users`, { headers: authHeaders(), signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (json?.ok && Array.isArray(json.data)) {
-          setDbUsers(json.data);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-
-  const members = toBoardMembers(mergeAssignees(dbUsers, [project]));
+  // SPRINT 3 - Obtain the current user's project-specific role.
+  const currentUserRole = project.currentUserRole || '';
 
   return (
     <div className="flex w-full min-w-0 flex-col">
-      {/* Breadcrumb container: -mb-3 pulls it up to align with KanbanPage's internal padding,
-          px-6 matches KanbanPage's 24px horizontal gutter. */}
+      {/* px-6 lines the breadcrumb up with her board, which has its own 24px padding.
+          -mb-3 takes back some space, because that padding already sits above her title. */}
       <div className="-mb-3 px-6">
         <Breadcrumb
           trail={[
+            { label: 'Home', onClick: goHome },
             { label: 'Projects', onClick: onBack },
             { label: project.name },
             { label: 'Kanban Board' },
           ]}
         />
       </div>
-      {/* KanbanPage receives project identity and merged project + DB user assignees. */}
+
+      {/* SPRINT 3 - Pass role and permissions to the Kanban board. */}
       <KanbanPage
         projectId={project.id}
         projectName={project.name}
-        members={members}
+        members={toBoardMembers(project.members)}
+        permissions={permissions}
+        currentUserRole={currentUserRole}
       />
     </div>
   );

@@ -7,9 +7,10 @@ import AIContextPanel from './AIContextPanel';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
-import NewUserSetupCard from '../NewUserSetupCard';
-import { fetchOnboardingStatus } from '../../api/projects';
+import FirstTimeDashboard from './FirstTimeDashboard';
 import { useUserProfile } from '../../utils/preferences';
+import { api as fetchProjects } from '../../api/projects';
+import { fetchMyInvitations } from '../../api/dashboard';
 
 /**
  * Renders the full #home dashboard body inside App.jsx's own <main>
@@ -34,35 +35,76 @@ export default function MainContent() {
   const displayName = profile?.name && profile.name !== 'Guest' ? profile.name : 'there';
   const greetingName = displayName.trim().split(/\s+/)[0];
   const [invitationsDismissed, setInvitationsDismissed] = useState(false);
-  const [onboarding, setOnboarding] = useState(null);
-  const [setupDismissed, setSetupDismissed] = useState(false);
+  // Real pending-invitation count from GET /api/dashboard/my-invitations.
+  const [invitationCount, setInvitationCount] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const checkOnboarding = (signal, resetDismiss = false) => {
-      fetchOnboardingStatus({ signal })
+    let cancelled = false;
+    const loadInvites = () => {
+      fetchMyInvitations()
         .then((data) => {
-          if (!signal?.aborted) {
-            setOnboarding(data);
-            if (resetDismiss) setSetupDismissed(false);
-          }
+          if (!cancelled) setInvitationCount(Array.isArray(data) ? data.length : 0);
         })
         .catch(() => {
-          if (!signal?.aborted) setOnboarding(null);
+          if (!cancelled) setInvitationCount(0);
+        });
+    };
+    loadInvites();
+    window.addEventListener('sessionchange', loadInvites);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('sessionchange', loadInvites);
+    };
+  }, []);
+
+  const [hasProjects, setHasProjects] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const checkProjects = () => {
+      fetchProjects()
+        .then((projects) => {
+          if (!cancelled) setHasProjects(Array.isArray(projects) && projects.length > 0);
+        })
+        .catch(() => {
+          if (!cancelled) setHasProjects(true);
         });
     };
 
-    checkOnboarding(controller.signal);
-    const onProjectsRefresh = () => checkOnboarding();
-    const onSessionRefresh = () => checkOnboarding(undefined, true);
-    window.addEventListener('projectschange', onProjectsRefresh);
-    window.addEventListener('sessionchange', onSessionRefresh);
+    checkProjects();
+    window.addEventListener('projectschange', checkProjects);
+    window.addEventListener('sessionchange', checkProjects);
     return () => {
-      controller.abort();
-      window.removeEventListener('projectschange', onProjectsRefresh);
-      window.removeEventListener('sessionchange', onSessionRefresh);
+      cancelled = true;
+      window.removeEventListener('projectschange', checkProjects);
+      window.removeEventListener('sessionchange', checkProjects);
     };
   }, []);
+
+  if (hasProjects === null) {
+    return (
+      <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+        <WelcomeStrip greeting="Welcome" userName={greetingName} statusLine="Loading your dashboard…" />
+        <div
+          role="status"
+          aria-live="polite"
+          style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', padding: '48px 0', textAlign: 'center' }}
+        >
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text)' }}>Loading…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (hasProjects === false) {
+    return (
+      <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+        <WelcomeStrip greeting="Welcome" userName={greetingName} statusLine="Let's get your workspace set up." />
+        <FirstTimeDashboard onProjectCreated={() => setHasProjects(true)} />
+      </div>
+    );
+  }
 
   return (
     <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
@@ -70,9 +112,9 @@ export default function MainContent() {
         userName={greetingName}
         statusLine="Here's an overview of your work and what needs attention."
       >
-        {!invitationsDismissed && (
+        {!invitationsDismissed && invitationCount > 0 && (
           <InvitationsBar
-            invitationCount={2}
+            invitationCount={invitationCount}
             onReviewClick={() => {
               window.location.hash = '#invitations';
             }}
@@ -82,13 +124,6 @@ export default function MainContent() {
       </WelcomeStrip>
 
       <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', display: 'flex', flexDirection: 'column', gap: 24 }}>
-        {onboarding?.needsSetup && !setupDismissed && (
-          <NewUserSetupCard
-            compact
-            onCreated={() => setOnboarding({ needsSetup: false, ownProjectCount: 1 })}
-            onSkip={() => setSetupDismissed(true)}
-          />
-        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
           <StatCardsRow />
 
@@ -109,7 +144,13 @@ export default function MainContent() {
               <AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();
-                  window.location.hash = '#tasksitems';
+                  // Same mine=1 scoping StatCardsRow's "My tasks" card uses —
+                  // without it this showed every task in the user's
+                  // projects, not just theirs. TaskWorkspace.jsx now shows
+                  // an "AI context" / "No AI context" badge on every row
+                  // (see mapDbTask's hasContext field), so this list doubles
+                  // as the coverage view this link is meant to be.
+                  window.location.hash = '#tasksitems?mine=1';
                 }}
               />
               <ProjectProgressCard />

@@ -8,10 +8,14 @@ import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
 import KanbanDemo from './pages/KanbanDemo'
+import { PersonalCalendar } from './pages/KanbanPage'
 import Login from './pages/Login'
 import Members from './pages/Members'
 import Preferences from './pages/Preferences'
 import Projects from './pages/Projects'
+import Prompts from './pages/Prompts'
+import AllPrompts from './pages/AllPrompts'
+import TaskArchive from './pages/TaskArchive'
 import Archived from './pages/Archived'
 import Setup from './pages/Setup'
 import Signup from './pages/Signup'
@@ -33,8 +37,12 @@ const pages = {
   resetpassword: ResetPassword,
   projects: Projects,
   archived: Archived,
+  prompts: Prompts,
+  allprompts: AllPrompts,
+  taskarchive: TaskArchive,
   setup: Setup,
   kanban: KanbanDemo,
+  personalcalendar: PersonalCalendar,
   members: Members,
   invitations: Invitations,
   activity: Activity,
@@ -45,7 +53,7 @@ const pages = {
 }
 
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
-const selfPaddedPages = new Set(['home', 'projects', 'archived', 'kanban', 'members', 'invitations', 'activity'])
+const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
 
 // Relative navigation order used to pick the direction of the page-enter
 // transition (index.css kardex-page-in-*): moving to a later entry slides the

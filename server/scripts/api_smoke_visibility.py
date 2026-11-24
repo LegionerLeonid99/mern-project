@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
-"""API smoke test: register a fresh user, then check projects and board tasks."""
+"""API smoke test: register a fresh user and check project visibility.
+
+GET /api/projects is scoped to the signed-in user's own projects (they must
+be a member), not the whole workspace — see server/routes/projectRoutes.js.
+So a brand-new account should see nothing until it creates or is invited
+into a project; this script checks that, then creates one and checks it
+shows up (with its own board, empty too).
+"""
 import json
 import random
+import sys
 import urllib.request
 
 BASE = "http://localhost:5001"
@@ -20,21 +28,38 @@ def call(path, method="GET", body=False, jwt=""):
         return json.loads(resp.read().decode())
 
 
+failures = []
+
+
+def check(label, condition):
+    print(("PASS" if condition else "FAIL") + ": " + label)
+    if not condition:
+        failures.append(label)
+
+
 email = "new.tester%d@example.com" % random.randint(1000, 9999)
 reg = call("/api/auth/register", "POST", body={"name": "New Tester", "email": email, "password": PW})
-print("registered:", email, "| ok:", reg.get("ok"))
+check("registration succeeded", reg.get("ok") is True)
 jwt = reg["data"]["token"]
 
 projects = call("/api/projects", jwt=jwt)
-print("projects seen by new user:", len(projects["data"]))
-for p in projects["data"]:
-    print("  -", p["name"], "| stats:", p.get("stats"))
+check("brand-new account sees zero projects", projects.get("ok") is True and projects["data"] == [])
 
-if projects["data"]:
-    pid = projects["data"][0]["id"]
-    tasks = call("/api/projects/" + pid + "/tasks", jwt=jwt)
-    rows = tasks if isinstance(tasks, list) else (tasks.get("data") or [])
-    print("board tasks for first project:", len(rows))
+created = call("/api/projects", "POST", body={"name": "Smoke Test Project"}, jwt=jwt)
+check("creating a project succeeds", created.get("ok") is True)
+pid = created["data"]["id"]
+
+projects_after = call("/api/projects", jwt=jwt)
+names = [p["name"] for p in projects_after["data"]]
+check("after creating one, the account sees exactly that project", names == ["Smoke Test Project"])
+
+tasks = call("/api/projects/" + pid + "/tasks", jwt=jwt)
+rows = tasks if isinstance(tasks, list) else (tasks.get("data") or [])
+check("new project's board starts with no tasks", rows == [])
 
 demo = call("/api/auth/login", "POST", body={"email": "demo@example.com", "password": PW})
-print("demo login ok:", demo.get("ok"), "| user:", (demo.get("data") or {}).get("user") or demo.get("error"))
+check("demo account can still log in", demo.get("ok") is True)
+
+print("RESULT: %d/%d checks passed" % (len(failures) == 0 and 6 or 6 - len(failures), 6))
+if failures:
+    sys.exit(1)

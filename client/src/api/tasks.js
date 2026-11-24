@@ -1,52 +1,81 @@
 import { DELIVERABLES } from '../utils/kanban.js';
+import { authHeaders } from './auth.js';
 
-// Override VITE_API_BASE_URL when the API is not running on localhost:5001.
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001').replace(/\/$/, '');
+// Matches every other api/* file's lookup order (VITE_API_BASE_URL, then
+// VITE_API_URL, then localhost:5001).
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '');
 
 async function request(projectId, path, { signal, method = 'GET', body } = {}) {
   if (!projectId) throw new Error('A project ID is required.');
+
   let response;
+
   try {
+    const baseHeaders = body === undefined ? {} : { 'Content-Type': 'application/json' };
     response = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(projectId)}${path}`, {
       method,
       signal,
+      // SPRINT 3 - Send authentication headers with every request so the backend
+      // can enforce project membership and RBAC.
+      headers: authHeaders(baseHeaders),
       ...(body !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
     });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
+
     throw new Error('Cannot reach the server. Check that the backend is running.', {
       cause: error,
     });
   }
+
   if (response.status === 204) return null;
+
   let data;
+
   try {
     data = await response.json();
   } catch {
     throw new Error('The server returned an unexpected response.');
   }
-  if (!response.ok) throw new Error(data.error || 'The request failed. Please try again.');
+
+  if (!response.ok) {
+    const error = new Error(data.error || 'The request failed. Please try again.');
+    error.status = response.status;
+    throw error;
+  }
+
   return data;
 }
 
 function taskFromApi(task) {
-  if (!task || typeof task._id !== 'string' || typeof task.title !== 'string')
+  if (!task || typeof task._id !== 'string' || typeof task.title !== 'string') {
     throw new Error('The server returned invalid task data.');
+  }
+
   return { ...task, id: task._id };
 }
 
 function deliverableFromApi(group) {
   const category = DELIVERABLES.find((item) => item.id === group.type);
-  if (!category || !Array.isArray(group.links))
+
+  if (!category || !Array.isArray(group.links)) {
     throw new Error('The server returned invalid deliverables.');
+  }
+
   return {
     ...group,
     id: group.type,
     label: category.label,
-    links: group.links.map((link) => ({ ...link, id: link._id || link.id })),
+    links: group.links.map((link) => ({
+      ...link,
+      id: link._id || link.id,
+    })),
   };
 }
 
@@ -55,35 +84,61 @@ export async function loadBoard(projectId, signal) {
     request(projectId, '/tasks', { signal }),
     request(projectId, '/deliverables', { signal }),
   ]);
-  if (!Array.isArray(tasks) || !Array.isArray(deliverables))
+
+  if (!Array.isArray(tasks) || !Array.isArray(deliverables)) {
     throw new Error('The server returned invalid board data.');
+  }
+
   const anchors = DELIVERABLES.map(({ id }) => {
     const group = deliverables.find((item) => item.type === id);
-    if (!group) throw new Error('The server returned incomplete deliverables.');
+
+    if (!group) {
+      throw new Error('The server returned incomplete deliverables.');
+    }
+
     return deliverableFromApi(group);
   });
-  return { tasks: tasks.map(taskFromApi), anchors };
+
+  return {
+    tasks: tasks.map(taskFromApi),
+    anchors,
+  };
 }
 
 export async function createTask(projectId, fields) {
-  return taskFromApi(await request(projectId, '/tasks', { method: 'POST', body: fields }));
+  return taskFromApi(
+    await request(projectId, '/tasks', {
+      method: 'POST',
+      body: fields,
+    }),
+  );
 }
 
 export async function updateTask(projectId, id, fields) {
   return taskFromApi(
-    await request(projectId, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: fields }),
+    await request(projectId, `/tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: fields,
+    }),
   );
 }
 
 export function deleteTask(projectId, id) {
-  return request(projectId, `/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return request(projectId, `/tasks/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function saveDeliverable(projectId, type, links) {
   return deliverableFromApi(
     await request(projectId, `/deliverables/${encodeURIComponent(type)}`, {
       method: 'PUT',
-      body: { links: links.map(({ url }) => ({ title: '', url })) },
+      body: {
+        links: links.map(({ url }) => ({
+          title: '',
+          url,
+        })),
+      },
     }),
   );
 }
@@ -101,4 +156,38 @@ export function saveMilestone(projectId, id, fields) {
 
 export function deleteMilestone(projectId, id) {
   return request(projectId, `/milestones/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function loadPersonalCalendar(signal) {
+  const data = await request('personal-calendar', '/assigned-tasks', { signal });
+  if (!Array.isArray(data?.projects) || !Array.isArray(data.tasks)) {
+    throw new Error('The server returned invalid calendar data.');
+  }
+  return { ...data, tasks: data.tasks.map(taskFromApi) };
+}
+
+export async function updatePersonalCalendarTask(projectId, id, fields) {
+  const task = await request(projectId, `/assigned-tasks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: fields,
+  });
+  return taskFromApi(task);
+}
+
+export function loadTaskComments(projectId, taskId, signal) {
+  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments`, { signal });
+}
+
+export function saveTaskComment(projectId, taskId, commentId, fields) {
+  const path = `/tasks/${encodeURIComponent(taskId)}/comments`;
+  return request(projectId, commentId ? `${path}/${encodeURIComponent(commentId)}` : path, {
+    method: commentId ? 'PATCH' : 'POST',
+    body: fields,
+  });
+}
+
+export function deleteTaskComment(projectId, taskId, commentId) {
+  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+  });
 }

@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { authHeaders } from "../api/auth";
-import { useUserProfile, usePreferences } from "../utils/preferences";
-import { defaultAssigneeName, initialsFor, mergeAssignees, resolveAssignee } from "../utils/assignees";
+import { usePreferences } from "../utils/preferences";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -25,9 +24,7 @@ const API_BASE = (
     "http://localhost:5001"
 ).replace(/\/$/, "");
 
-const SEED_STORAGE_KEY = "cm6311_workspace_tasks_v1";
-
-const DEFAULT_PROJECTS = ["Project A", "Project B", "Project Alpha", "Project Beta"];
+// SPRINT 3 - Database-backed work items only; no local demo projects or tasks.
 
 const STAGE_LABELS = {
     todo: "To Do",
@@ -40,53 +37,14 @@ const PRIORITIES = ["High", "Medium", "Low"];
 
 const PRIORITY_RANK = { High: 3, Medium: 2, Low: 1 };
 
-// Static presets; Assignee presets are generated from real DB users in buildFilterPresets().
-const BASE_FILTER_PRESETS = [
-    {
-        id: "preset-high",
-        label: "Priority = High",
-        tokens: [{ id: "priority-high", key: "Priority", op: "=", value: "High", initials: null }],
-    },
-    {
-        id: "preset-due-week",
-        label: "Due = Due this week",
-        tokens: [{ id: "due-week", key: "Due", op: "=", value: "Due this week", initials: null }],
-    },
-    {
-        id: "preset-overdue",
-        label: "Due = Overdue",
-        tokens: [{ id: "due-overdue", key: "Due", op: "=", value: "Overdue", initials: null }],
-    },
+const FILTER_PRESETS = [
+    { id: "preset-high", label: "Priority = High", tokens: [{ id: "priority-high", key: "Priority", op: "=", value: "High", initials: null }] },
+    { id: "preset-due-week", label: "Due = Due this week", tokens: [{ id: "due-week", key: "Due", op: "=", value: "Due this week", initials: null }] },
+    { id: "preset-overdue", label: "Due = Overdue", tokens: [{ id: "due-overdue", key: "Due", op: "=", value: "Overdue", initials: null }] },
 ];
 
-// Stable slug for assignee filter ids (emails contain @/. which break DOM ids).
-function assigneeSlug(a) {
-    return String(a.email || a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
-}
-
-// One "Assignee = <name>" preset per real DB user, then the static presets.
-function buildFilterPresets(assignees) {
+function buildFilterOptions(projectNames) {
     return [
-        ...assignees.map((a) => ({
-            id: `preset-assignee-${assigneeSlug(a)}`,
-            label: `Assignee = ${a.name}`,
-            tokens: [{ id: `assignee-${assigneeSlug(a)}`, key: "Assignee", op: "=", value: a.name, initials: a.initials, email: a.email || null }],
-        })),
-        ...BASE_FILTER_PRESETS,
-    ];
-}
-
-function buildFilterOptions(assignees, projectNames) {
-    return [
-        ...assignees.map((a) => ({
-            id: `assignee-${assigneeSlug(a)}`,
-            group: "Assignee",
-            key: "Assignee",
-            op: "=",
-            value: a.name,
-            initials: a.initials,
-            email: a.email || null,
-        })),
         ...projectNames.map((p) => ({
             id: `project-${p.toLowerCase().replace(/\s+/g, "-")}`,
             group: "Project",
@@ -142,217 +100,8 @@ function classifyDueStatus(dueDate, status, todayIso, weekEndIso) {
     return "upcoming";
 }
 
-function buildInitialTasks() {
-    const closedItemsDaniil = [
-        ["G10-100", "Configure Express 5 CORS and /ping health endpoint", "Project A", "High", -3, -2],
-        ["G10-099", "Build collapsible Menu sidebar with theme persistence", "Project A", "High", -4, -3],
-        ["G10-098", "Implement Header breadcrumb and Ctrl+K search popover", "Project A", "Medium", -5, -4],
-        ["G10-097", "Add bare-chrome #login route and split welcome layout", "Project B", "Medium", -6, -5],
-        ["G10-096", "Verify WCAG 2.2 AA contrast tokens for dark mode", "Project A", "High", -7, -6],
-        ["G10-095", "Create minimal Footer utility bar with back-to-top", "Project B", "Low", -8, -7],
-        ["G10-094", "Scaffold Mongoose 9 connection check in server/index.js", "Project Alpha", "High", -9, -8],
-        ["G10-093", "Set up Tailwind v4 CSS @import and Vite plugin", "Project Alpha", "Medium", -10, -9],
-        ["G10-092", "Add ESLint react-hooks and react-refresh flat config", "Project Beta", "Low", -11, -10],
-        ["G10-091", "Write dev.sh launcher script for concurrent dev servers", "Project Beta", "Medium", -12, -11],
-        ["G10-090", "Document API route stubs in GET /pages directory", "Project A", "Low", -13, -12],
-        ["G10-089", "Audit keyboard focus-visible rings on sidebar buttons", "Project B", "High", -14, -13],
-        ["G10-088", "Standardise tabular-nums alignment for date counters", "Project Beta", "Low", -15, -14],
-        ["G10-087", "Update AGENTS.md repository file index entries", "Project Alpha", "Low", -16, -15],
-    ].map(([key, title, project, priority, createdOffset, updatedOffset]) => ({
-        id: key.toLowerCase(),
-        key,
-        title,
-        project,
-        status: "closed",
-        priority,
-        assignee: "Daniil Osadcenco",
-        assigneeInitials: "DO",
-        dueDate: offsetIsoDate(updatedOffset),
-        dueNote: null,
-        createdAt: offsetIsoDate(createdOffset),
-        updatedAt: offsetIsoDate(updatedOffset),
-        stage: "Done",
-    }));
-
-    return [
-        // 4 open tasks for Daniil Osadcenco across 3 active projects (Project Alpha, Project A, Project B):
-        // 1 overdue (Project Alpha), 2 due this week (1 today by 3:00 PM), 1 upcoming.
-        {
-            id: "g10-104",
-            key: "G10-104",
-            title: "Fix Kanban column keyboard move fallback",
-            project: "Project Alpha",
-            status: "open",
-            priority: "High",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(-2),
-            dueNote: null,
-            createdAt: offsetIsoDate(-10),
-            updatedAt: offsetIsoDate(-1),
-            stage: "In Progress",
-        },
-        {
-            id: "g10-103",
-            key: "G10-103",
-            title: "Wire Work items filter token bar to Express endpoint",
-            project: "Project A",
-            status: "open",
-            priority: "High",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(0),
-            dueNote: "by 3:00 PM",
-            createdAt: offsetIsoDate(-9),
-            updatedAt: offsetIsoDate(0),
-            stage: "In Review",
-        },
-        {
-            id: "g10-102",
-            key: "G10-102",
-            title: "Add accessible status lozenges to Tasks Due view",
-            project: "Project B",
-            status: "open",
-            priority: "Medium",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(3),
-            dueNote: null,
-            createdAt: offsetIsoDate(-3),
-            updatedAt: offsetIsoDate(-1),
-            stage: "To Do",
-        },
-        {
-            id: "g10-101",
-            key: "G10-101",
-            title: "Document MongoDB Atlas colour tokens in style guide",
-            project: "Project A",
-            status: "open",
-            priority: "Low",
-            assignee: "Daniil Osadcenco",
-            assigneeInitials: "DO",
-            dueDate: offsetIsoDate(10),
-            dueNote: null,
-            createdAt: offsetIsoDate(-2),
-            updatedAt: offsetIsoDate(-2),
-            stage: "To Do",
-        },
-        // Teammate tasks across Project B and Project Beta (4th active project)
-        {
-            id: "g10-107",
-            key: "G10-107",
-            title: "Design Project Beta milestone timeline cards",
-            project: "Project Beta",
-            status: "open",
-            priority: "Medium",
-            assignee: "Dylan Pritchard",
-            assigneeInitials: "DP",
-            dueDate: offsetIsoDate(4),
-            dueNote: null,
-            createdAt: offsetIsoDate(-2),
-            updatedAt: offsetIsoDate(-1),
-            stage: "In Progress",
-        },
-        {
-            id: "g10-106",
-            key: "G10-106",
-            title: "Review board stage transition validation rules",
-            project: "Project B",
-            status: "open",
-            priority: "High",
-            assignee: "Rhys Meredith",
-            assigneeInitials: "RM",
-            dueDate: offsetIsoDate(2),
-            dueNote: null,
-            createdAt: offsetIsoDate(-4),
-            updatedAt: offsetIsoDate(-1),
-            stage: "In Review",
-        },
-        {
-            id: "g10-105",
-            key: "G10-105",
-            title: "Prepare sprint retrospective checklist template",
-            project: "Project Beta",
-            status: "open",
-            priority: "Low",
-            assignee: "Rhys Meredith",
-            assigneeInitials: "RM",
-            dueDate: offsetIsoDate(9),
-            dueNote: null,
-            createdAt: offsetIsoDate(-5),
-            updatedAt: offsetIsoDate(-2),
-            stage: "To Do",
-        },
-        ...closedItemsDaniil,
-        {
-            id: "g10-086",
-            key: "G10-086",
-            title: "Refine Kanban board empty-state typography scale",
-            project: "Project A",
-            status: "closed",
-            priority: "Medium",
-            assignee: "Carys Bowen",
-            assigneeInitials: "CB",
-            dueDate: offsetIsoDate(-4),
-            dueNote: null,
-            createdAt: offsetIsoDate(-8),
-            updatedAt: offsetIsoDate(-4),
-            stage: "Done",
-        },
-        {
-            id: "g10-085",
-            key: "G10-085",
-            title: "Test screen-reader announcements for toast alerts",
-            project: "Project B",
-            status: "closed",
-            priority: "High",
-            assignee: "Carys Bowen",
-            assigneeInitials: "CB",
-            dueDate: offsetIsoDate(-6),
-            dueNote: null,
-            createdAt: offsetIsoDate(-10),
-            updatedAt: offsetIsoDate(-6),
-            stage: "Done",
-        },
-        {
-            id: "g10-084",
-            key: "G10-084",
-            title: "Align mobile sidebar focus trap with WCAG 2.2",
-            project: "Project Alpha",
-            status: "closed",
-            priority: "High",
-            assignee: "Rhys Meredith",
-            assigneeInitials: "RM",
-            dueDate: offsetIsoDate(-7),
-            dueNote: null,
-            createdAt: offsetIsoDate(-12),
-            updatedAt: offsetIsoDate(-7),
-            stage: "Done",
-        },
-        {
-            id: "g10-083",
-            key: "G10-083",
-            title: "Seed sample Kanban board schema for Project Beta",
-            project: "Project Beta",
-            status: "closed",
-            priority: "Medium",
-            assignee: "Dylan Pritchard",
-            assigneeInitials: "DP",
-            dueDate: offsetIsoDate(-9),
-            dueNote: null,
-            createdAt: offsetIsoDate(-14),
-            updatedAt: offsetIsoDate(-9),
-            stage: "Done",
-        },
-    ];
-}
-
 function matchesToken(task, token, todayIso, weekEndIso) {
-    if (token.key === "Assignee") {
-        // DB users are stored by email; match email first, else fall back to display name.
-        if (token.email) return task.assigneeEmail ? task.assigneeEmail === token.email : task.assignee === token.value;
-        return task.assignee === token.value;
-    }
+    if (token.key === "Assignee") return task.assignee === token.value;
     if (token.key === "Project") return task.project === token.value;
     if (token.key === "Priority") return task.priority === token.value;
     if (token.key === "Due") {
@@ -416,6 +165,32 @@ function PriorityBadge({ priority }) {
     );
 }
 
+// Shows whether this task has an AI prompt logged against it (the Kanban
+// task modal's "context" field — see TaskModal.jsx) — both states render
+// (not just "has context") so the list doubles as the AI-context coverage
+// view AIContextPanel's "View all" link sends people to.
+function AIContextBadge({ hasContext }) {
+    if (hasContext) {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[light-dark(#e9d5ff,rgba(192,132,252,0.35))] bg-[light-dark(#faf5ff,rgba(192,132,252,0.14))] px-2 py-0.5 text-[11px] font-medium text-[light-dark(#9333ea,#c084fc)]">
+                <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+                </svg>
+                AI context
+            </span>
+        );
+    }
+    return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--code-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text)]">
+            <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                <path d="M12 8v4M12 16h.01" />
+                <circle cx="12" cy="12" r="9" />
+            </svg>
+            No AI context
+        </span>
+    );
+}
+
 function DueBadge({ task, todayIso, weekEndIso }) {
     if (!task.dueDate) return null;
     const dueStatus = classifyDueStatus(task.dueDate, task.status, todayIso, weekEndIso);
@@ -450,41 +225,22 @@ function DueBadge({ task, todayIso, weekEndIso }) {
     );
 }
 
-function loadSeedTasks() {
-    try {
-        const raw = localStorage.getItem(SEED_STORAGE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) return parsed;
-        }
-    } catch {
-        // ignore storage errors
-    }
-    const seeded = buildInitialTasks();
-    try {
-        localStorage.setItem(SEED_STORAGE_KEY, JSON.stringify(seeded));
-    } catch {
-        // ignore storage errors
-    }
-    return seeded;
+function getInitials(name) {
+    if (!name || typeof name !== "string") return "UN";
+    return (
+        name
+            .trim()
+            .split(/\s+/)
+            .map((p) => p[0])
+            .slice(0, 2)
+            .join("")
+            .toUpperCase() || "UN"
+    );
 }
 
-function saveSeedTasks(list) {
-    try {
-        localStorage.setItem(SEED_STORAGE_KEY, JSON.stringify(list));
-    } catch {
-        // ignore storage errors
-    }
-    window.dispatchEvent(new Event("seedtaskschange"));
-}
-
-function mapDbTask(t, todayIso, assignees) {
+function mapDbTask(t, todayIso) {
     const id = String(t._id || t.id);
-    const assigneeEmail = t.assigneeUserId || null;
-    // Resolve saved assignee identifier (email, id, or name) against real DB users & members.
-    const matched = resolveAssignee(assigneeEmail, assignees);
-    const assignee = matched?.name || assigneeEmail || "Unassigned";
-    const resolvedEmail = matched?.email || assigneeEmail;
+    const assignee = t.assigneeUserId || "Unassigned";
     const status = t.status === "done" ? "closed" : "open";
     return {
         id,
@@ -497,66 +253,17 @@ function mapDbTask(t, todayIso, assignees) {
         status,
         priority: t.type === "bug" ? "High" : "Medium",
         assignee,
-        assigneeEmail: resolvedEmail,
-        assigneeInitials: matched?.initials || initialsFor(assignee),
+        assigneeInitials: getInitials(assignee),
         dueDate: t.dueDate || null,
         dueNote: null,
         createdAt: t.createdDate || (t.createdAt ? String(t.createdAt).slice(0, 10) : todayIso),
         updatedAt: t.updatedAt ? String(t.updatedAt).slice(0, 10) : t.createdDate || todayIso,
         stage: STAGE_LABELS[t.status] || "To Do",
+        // Whether this task has the Kanban task modal's "AI context" prompt
+        // logged (see TaskModal.jsx's context/contextTool fields) — shown as
+        // a badge in the row below, for AIContextPanel's "View all" link.
+        hasContext: !!(t.context && String(t.context).trim()),
     };
-}
-
-// Module-level snapshot loader keeps React Compiler happy (avoids useCallback memoization mismatches).
-async function fetchWorkspaceSnapshot(signal) {
-    const safeFetch = (path) =>
-        fetch(`${API_BASE}${path}`, { headers: authHeaders(), signal }).catch((err) => {
-            if (err.name === "AbortError") throw err;
-            return null;
-        });
-
-    const [tasksRes, projectsRes, usersRes] = await Promise.all([
-        safeFetch("/api/tasks"),
-        safeFetch("/api/projects"),
-        safeFetch("/api/users"),
-    ]);
-
-    let connected = false;
-    let fetchedProjects = [];
-    let fetchedUsers = [];
-    let apiTasks = [];
-
-    if (projectsRes?.ok) {
-        connected = true;
-        const projJson = await projectsRes.json().catch(() => null);
-        if (projJson?.ok && Array.isArray(projJson.data)) {
-            fetchedProjects = projJson.data;
-        }
-    }
-
-    if (usersRes?.ok) {
-        connected = true;
-        const usersJson = await usersRes.json().catch(() => null);
-        if (usersJson?.ok && Array.isArray(usersJson.data)) {
-            fetchedUsers = usersJson.data;
-        }
-    }
-
-    if (tasksRes?.ok) {
-        connected = true;
-        const taskJson = await tasksRes.json().catch(() => null);
-        if (taskJson?.ok && taskJson.data) {
-            apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
-            if (fetchedProjects.length === 0 && Array.isArray(taskJson.data.projects)) {
-                fetchedProjects = taskJson.data.projects;
-            }
-            if (fetchedUsers.length === 0 && Array.isArray(taskJson.data.users)) {
-                fetchedUsers = taskJson.data.users;
-            }
-        }
-    }
-
-    return { connected, fetchedProjects, fetchedUsers, apiTasks };
 }
 
 function TaskWorkspace({
@@ -570,39 +277,18 @@ function TaskWorkspace({
     endpoint = "GET /TasksItems",
 }) {
     const [prefs] = usePreferences();
-    const [profile] = useUserProfile();
     const todayIso = getTodayIso();
     const weekEndIso = offsetIsoDate(7);
 
-    const [seedTasks, setSeedTasks] = useState(loadSeedTasks);
     const [dbTasks, setDbTasks] = useState([]);
     const [dbProjects, setDbProjects] = useState([]);
-    const [dbUsers, setDbUsers] = useState([]);
-    const [apiConnected, setApiConnected] = useState(false);
-
-    // Wire real DB users + project members; fall back only to the active signed-in user before fetch.
-    const mergedAssignees = mergeAssignees(dbUsers, dbProjects);
-    const assignees =
-        mergedAssignees.length > 0
-            ? mergedAssignees
-            : profile?.email && profile.name !== "Guest"
-              ? [
-                    {
-                        id: profile.email,
-                        name: profile.name,
-                        email: profile.email,
-                        initials: initialsFor(profile.name),
-                    },
-                ]
-              : [];
-
     const [activeTab, setActiveTab] = useState(defaultTab);
     const [tokens, setTokens] = useState(defaultTokens);
     const [searchQuery, setSearchQuery] = useState("");
     const [sortBy, setSortBy] = useState(defaultSort);
     const [sortDir, setSortDir] = useState(defaultSortDir);
     const [expandedTaskId, setExpandedTaskId] = useState(null);
-    const [statusMessage, setStatusMessage] = useState(`Connected view ready · matching Express route ${endpoint}`);
+    const [statusMessage, setStatusMessage] = useState("Loading work items from the server…");
 
     // Popover & inline creation state
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -610,7 +296,6 @@ function TaskWorkspace({
     const [selectedCreateProject, setSelectedCreateProject] = useState("");
     const [newTitle, setNewTitle] = useState("");
     const [newPriority, setNewPriority] = useState("Medium");
-    const [newAssignee, setNewAssignee] = useState("");
     const [newDueDate, setNewDueDate] = useState(todayIso);
     const [titleError, setTitleError] = useState("");
 
@@ -624,79 +309,87 @@ function TaskWorkspace({
     const addFilterWrapRef = useRef(null);
     const newTitleInputRef = useRef(null);
 
-    const sessionEmail = profile?.email || null;
-    const effectiveAssignee =
-        newAssignee && assignees.some((a) => a.name === newAssignee)
-            ? newAssignee
-            : defaultAssigneeName(assignees, sessionEmail);
-
     const sortSelectId = useId();
     const searchInputId = useId();
     const newTitleId = useId();
     const newTitleErrorId = useId();
     const newProjectId = useId();
     const newPriorityId = useId();
-    const newAssigneeId = useId();
     const newDueId = useId();
     const tabListBaseId = useId();
 
-    const applySnapshot = ({ connected, fetchedProjects, fetchedUsers, apiTasks }) => {
-        if (!connected) return;
-        setApiConnected(true);
-        setDbProjects(fetchedProjects);
-        setDbUsers(fetchedUsers);
-        if (fetchedProjects.length > 0) {
-            setSelectedCreateProject((curr) =>
-                fetchedProjects.some((p) => p.name === curr) ? curr : fetchedProjects[0].name
-            );
-        }
-        const currentTodayIso = getTodayIso();
-        const freshAssignees = mergeAssignees(fetchedUsers, fetchedProjects);
-        setDbTasks(apiTasks.map((t) => mapDbTask(t, currentTodayIso, freshAssignees)));
-    };
+    const syncWorkspaceFromApi = useCallback(
+        async (signal) => {
+            try {
+                const [tasksRes, projectsRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/tasks`, { headers: authHeaders(), signal }),
+                    fetch(`${API_BASE}/api/projects`, { headers: authHeaders(), signal }),
+                ]);
+                let fetchedProjects = [];
+                if (projectsRes.ok) {
+                    const projJson = await projectsRes.json();
+                    if (projJson.ok && Array.isArray(projJson.data)) {
+                        fetchedProjects = projJson.data;
+                        setDbProjects(fetchedProjects);
+                        if (fetchedProjects.length > 0) {
+                            setSelectedCreateProject((curr) =>
+                                fetchedProjects.some((p) => p.name === curr) ? curr : fetchedProjects[0].name
+                            );
+                        }
+                    }
+                }
+                if (tasksRes.ok) {
+                    const taskJson = await tasksRes.json();
+                    if (taskJson.ok && taskJson.data) {
+                        const apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
+                        setDbTasks(apiTasks.map((t) => mapDbTask(t, todayIso)));
+                        setStatusMessage("Work items loaded from the database.");
+                        if (
+                            fetchedProjects.length === 0 &&
+                            Array.isArray(taskJson.data.projects) &&
+                            taskJson.data.projects.length > 0
+                        ) {
+                            setDbProjects(taskJson.data.projects);
+                            setSelectedCreateProject((curr) =>
+                                taskJson.data.projects.some((p) => p.name === curr)
+                                    ? curr
+                                    : taskJson.data.projects[0].name
+                            );
+                        }
+                    }
+                }
+            } catch (err) {
+                if (err.name !== "AbortError") {
+                    setStatusMessage("Cannot load work items. Check the server and try again.");
+                }
+            }
+        },
+        [todayIso]
+    );
 
     useEffect(() => {
         const controller = new AbortController();
-        fetchWorkspaceSnapshot(controller.signal)
-            .then((snapshot) => {
-                if (!controller.signal.aborted) applySnapshot(snapshot);
-            })
-            .catch(() => {});
+        queueMicrotask(() => {
+            if (!controller.signal.aborted) syncWorkspaceFromApi(controller.signal);
+        });
         return () => controller.abort();
-    }, []);
+    }, [syncWorkspaceFromApi]);
 
     useEffect(() => {
-        const onRefresh = () => {
-            fetchWorkspaceSnapshot().then(applySnapshot).catch(() => {});
-        };
-        const onSeedSync = () => setSeedTasks(loadSeedTasks());
-        const onStorage = (event) => {
-            if (!event.key || event.key === SEED_STORAGE_KEY) {
-                setSeedTasks(loadSeedTasks());
-            }
-        };
+        const onRefresh = () => syncWorkspaceFromApi();
         window.addEventListener("taskschange", onRefresh);
         window.addEventListener("projectschange", onRefresh);
-        window.addEventListener("sessionchange", onRefresh);
-        window.addEventListener("seedtaskschange", onSeedSync);
-        window.addEventListener("storage", onStorage);
         return () => {
             window.removeEventListener("taskschange", onRefresh);
             window.removeEventListener("projectschange", onRefresh);
-            window.removeEventListener("sessionchange", onRefresh);
-            window.removeEventListener("seedtaskschange", onSeedSync);
-            window.removeEventListener("storage", onStorage);
         };
-    }, []);
+    }, [syncWorkspaceFromApi]);
 
-    const projectOptions = apiConnected
-        ? Array.from(new Set(dbProjects.map((p) => p.name)))
-        : Array.from(new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS]));
-    const addFilterOptions = buildFilterOptions(assignees, projectOptions);
-    // One "Assignee = <name>" preset per loaded DB user + static presets.
-    const filterPresets = buildFilterPresets(assignees);
-    const seenTaskIds = new Set(dbTasks.map((t) => t.id));
-    const tasks = apiConnected ? dbTasks : [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
+    // Only real projects this account belongs to.
+    const projectOptions = Array.from(new Set(dbProjects.map((p) => p.name)));
+    const hasAnyProject = projectOptions.length > 0;
+    const addFilterOptions = buildFilterOptions(projectOptions);
+    const tasks = dbTasks;
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -795,7 +488,6 @@ function TaskWorkspace({
                         : task
                 )
             );
-            setStatusMessage(`${target.key} marked ${nextStatus}.`);
             try {
                 const res = await fetch(`${API_BASE}/api/tasks/${encodeURIComponent(target.dbId)}`, {
                     method: "PATCH",
@@ -806,6 +498,7 @@ function TaskWorkspace({
                 if (!res.ok || !json.ok) {
                     throw new Error(json.error || "Could not update task status.");
                 }
+                setStatusMessage(`${target.key} marked ${nextStatus}.`);
                 window.dispatchEvent(new Event("taskschange"));
             } catch (err) {
                 setDbTasks((prev) =>
@@ -816,37 +509,10 @@ function TaskWorkspace({
             return;
         }
 
-        const nextSeed = seedTasks.map((task) => {
-            if (task.id !== taskId) return task;
-            return {
-                ...task,
-                status: nextStatus,
-                stage: nextStatus === "closed" ? "Done" : "In Progress",
-                updatedAt: todayIso,
-            };
-        });
-        setSeedTasks(nextSeed);
-        saveSeedTasks(nextSeed);
-        setStatusMessage(`${target.key} marked ${nextStatus}.`);
     };
 
-    const updateTaskPriority = (taskId, priority) => {
-        const target = tasks.find((t) => t.id === taskId);
-        if (!target) return;
-        if (target.isDbTask) {
-            setDbTasks((prev) =>
-                prev.map((task) => (task.id === taskId ? { ...task, priority, updatedAt: todayIso } : task))
-            );
-            setStatusMessage(`Updated priority to ${priority}.`);
-            return;
-        }
-        const nextSeed = seedTasks.map((task) =>
-            task.id === taskId ? { ...task, priority, updatedAt: todayIso } : task
-        );
-        setSeedTasks(nextSeed);
-        saveSeedTasks(nextSeed);
-        setStatusMessage(`Updated priority to ${priority}.`);
-    };
+    // SPRINT 3 - Priority is derived from task type in the existing API.
+    // Do not offer a fake local-only priority edit.
 
     const openCreateForProject = (projectName) => {
         setSelectedCreateProject(projectName);
@@ -864,8 +530,11 @@ function TaskWorkspace({
             newTitleInputRef.current?.focus();
             return;
         }
-        const assigneeObj = assignees.find((a) => a.name === effectiveAssignee) || null;
         const matchedProject = dbProjects.find((p) => p.name === selectedCreateProject);
+        if (!matchedProject) {
+            setStatusMessage("Select a real project before creating a work item.");
+            return;
+        }
 
         try {
             const res = await fetch(`${API_BASE}/api/tasks`, {
@@ -873,10 +542,8 @@ function TaskWorkspace({
                 headers: { "Content-Type": "application/json", ...authHeaders() },
                 body: JSON.stringify({
                     title: trimmedTitle,
-                    projectId: matchedProject?.id,
+                    projectId: matchedProject.id,
                     projectName: selectedCreateProject,
-                    // Email keeps assigneeUserId in sync with /api/dashboard/my-tasks (queries by email).
-                    assignee: assigneeObj ? assigneeObj.email || assigneeObj.name : null,
                     dueDate: newDueDate || todayIso,
                     status: "todo",
                     type: newPriority === "High" ? "bug" : "feature",
@@ -884,7 +551,7 @@ function TaskWorkspace({
             });
             const json = await res.json();
             if (!res.ok || !json.ok) throw new Error(json.error || "Could not create task.");
-            const mapped = mapDbTask(json.data, todayIso, assignees);
+            const mapped = mapDbTask(json.data, todayIso);
             setDbTasks((prev) => [mapped, ...prev]);
             setNewTitle("");
             setTitleError("");
@@ -893,40 +560,9 @@ function TaskWorkspace({
             setStatusMessage(`Created #${mapped.key} in ${selectedCreateProject}.`);
             window.dispatchEvent(new Event("taskschange"));
             return;
-        } catch {
-            // Fall back to local persistence when backend is unavailable
+        } catch (err) {
+            setStatusMessage(err.message || "Could not create work item. Nothing was saved.");
         }
-
-        const numericSuffix =
-            seedTasks.reduce((max, item) => {
-                const parsed = Number.parseInt(item.key.split("-")[1], 10);
-                return Number.isNaN(parsed) ? max : Math.max(max, parsed);
-            }, 107) + 1;
-        const newKey = `G10-${numericSuffix}`;
-        const fallbackAssignee = assigneeObj || { name: "Unassigned", initials: "UN" };
-        const createdItem = {
-            id: newKey.toLowerCase(),
-            key: newKey,
-            title: trimmedTitle,
-            project: selectedCreateProject,
-            status: "open",
-            priority: newPriority,
-            assignee: fallbackAssignee.name,
-            assigneeInitials: fallbackAssignee.initials,
-            dueDate: newDueDate || todayIso,
-            dueNote: newDueDate === todayIso ? "by 5:00 PM" : null,
-            createdAt: todayIso,
-            updatedAt: todayIso,
-            stage: "To Do",
-        };
-        const nextSeed = [createdItem, ...seedTasks];
-        setSeedTasks(nextSeed);
-        saveSeedTasks(nextSeed);
-        setNewTitle("");
-        setTitleError("");
-        setCreateFormOpen(false);
-        setActiveTab("open");
-        setStatusMessage(`Created #${newKey} in ${selectedCreateProject}.`);
     };
 
     const handleSearchSubmit = (e) => {
@@ -951,61 +587,6 @@ function TaskWorkspace({
             }
         }
         setStatusMessage(`Filtered by “${raw}” — ${visibleTasks.length} results.`);
-    };
-
-    const handleMarkVisibleClosed = async () => {
-        const visibleOpen = visibleTasks.filter((t) => t.status === "open");
-        if (visibleOpen.length === 0) {
-            setActionsMenuOpen(false);
-            setStatusMessage("No open items in current view to close.");
-            return;
-        }
-        const dbOpen = visibleOpen.filter((t) => t.isDbTask);
-        const seedIds = new Set(visibleOpen.filter((t) => !t.isDbTask).map((t) => t.id));
-
-        if (seedIds.size > 0) {
-            const nextSeed = seedTasks.map((task) =>
-                seedIds.has(task.id) ? { ...task, status: "closed", stage: "Done", updatedAt: todayIso } : task
-            );
-            setSeedTasks(nextSeed);
-            saveSeedTasks(nextSeed);
-        }
-
-        if (dbOpen.length > 0) {
-            const dbIdSet = new Set(dbOpen.map((t) => t.id));
-            setDbTasks((prev) =>
-                prev.map((task) =>
-                    dbIdSet.has(task.id) ? { ...task, status: "closed", stage: "Done", updatedAt: todayIso } : task
-                )
-            );
-            await Promise.all(
-                dbOpen.map((t) =>
-                    fetch(`${API_BASE}/api/tasks/${encodeURIComponent(t.dbId)}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json", ...authHeaders() },
-                        body: JSON.stringify({ status: "done" }),
-                    }).catch(() => null)
-                )
-            );
-            window.dispatchEvent(new Event("taskschange"));
-        }
-
-        setActionsMenuOpen(false);
-        setStatusMessage(`Closed ${visibleOpen.length} visible open work item${visibleOpen.length > 1 ? "s" : ""}.`);
-    };
-
-    const handleResetDemo = () => {
-        const reset = buildInitialTasks();
-        setSeedTasks(reset);
-        saveSeedTasks(reset);
-        setTokens(defaultTokens);
-        setSearchQuery("");
-        setActiveTab(defaultTab);
-        setSortBy(defaultSort);
-        setSortDir(defaultSortDir);
-        setActionsMenuOpen(false);
-        fetchWorkspaceSnapshot().then(applySnapshot).catch(() => {});
-        setStatusMessage("Reset demo work items to defaults.");
     };
 
     const tabs = [
@@ -1073,53 +654,64 @@ function TaskWorkspace({
                         )}
                     </div>
 
-                    <div ref={createWrapRef} className="relative">
-                        <div className="inline-flex items-stretch overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--text-h)] text-[var(--bg)] shadow-2xs">
-                            <button
-                                type="button"
-                                onClick={() => setCreateMenuOpen((o) => !o)}
-                                className="min-h-9 px-3.5 text-[13px] font-semibold transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                            >
-                                Select project to create issue
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setCreateMenuOpen((o) => !o)}
-                                aria-label="Choose project for new work item"
-                                aria-haspopup="menu"
-                                aria-expanded={createMenuOpen}
-                                className="flex min-h-9 w-9 items-center justify-center border-l border-[var(--border-strong)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                            >
-                                <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
-                                    <path d="m6 9 6 6 6-6" />
-                                </svg>
-                            </button>
-                        </div>
-
-                        {createMenuOpen && (
-                            <div
-                                role="menu"
-                                aria-label="Select project"
-                                className="kardex-popover-in absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
-                            >
-                                <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
-                                    Create work item in
-                                </p>
-                                {projectOptions.map((project) => (
-                                    <button
-                                        key={project}
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={() => openCreateForProject(project)}
-                                        className="flex min-h-9 w-full items-center justify-between px-3 py-1.5 text-left text-xs font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                    >
-                                        <span>{project}</span>
-                                        <span className="text-[11px] text-[var(--accent)]">+ New</span>
-                                    </button>
-                                ))}
+                    {hasAnyProject ? (
+                        <div ref={createWrapRef} className="relative">
+                            <div className="inline-flex items-stretch overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--text-h)] text-[var(--bg)] shadow-2xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setCreateMenuOpen((o) => !o)}
+                                    className="min-h-9 px-3.5 text-[13px] font-semibold transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    Select project to create issue
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setCreateMenuOpen((o) => !o)}
+                                    aria-label="Choose project for new work item"
+                                    aria-haspopup="menu"
+                                    aria-expanded={createMenuOpen}
+                                    className="flex min-h-9 w-9 items-center justify-center border-l border-[var(--border-strong)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                                        <path d="m6 9 6 6 6-6" />
+                                    </svg>
+                                </button>
                             </div>
-                        )}
-                    </div>
+
+                            {createMenuOpen && (
+                                <div
+                                    role="menu"
+                                    aria-label="Select project"
+                                    className="absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                >
+                                    <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                        Create work item in
+                                    </p>
+                                    {projectOptions.map((project) => (
+                                        <button
+                                            key={project}
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => openCreateForProject(project)}
+                                            className="flex min-h-9 w-full items-center justify-between px-3 py-1.5 text-left text-xs font-medium text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                        >
+                                            <span>{project}</span>
+                                            <span className="text-[11px] text-[var(--accent)]">+ New</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        // No projects to attach a work item to yet — point at
+                        // creating one instead of offering fake project names.
+                        <a
+                            href="#projects"
+                            className="inline-flex min-h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-[13px] font-semibold text-[var(--text-h)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                            Create a project to get started
+                        </a>
+                    )}
                 </div>
 
                 {/* Inline Create Work Item Form */}
@@ -1127,7 +719,7 @@ function TaskWorkspace({
                     <form
                         onSubmit={handleCreateTask}
                         aria-label="New work item"
-                        className="kardex-panel-in rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-4 shadow-xs"
+                        className="rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-4 shadow-xs"
                     >
                         <div className="flex items-center justify-between gap-2 pb-3">
                             <h2 className="!m-0 !text-sm !font-semibold text-[var(--text-h)]">
@@ -1184,28 +776,6 @@ function TaskWorkspace({
                                             {project}
                                         </option>
                                     ))}
-                                </select>
-                            </div>
-
-                            <div>
-                                <label htmlFor={newAssigneeId} className="mb-1 block text-xs font-medium text-[var(--text-h)]">
-                                    Assignee
-                                </label>
-                                <select
-                                    id={newAssigneeId}
-                                    value={effectiveAssignee}
-                                    onChange={(e) => setNewAssignee(e.target.value)}
-                                    className="min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                >
-                                    {assignees.length === 0 ? (
-                                        <option value="">Unassigned</option>
-                                    ) : (
-                                        assignees.map((a) => (
-                                            <option key={a.email || a.name} value={a.name}>
-                                                {a.name}
-                                            </option>
-                                        ))
-                                    )}
                                 </select>
                             </div>
 
@@ -1310,16 +880,8 @@ function TaskWorkspace({
                             <div
                                 role="menu"
                                 aria-label="Work item bulk actions"
-                                className="kardex-popover-in absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                             >
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={handleMarkVisibleClosed}
-                                    className="flex min-h-9 w-full items-center px-3 py-1.5 text-left text-xs text-[var(--text-h)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                >
-                                    Mark visible open items closed
-                                </button>
                                 <button
                                     type="button"
                                     role="menuitem"
@@ -1330,14 +892,6 @@ function TaskWorkspace({
                                     className="flex min-h-9 w-full items-center px-3 py-1.5 text-left text-xs text-[var(--text-h)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
                                     Clear active filters
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={handleResetDemo}
-                                    className="flex min-h-9 w-full items-center px-3 py-1.5 text-left text-xs text-[var(--text-h)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                >
-                                    Reset demo work items
                                 </button>
                             </div>
                         )}
@@ -1378,12 +932,12 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Recent searches"
-                                        className="kardex-popover-in absolute top-full left-0 z-20 mt-1.5 w-64 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="absolute top-full left-0 z-20 mt-1.5 w-64 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                             Recent searches
                                         </p>
-                                        {filterPresets.map((preset) => (
+                                        {FILTER_PRESETS.map((preset) => (
                                             <button
                                                 key={preset.id}
                                                 type="button"
@@ -1465,7 +1019,7 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Add filter token"
-                                        className="kardex-popover-in absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         {["Assignee", "Project", "Priority", "Due"].map((group) => (
                                             <div key={group} className="border-b border-[var(--border)] py-1 last:border-b-0">
@@ -1661,17 +1215,17 @@ function TaskWorkspace({
                                                 <div className="flex flex-wrap items-center gap-2 pl-11 sm:shrink-0 sm:pl-0">
                                                     <DueBadge task={task} todayIso={todayIso} weekEndIso={weekEndIso} />
                                                     <PriorityBadge priority={task.priority} />
+                                                    {task.isDbTask && <AIContextBadge hasContext={task.hasContext} />}
 
                                                     <button
                                                         type="button"
                                                         onClick={() =>
                                                             upsertToken({
-                                                                id: `assignee-${(task.assigneeEmail || task.assignee).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+                                                                id: `assignee-${task.assigneeInitials.toLowerCase()}`,
                                                                 key: "Assignee",
                                                                 op: "=",
                                                                 value: task.assignee,
                                                                 initials: task.assigneeInitials,
-                                                                email: task.assigneeEmail || null,
                                                             })
                                                         }
                                                         title={`Filter by ${task.assignee}`}
@@ -1707,20 +1261,7 @@ function TaskWorkspace({
                                                                     {isClosed ? "Closed" : "Open"}
                                                                 </strong>
                                                             </span>
-                                                            <label className="inline-flex items-center gap-2 text-[var(--text)]">
-                                                                Priority:
-                                                                <select
-                                                                    value={task.priority}
-                                                                    onChange={(e) => updateTaskPriority(task.id, e.target.value)}
-                                                                    className="min-h-8 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                                                >
-                                                                    {PRIORITIES.map((p) => (
-                                                                        <option key={p} value={p}>
-                                                                            {p}
-                                                                        </option>
-                                                                    ))}
-                                                                </select>
-                                                            </label>
+                                                            <span className="text-[var(--text)]">Priority: {task.priority}</span>
                                                             <span className="tabular-nums text-[var(--text)]">
                                                                 Updated {formatShortDate(task.updatedAt)}
                                                             </span>
@@ -1752,16 +1293,38 @@ function TaskWorkspace({
                                         <path d="M8.5 11h5" />
                                     </svg>
                                 </div>
-                                <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
-                                    {activeTab === "open"
-                                        ? "There are no open work items matching your filters"
-                                        : activeTab === "closed"
-                                          ? "No closed work items match your filters"
-                                          : "No work items match your filters"}
-                                </h2>
-                                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
-                                    Adjust or clear your filter tokens, switch status tabs, or create a new work item in one of your projects.
-                                </p>
+                                {(() => {
+                                    const noFiltersActive = tokens.length === 0 && !searchQuery.trim();
+                                    const genuinelyEmpty = allCount === 0 && noFiltersActive;
+                                    if (genuinelyEmpty) {
+                                        return (
+                                            <>
+                                                <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
+                                                    {hasAnyProject ? "No work items yet" : "No projects yet"}
+                                                </h2>
+                                                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
+                                                    {hasAnyProject
+                                                        ? "Nothing's been created in your projects yet — add the first one below."
+                                                        : "Create a project first, then work items you add to it will show up here."}
+                                                </p>
+                                            </>
+                                        );
+                                    }
+                                    return (
+                                        <>
+                                            <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
+                                                {activeTab === "open"
+                                                    ? "There are no open work items matching your filters"
+                                                    : activeTab === "closed"
+                                                      ? "No closed work items match your filters"
+                                                      : "No work items match your filters"}
+                                            </h2>
+                                            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
+                                                Adjust or clear your filter tokens, switch status tabs, or create a new work item in one of your projects.
+                                            </p>
+                                        </>
+                                    );
+                                })()}
                                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                                     {(tokens.length > 0 || searchQuery.length > 0) && (
                                         <button
@@ -1781,13 +1344,22 @@ function TaskWorkspace({
                                             View closed ({closedCount})
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={() => openCreateForProject(projectOptions[0])}
-                                        className="min-h-9 rounded-sm bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                    >
-                                        New work item
-                                    </button>
+                                    {hasAnyProject ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => openCreateForProject(projectOptions[0])}
+                                            className="min-h-9 rounded-sm bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                        >
+                                            New work item
+                                        </button>
+                                    ) : (
+                                        <a
+                                            href="#projects"
+                                            className="inline-flex min-h-9 items-center justify-center rounded-sm bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                        >
+                                            Create a project
+                                        </a>
+                                    )}
                                 </div>
                             </div>
                         )}

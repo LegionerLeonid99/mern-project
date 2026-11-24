@@ -1,96 +1,110 @@
-/**
- * server/routes/dashboardRoutes.js
- * Purpose: Exports createDashboardRouter() factory for /api/dashboard — provides
- * the GET /my-tasks endpoint that aggregates open KanbanTask counts for the
- * current user across all their projects (open, due this week, overdue).
- *
- * Fits into: Mounted at /api/dashboard in server/index.js. Uses Project model (models/Project.js)
- * and KanbanTask model (kanban/models.js) via dependency injection for testability.
- * The router reads req.user (from attachUser middleware) or falls back to CURRENT_USER demo.
- * Returns { total, dueThisWeek, overdue, projectCount } for the "My tasks" dashboard card.
- *
- * Authorship (from git history across all team branches):
- * Created by Laurat Koki on 2026-11-20 (origin branch UserDashboardSprint2-Laurat, commit "Link the My tasks card to real task counts via a new /api/dashboard/my-tasks endpoint, and fix projectRoutes never being mounted")
- * Contributors:
- *   - Laurat Koki (1 commit)
- *   - c24059454 (1 commit)
- * Commit history:
- *   2026-11-20 c24059454: Merge origin/UserDashboardSprint2-Laurat into Daniil-Sprint2
- *   2026-11-20 Laurat Koki: Link the My tasks card to real task counts via a new /api/dashboard/my-tasks endpoint, and fix projectRoutes never being mounted
- */
+// server/routes/dashboardRoutes.js
+// Aggregated numbers, invitations summary, and activity feed for the user dashboard.
 
 const express = require('express');
+const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const { logActivity } = require('../utils/activityLog');
 
-// TEMPORARY: same demo-user stand-in as projectRoutes.js, until real
-// login exists. assigneeUserId on a Kanban task is a free-text string
-// with no User model behind it yet, so this email is also the
-// placeholder "assignee id" value used to mean "assigned to me".
-const CURRENT_USER = { name: 'Demo User', email: 'demo@example.com' };
+// SPRINT 3 - Authentication, RBAC, and invitation expiry helpers.
+const { requireAuth } = require('../middleware/auth');
+const { hasPermission } = require('../middleware/projectPermissions');
+const { isInvitationExpired } = require('../utils/invitationTokens');
 
-// Dependency injection (same pattern as kanban/router.js) lets this be
-// unit tested without a real database or the Kanban teammate's model
-// having to exist yet.
-// Added by Laurat Koki on 2026-11-20 (Link the My tasks card to real task counts...)
-/**
- * Creates the dashboard router with injectable dependencies for testing.
- * @param {Object} options - Dependency injection options
- * @param {Function} [options.getTaskModel] - Sync function returning KanbanTask model (default: mongoose.models.KanbanTask)
- * @param {Function} [options.findMemberProjects] - Async function(actorEmail) returning projects where user is member (default: Project.find with members.email match)
- * @returns {express.Router} Router with GET /my-tasks endpoint
- */
-function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
+const TEST_FALLBACK_USER = { email: 'demo@example.com', name: 'Demo User' };
+
+// Dependency injection lets this router be unit tested without a real database.
+function createDashboardRouter({
+  getTaskModel,
+  findMemberProjects,
+  getActivityModel,
+} = {}) {
   const router = express.Router();
+  const hasInjectedDoubles = Boolean(getTaskModel || findMemberProjects || getActivityModel);
 
-  const resolveTaskModel = getTaskModel || (() => require('mongoose').models.KanbanTask);
+  // SPRINT 3 - All production dashboard endpoints require authentication.
+  // Injected test doubles in dashboard.test.js run without auth middleware.
+  if (!hasInjectedDoubles) {
+    router.use(requireAuth);
+  }
+
+  const resolveTaskModel =
+    getTaskModel || (() => require('mongoose').models.KanbanTask);
+
   const resolveProjects =
     findMemberProjects ||
-    ((actorEmail) =>
-      Project.find({ 'members.email': actorEmail, archived: { $ne: true } }, '_id').lean());
+    ((actor) => {
+      const orClauses = [
+        ...(actor.id ? [{ 'members.userId': actor.id }] : []),
+        ...(actor.email ? [{ 'members.email': actor.email }] : []),
+      ];
+      return Project.find(
+        { $or: orClauses, archived: { $ne: true } },
+        '_id members',
+      ).lean();
+    });
+
+  const resolveActivityModel =
+    getActivityModel || (() => require('../models/ActivityLog'));
+
+  function getActor(req) {
+    if (req.user) {
+      return {
+        id: req.user._id ? String(req.user._id) : null,
+        email: req.user.email ? req.user.email.trim().toLowerCase() : null,
+        name: req.user.name || 'Member',
+      };
+    }
+    return {
+      id: null,
+      email: TEST_FALLBACK_USER.email,
+      name: TEST_FALLBACK_USER.name,
+    };
+  }
+
+  function filterPermittedProjects(projects, actor, permission) {
+    return projects.filter((project) => {
+      // Injected test doubles may pass bare `{ _id }` project stubs without `members`.
+      if (!Array.isArray(project.members)) return true;
+      const currentMember = project.members.find(
+        (member) =>
+          (actor.id && member.userId && String(member.userId) === actor.id) ||
+          (actor.email && member.email && member.email.trim().toLowerCase() === actor.email),
+      );
+      return currentMember && hasPermission(currentMember.role, permission);
+    });
+  }
 
   // GET /api/dashboard/my-tasks
-  // Tasks assigned to the current user, across every project they're a
-  // member of, that aren't done yet — the count behind the "My tasks"
-  // stat card. Also returns due-this-week/overdue splits so those stat
-  // cards can be wired up the same way later.
-  // Added by Laurat Koki on 2026-11-20 (Link the My tasks card to real task counts...)
-  /**
-   * @route GET /api/dashboard/my-tasks
-   * @param {Object} req - Express request object (req.user from attachUser middleware)
-   * @param {Object} res - Express response object
-   * @returns {Object} 200 { ok: true, data: { total, dueThisWeek, overdue, projectCount } }
-   * @description Determines actor email from req.user or CURRENT_USER fallback.
-   *   Resolves member projects via findMemberProjects (default: Project.find by members.email).
-   *   Resolves Task model via getTaskModel (default: mongoose.models.KanbanTask).
-   *   If no Task model or no projects, returns zeros.
-   *   Queries tasks where projectId in user's projects, assigneeUserId === actorEmail, status !== 'done'.
-   *   Selects only projectId and dueDate. Computes:
-   *     - total: all matching tasks
-   *     - overdue: dueDate < start of today
-   *     - dueThisWeek: dueDate between today and today+7 days
-   *     - projectCount: unique projects with at least one matching task
-   * @throws {500} Unexpected server error
-   */
   router.get('/my-tasks', async (req, res) => {
-    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
-    const projects = await resolveProjects(actorEmail);
-    const projectIds = projects.map((project) => String(project._id));
+    const actor = getActor(req);
+    const projects = await resolveProjects(findMemberProjects ? actor.id || actor.email : actor);
+    const authorisedProjects = filterPermittedProjects(projects, actor, 'view_tasks');
+    const projectIds = authorisedProjects.map((project) => String(project._id));
 
     const Task = resolveTaskModel();
     if (!Task || !projectIds.length) {
-      return res.json({ ok: true, data: { total: 0, dueThisWeek: 0, overdue: 0, projectCount: 0 } });
+      return res.json({
+        ok: true,
+        data: { total: 0, dueThisWeek: 0, overdue: 0, projectCount: 0 },
+      });
     }
+
+    const matchers = [...new Set([actor.id, actor.email].filter(Boolean))];
+    const assigneeFilter = matchers.length === 1 ? matchers[0] : { $in: matchers };
 
     const tasks = await Task.find({
       projectId: { $in: projectIds },
-      assigneeUserId: actorEmail,
+      assigneeUserId: assigneeFilter,
       status: { $ne: 'done' },
+      archived: { $ne: true },
     })
       .select('projectId dueDate')
       .lean();
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
+
     const weekFromNow = new Date(startOfToday);
     weekFromNow.setDate(weekFromNow.getDate() + 7);
 
@@ -101,14 +115,212 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
     tasks.forEach((task) => {
       projectsWithTasks.add(task.projectId);
       if (!task.dueDate) return;
+
       const due = new Date(task.dueDate);
-      if (due < startOfToday) overdue += 1;
-      else if (due <= weekFromNow) dueThisWeek += 1;
+      if (due < startOfToday) {
+        overdue += 1;
+      } else if (due <= weekFromNow) {
+        dueThisWeek += 1;
+      }
     });
 
     res.json({
       ok: true,
-      data: { total: tasks.length, dueThisWeek, overdue, projectCount: projectsWithTasks.size },
+      data: {
+        total: tasks.length,
+        dueThisWeek,
+        overdue,
+        projectCount: projectsWithTasks.size,
+      },
+    });
+  });
+
+  // GET /api/dashboard/my-invitations
+  // Active (non-expired) invitations addressed to the signed-in user's email.
+  router.get('/my-invitations', async (req, res) => {
+    const actor = getActor(req);
+    const projects = await Project.find(
+      {
+        invites: actor.email,
+        archived: { $ne: true },
+        'members.email': { $ne: actor.email },
+        ...(actor.id ? { 'members.userId': { $ne: actor.id } } : {}),
+      },
+      'name description createdAt members invites inviteDetails',
+    ).lean();
+
+    const data = projects
+      .map((project) => {
+        const detail = (project.inviteDetails || []).find((item) => item.email === actor.email);
+        if (detail?.expiresAt && isInvitationExpired(detail.expiresAt)) return null;
+        const owner = (project.members || []).find((member) => member.role === 'owner');
+        return {
+          id: String(project._id),
+          projectId: String(project._id),
+          projectName: project.name,
+          description: project.description || '',
+          role: detail?.role || 'member',
+          invitedAt: detail?.invitedAt || project.createdAt,
+          expiresAt: detail?.expiresAt || null,
+          invitedByName: owner?.name || null,
+          memberCount: (project.members || []).length,
+          memberNames: (project.members || []).slice(0, 4).map((member) => member.name),
+        };
+      })
+      .filter(Boolean);
+
+    res.json({ ok: true, data });
+  });
+
+  // GET /api/dashboard/my-sent-invitations
+  router.get('/my-sent-invitations', async (req, res) => {
+    const actor = getActor(req);
+    const projects = await Project.find(
+      {
+        archived: { $ne: true },
+        $or: [
+          ...(actor.id ? [{ 'members.userId': actor.id }] : []),
+          ...(actor.email ? [{ 'members.email': actor.email }] : []),
+        ],
+      },
+      'name members inviteDetails',
+    ).lean();
+
+    const permitted = filterPermittedProjects(projects, actor, 'invite_members');
+
+    const data = permitted
+      .flatMap((project) =>
+        (project.inviteDetails || []).map((detail) => ({
+          projectId: String(project._id),
+          projectName: project.name,
+          email: detail.email,
+          role: detail.role,
+          invitedAt: detail.invitedAt,
+          expiresAt: detail.expiresAt || null,
+          status:
+            detail.expiresAt && isInvitationExpired(detail.expiresAt) ? 'expired' : 'pending',
+        })),
+      )
+      .sort((a, b) => new Date(b.invitedAt || 0) - new Date(a.invitedAt || 0));
+
+    res.json({ ok: true, data });
+  });
+
+  // GET /api/dashboard/activity
+  router.get('/activity', async (req, res) => {
+    const actor = getActor(req);
+    const projects = await resolveProjects(findMemberProjects ? actor.email : actor);
+    const permitted = filterPermittedProjects(projects, actor, 'view_project');
+    const projectIds = permitted.map((project) => String(project._id));
+
+    const ActivityLog = resolveActivityModel();
+    if (!ActivityLog || !projectIds.length) return res.json({ ok: true, data: [] });
+
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 100);
+    const entries = await ActivityLog.find({ projectId: { $in: projectIds } })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    const data = entries.map((entry) => ({
+      id: String(entry._id),
+      verb: entry.verb,
+      kind: entry.verb === 'joined_project' ? 'membership' : 'task',
+      targetType: entry.targetType,
+      targetTitle: entry.targetTitle,
+      projectName: entry.projectName,
+      detail: entry.detail || '',
+      actorEmail: entry.actorEmail,
+      actorName: entry.actorName,
+      inviterEmail: entry.inviterEmail || null,
+      inviterName: entry.inviterName || null,
+      createdAt: entry.createdAt,
+      mine: entry.actorEmail === actor.email,
+    }));
+
+    res.json({ ok: true, data });
+  });
+
+  function httpError(status, message) {
+    const error = new Error(message);
+    error.status = status;
+    return error;
+  }
+
+  async function findInvitedProject(projectId, actorEmail) {
+    if (!mongoose.isValidObjectId(projectId)) {
+      throw httpError(400, 'That project id is not valid.');
+    }
+    const project = await Project.findById(projectId);
+    if (!project) throw httpError(404, 'Project not found.');
+    if (!project.invites.includes(actorEmail)) {
+      throw httpError(409, "You don't have a pending invitation to this project.");
+    }
+    return project;
+  }
+
+  // POST /api/dashboard/my-invitations/:projectId/accept
+  router.post('/my-invitations/:projectId/accept', async (req, res) => {
+    const actor = getActor(req);
+    const project = await findInvitedProject(req.params.projectId, actor.email);
+
+    const detail = project.inviteDetails.find((item) => item.email === actor.email);
+    if (detail?.expiresAt && isInvitationExpired(detail.expiresAt)) {
+      throw httpError(400, 'This invitation has expired.');
+    }
+    const role = detail?.role || 'member';
+
+    project.members.push({
+      userId: actor.id,
+      name: actor.name,
+      email: actor.email,
+      role,
+      joinedAt: new Date(),
+    });
+    project.invites = project.invites.filter((email) => email !== actor.email);
+    project.inviteDetails = project.inviteDetails.filter((item) => item.email !== actor.email);
+    await project.save();
+
+    res.json({ ok: true, data: { id: String(project._id), projectName: project.name, role } });
+
+    const owner = project.members.find(
+      (member) => member.role === 'owner' && member.email !== actor.email,
+    );
+    logActivity({
+      projectId: String(project._id),
+      projectName: project.name,
+      verb: 'joined_project',
+      targetType: 'project',
+      targetId: String(project._id),
+      targetTitle: project.name,
+      detail: role,
+      actorEmail: actor.email,
+      actorName: actor.name,
+      inviterEmail: owner?.email || null,
+      inviterName: owner?.name || null,
+    });
+  });
+
+  // POST /api/dashboard/my-invitations/:projectId/decline
+  router.post('/my-invitations/:projectId/decline', async (req, res) => {
+    const actor = getActor(req);
+    const project = await findInvitedProject(req.params.projectId, actor.email);
+
+    project.invites = project.invites.filter((email) => email !== actor.email);
+    project.inviteDetails = project.inviteDetails.filter((item) => item.email !== actor.email);
+    await project.save();
+
+    res.json({ ok: true, data: { id: String(project._id), declined: true } });
+  });
+
+  // Unified error handler for dashboard routes.
+  // eslint-disable-next-line no-unused-vars
+  router.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    if (!err.status) console.error('Dashboard route error:', err);
+    res.status(err.status || 500).json({
+      ok: false,
+      error: err.status ? err.message : 'Could not load dashboard statistics.',
     });
   });
 

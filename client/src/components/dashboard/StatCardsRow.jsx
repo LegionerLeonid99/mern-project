@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../../api/auth';
+import { fetchMyTaskStats } from '../../api/dashboard';
 import StatCard from './StatCard';
 import { CheckListIcon, ClockIcon, WarningIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
@@ -16,8 +17,21 @@ function isoOffset(days) {
   return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`;
 }
 
+// SPRINT 3: Empty accounts display real zero values, never demo statistics.
+const EMPTY_STATS = {
+  openCount: 0,
+  doneCount: 0,
+  dueWeekCount: 0,
+  overdueCount: 0,
+  projectCount: 0,
+  firstProjectName: null,
+};
+
 export default function StatCardsRow() {
-  const [liveStats, setLiveStats] = useState(null);
+  const [liveStats, setLiveStats] = useState(EMPTY_STATS);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [myTaskStats, setMyTaskStats] = useState(null);
 
   const loadStats = useCallback(async (signal) => {
     try {
@@ -25,21 +39,34 @@ export default function StatCardsRow() {
         fetch(`${API_BASE}/api/tasks`, { headers: authHeaders(), signal }),
         fetch(`${API_BASE}/api/projects`, { headers: authHeaders(), signal }),
       ]);
-      const tasksJson = tasksRes.ok ? await tasksRes.json() : null;
-      const projJson = projectsRes.ok ? await projectsRes.json() : null;
 
-      const projects = projJson?.ok && Array.isArray(projJson.data) ? projJson.data : [];
-      const tasks = tasksJson?.ok && tasksJson.data && Array.isArray(tasksJson.data.tasks) ? tasksJson.data.tasks : [];
-
-      if (!tasksRes.ok && !projectsRes.ok) {
-        setLiveStats(null);
-        return;
+      // SPRINT 3: Do not mistake an API failure for an empty account.
+      if (!tasksRes.ok || !projectsRes.ok) {
+        throw new Error('Unable to load dashboard statistics.');
       }
+
+      const tasksJson = await tasksRes.json();
+      const projJson = await projectsRes.json();
+
+      if (
+        !tasksJson?.ok ||
+        !projJson?.ok ||
+        !Array.isArray(tasksJson.data?.tasks) ||
+        !Array.isArray(projJson.data)
+      ) {
+        throw new Error('Unexpected dashboard API response.');
+      }
+
+      const projects = projJson.data;
+      const tasks = tasksJson.data.tasks;
 
       const today = isoOffset(0);
       const weekEnd = isoOffset(7);
+
       const openTasks = tasks.filter((t) => t.status !== 'done');
-      const dueWeek = openTasks.filter((t) => t.dueDate && t.dueDate >= today && t.dueDate <= weekEnd);
+      const dueWeek = openTasks.filter(
+        (t) => t.dueDate && t.dueDate >= today && t.dueDate <= weekEnd,
+      );
       const overdue = openTasks.filter((t) => t.dueDate && t.dueDate < today);
       const doneCount = tasks.filter((t) => t.status === 'done').length;
 
@@ -49,21 +76,42 @@ export default function StatCardsRow() {
         dueWeekCount: dueWeek.length,
         overdueCount: overdue.length,
         projectCount: projects.length,
-        firstProjectName: projects[0]?.name || '',
+        firstProjectName: projects[0]?.name || null,
       });
+
+      setLoadError(false);
     } catch (err) {
       if (err.name !== 'AbortError') {
-        setLiveStats(null);
+        setLoadError(true);
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
       }
     }
   }, []);
 
+  const loadMyTaskStats = useCallback(() => {
+    fetchMyTaskStats()
+      .then((data) => setMyTaskStats(data))
+      .catch(() => setMyTaskStats(null));
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
+
     queueMicrotask(() => {
-      if (!controller.signal.aborted) loadStats(controller.signal);
+      if (!controller.signal.aborted) {
+        loadStats(controller.signal);
+        loadMyTaskStats();
+      }
     });
-    const onRefresh = () => loadStats();
+
+    const onRefresh = () => {
+      loadStats();
+      loadMyTaskStats();
+    };
+
     window.addEventListener('projectschange', onRefresh);
     window.addEventListener('taskschange', onRefresh);
     window.addEventListener('sessionchange', onRefresh);
@@ -73,58 +121,85 @@ export default function StatCardsRow() {
       window.removeEventListener('taskschange', onRefresh);
       window.removeEventListener('sessionchange', onRefresh);
     };
-  }, [loadStats]);
+  }, [loadStats, loadMyTaskStats]);
 
-  const myTasksVal = liveStats ? liveStats.openCount : 5;
-  const myTasksSub = liveStats
-    ? `${liveStats.doneCount} completed across ${liveStats.projectCount} ${liveStats.projectCount === 1 ? 'project' : 'projects'}`
-    : 'Across 3 projects';
-  const dueWeekVal = liveStats ? liveStats.dueWeekCount : 2;
-  const dueWeekSub = liveStats
-    ? liveStats.dueWeekCount > 0
-      ? 'Scheduled in the next 7 days'
-      : 'No upcoming deadlines this week'
-    : '1 task due by 3:00 PM today';
-  const overdueVal = liveStats ? liveStats.overdueCount : 1;
-  const overdueSub = liveStats
-    ? liveStats.overdueCount > 0
-      ? 'Past due date'
-      : 'All tasks on schedule'
-    : 'From Project Alpha';
-  const projectsVal = liveStats ? liveStats.projectCount : 4;
-  const projectsSub = liveStats
-    ? liveStats.projectCount > 0
-      ? `Active: ${liveStats.firstProjectName}`
-      : 'Create your first project'
-    : '3 on track, 1 at risk';
+  const myTasksVal = loadError ? '—' : loading && !myTaskStats ? '—' : (myTaskStats ? myTaskStats.total : liveStats.openCount);
+  const myTasksSub = loadError
+    ? 'Unable to load tasks'
+    : loading && !myTaskStats
+      ? 'Loading tasks...'
+      : myTaskStats
+        ? myTaskStats.projectCount > 0
+          ? `Across ${myTaskStats.projectCount} ${myTaskStats.projectCount === 1 ? 'project' : 'projects'}`
+          : 'Nothing assigned to you yet'
+        : `${liveStats.doneCount} completed across ${liveStats.projectCount} ${liveStats.projectCount === 1 ? 'project' : 'projects'}`;
+
+  const dueWeekVal = loadError ? '—' : loading && !myTaskStats ? '—' : (myTaskStats ? myTaskStats.dueThisWeek : liveStats.dueWeekCount);
+  const dueWeekSub = loadError
+    ? 'Unable to load deadlines'
+    : loading && !myTaskStats
+      ? 'Loading deadlines...'
+      : dueWeekVal > 0
+        ? 'Scheduled in the next 7 days'
+        : 'No upcoming deadlines this week';
+
+  const overdueVal = loadError ? '—' : loading && !myTaskStats ? '—' : (myTaskStats ? myTaskStats.overdue : liveStats.overdueCount);
+  const overdueSub = loadError
+    ? 'Unable to load deadlines'
+    : loading && !myTaskStats
+      ? 'Loading deadlines...'
+      : overdueVal > 0
+        ? 'Past due date'
+        : 'All tasks on schedule';
+
+  const projectsVal = loading || loadError ? '—' : liveStats.projectCount;
+  const projectsSub = loadError
+    ? 'Unable to load projects'
+    : loading
+      ? 'Loading projects...'
+      : liveStats.firstProjectName
+        ? `Active: ${liveStats.firstProjectName}`
+        : 'No projects yet';
 
   // 1 col on phones, 2 up to sm, and the full 4-col row from lg (matches
   // MainContent's lg split so the card edges line up with the panels below).
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
-        href="#tasksitems"
+        href="#tasksitems?mine=1"
         ariaLabel={`Open your task list, ${myTasksVal} open tasks`}
         icon={<CheckListIcon size={12} />}
-        pillLabel={liveStats ? `${liveStats.doneCount} done` : '+2 this week'}
+        pillLabel={
+          loadError
+            ? 'Unavailable'
+            : loading && !myTaskStats
+              ? 'Loading'
+              : myTaskStats
+                ? myTaskStats.overdue > 0
+                  ? `${myTaskStats.overdue} overdue`
+                  : myTaskStats.dueThisWeek > 0
+                    ? `${myTaskStats.dueThisWeek} due this week`
+                    : 'All caught up'
+                : `${liveStats.doneCount} done`
+        }
         label="My tasks"
         value={myTasksVal}
         subtitle={myTasksSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=soon"
         ariaLabel={`Open tasks due this week, ${dueWeekVal} tasks`}
         icon={<ClockIcon size={12} />}
-        pillLabel={liveStats ? 'Next 7 days' : 'Next due tomorrow'}
+        pillLabel={loadError ? 'Unavailable' : loading && !myTaskStats ? 'Loading' : 'Next 7 days'}
         label="Due this week"
         value={dueWeekVal}
         subtitle={dueWeekSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=overdue"
         ariaLabel={`Open overdue tasks, ${overdueVal} tasks`}
         icon={<WarningIcon size={12} />}
-        pillLabel={overdueVal > 0 ? 'Needs attention' : 'On track'}
+        pillLabel={loadError ? 'Unavailable' : overdueVal > 0 ? 'Needs attention' : 'On track'}
         label="Overdue"
         value={overdueVal}
         valueColor={overdueVal > 0 ? DASHBOARD_COLORS.accentRed : DASHBOARD_COLORS.textPrimary}
@@ -134,7 +209,7 @@ export default function StatCardsRow() {
         href="#projects"
         ariaLabel={`Open active projects, ${projectsVal} projects`}
         icon={<FolderIcon size={12} />}
-        pillLabel="Synced with DB"
+        pillLabel={loadError ? 'Unavailable' : loading ? 'Loading' : 'Synced with DB'}
         label="Active projects"
         value={projectsVal}
         subtitle={projectsSub}

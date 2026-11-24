@@ -1,49 +1,38 @@
-/**
- * @file client/src/pages/TasksDue.jsx
- * @description "Tasks Due" page (hash route `#tasksdue`). A Week-1 placeholder page that renders the TaskWorkspace component pre-configured for scheduled/overdue tasks. Shows upcoming deadlines with a default "Due & overdue" filter token and sorting by due date ascending.
- *
- * Fits in app: Hash route `#tasksdue` (Dashboard menu → Calendar; also Project-scoped menu → Calendar). Renders `TaskWorkspace` from `../components/TaskWorkspace` with props: `defaultTab="open"`, `defaultSort="due"`, `defaultSortDir="asc"`, `defaultTokens=[{ id: "due-upcoming", key: "Due", op: "=", value: "Due & overdue", initials: null }]`, `pageTitle="Tasks Due"`, `pageCrumb="Tasks Due"`, `pageSubtitle="Scheduled deadlines, tasks due this week, and overdue items requiring attention."`, `endpoint="GET /TasksDue"`. The actual data fetching and UI live in TaskWorkspace; this page only provides configuration.
- *
- * Authorship (from git history across all team branches):
- * Created by c24059454 on 2026-11-14 (origin branch BigD-Week1, commit "feat: initialise Kanban board SPA client and Express server with UI components and pages")
- * Contributors:
- *   - c24059454 (2 commits)
- * Commit history:
- *   2026-11-17 c24059454: feat: add TaskWorkspace component and integrate into task pages
- *   2026-11-14 c24059454: feat: initialise Kanban board SPA client and Express server with UI components and pages
- */
-
 import TaskWorkspace from "../components/TaskWorkspace";
+import { getSession } from "../api/auth";
 
-/**
- * Default filter token applied on initial load: "Due & overdue" filter.
- * - id: unique token identifier.
- * - key: filter field key ("Due").
- * - op: operator ("=" for equality match).
- * - value: filter value ("Due & overdue" — matches TaskWorkspace's due-date bucket logic).
- * - initials: null (no user avatar initials for this filter type).
- */
-const defaultTokens = [
-    { id: "due-upcoming", key: "Due", op: "=", value: "Due & overdue", initials: null },
-];
+// The dashboard's "Due this week" and "Overdue" stat cards (StatCardsRow.jsx)
+// link here as "#tasksdue?mine=1&due=soon" and "#tasksdue?mine=1&due=overdue"
+// respectively, so each opens showing only its own bucket rather than both
+// combined. "due=soon" selects the "Due this week" Due-token value (today +
+// the next 7 days, no overdue items); "due=overdue" selects "Overdue"; any
+// other/missing value keeps the original "Due & overdue" (both combined) —
+// what the sidebar's plain "Calendar" link (no query params) still shows.
+// "?mine=1" ANDs an Assignee token for the signed-in user on top of whichever
+// Due token is picked (TaskWorkspace ANDs defaultTokens together).
+function buildDefaultTokens() {
+    const hash = window.location.hash || "";
+    const query = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
+    const params = new URLSearchParams(query);
 
-/**
- * TasksDue page component.
- * Configures TaskWorkspace for viewing tasks with due dates.
- * - defaultTab="open": shows the "Open" tab by default (tasks not yet done).
- * - defaultSort="due": sorts by due date.
- * - defaultSortDir="asc": earliest due dates first (overdue appear at top).
- * - defaultTokens: pre-applies the "Due & overdue" filter so users immediately see actionable deadlines.
- * - pageTitle/pageCrumb/pageSubtitle: UI labels for header and breadcrumb.
- * - endpoint="GET /TasksDue": documents the server page route that serves this view.
- */
+    const due = params.get("due");
+    const dueValue = due === "soon" ? "Due this week" : due === "overdue" ? "Overdue" : "Due & overdue";
+    const tokens = [{ id: "due-upcoming", key: "Due", op: "=", value: dueValue, initials: null }];
+
+    if (params.get("mine") !== "1") return tokens;
+    const email = getSession()?.user?.email;
+    if (!email) return tokens;
+    return [...tokens, { id: "mine-assignee", key: "Assignee", op: "=", value: email, initials: null }];
+}
+
+// Served data endpoint: GET http://localhost:5001/TasksDue
 function TasksDue() {
     return (
         <TaskWorkspace
             defaultTab="open"
             defaultSort="due"
             defaultSortDir="asc"
-            defaultTokens={defaultTokens}
+            defaultTokens={buildDefaultTokens()}
             pageTitle="Tasks Due"
             pageCrumb="Tasks Due"
             pageSubtitle="Scheduled deadlines, tasks due this week, and overdue items requiring attention."

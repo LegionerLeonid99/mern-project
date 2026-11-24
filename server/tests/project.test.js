@@ -132,3 +132,10 @@ test('restore: brings the project back to the given place in the list', () => {
   assert.equal(project.archivedAt, null);
   assert.equal(project.order, 4);
 });
+
+test('restore: does nothing to a project that is not archived', () => {
+  const project = makeProject({ order: 2 });
+  project.restore(9);
+  assert.equal(project.archived, false);
+  assert.equal(project.order, 2); // it was not moved to the bottom
+});

@@ -36,5 +36,5 @@ export function getDeadline(task, now = new Date()) {
   if (state === 'overdue') return { tint: 'bg-due-overdue/10', label: `Overdue · ${formatted}` };
   if (state === 'today') return { tint: 'bg-due-warning/10', label: `Due today · ${formatted}` };
   if (state === 'soon') return { tint: 'bg-due-warning/10', label: `Due soon · ${formatted}` };
-  return { tint: 'bg-surface-card', label: `Due ${formatted}` };
+  return { tint: 'bg-surface-card', label: `Due · ${formatted}` };
 }

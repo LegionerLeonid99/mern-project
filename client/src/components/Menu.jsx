@@ -69,6 +69,13 @@ const calendarIcon = (
     </svg>
 );
 
+const promptsIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        <path d="M8 9h8M8 13h5" />
+    </svg>
+);
+
 const invitationsIcon = (
     <svg {...iconProps} aria-hidden="true">
         <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -122,20 +129,15 @@ const archivedIcon = (
         <path d="M10 12h4" />
     </svg>
 );
-
-const FALLBACK_PROJECTS = [
-    { id: "project-a", name: "Project A", badge: "A" },
-    { id: "project-b", name: "Project B", badge: "B" },
-];
-
 const dashboardNavItems = [
     { id: "kanban", hash: "#kanban", label: "Kanban Board", icon: projectBoardIcon },
-    { id: "tasksitems", hash: "#tasksitems", label: "Tasks Items", icon: tasksItemsIcon },
+    { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
     { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
+    { id: "allprompts", hash: "#allprompts", label: "Prompt Library", icon: promptsIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
-    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    { id: "calendar", hash: "#personalcalendar", label: "Calendar", icon: calendarIcon },
     // Workspace-level: archived projects live outside any selected project.
     { id: "archived", hash: "#archived", label: "Archived", icon: archivedIcon },
 ];
@@ -153,8 +155,10 @@ const HASH_TO_ACTIVE = {
     home: "home",
     setup: "home",
     projects: "projects",
-    // Own sidebar entry (aria-current on "Archived"), not on "Projects".
     archived: "archived",
+    prompts: "projects",
+    taskarchive: "projects",
+    allprompts: "allprompts",
     kanban: "kanban",
     tasksitems: "tasksitems",
     tasksdone: "tasksdone",
@@ -162,6 +166,7 @@ const HASH_TO_ACTIVE = {
     invitations: "invitations",
     activity: "activity",
     tasksdue: "calendar",
+    personalcalendar: "calendar",
     preferences: "preferences",
 };
 
@@ -172,7 +177,6 @@ function getHashKey() {
 }
 
 // Kanban view tab carried in the hash query (#kanban?view=calendar), or null.
-// Must stay in sync with KanbanPage's readView/selectView URL scheme.
 function getHashView() {
     if (typeof window === "undefined") return null;
     const [, query] = window.location.hash.slice(1).split("?");
@@ -200,44 +204,114 @@ function Menu() {
     });
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
-    const [allProjects, setAllProjects] = useState(FALLBACK_PROJECTS);
+    const [allProjects, setAllProjects] = useState([]);
     const [apiConnected, setApiConnected] = useState(false);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
+    const projectOpenedRef = useRef(false);
     const [projectTab, setProjectTab] = useState(() =>
         getHashKey() === "kanban" && getHashView() === "calendar" ? "calendar" : "home",
     );
     const [prefs, updatePrefs] = usePreferences();
-    const [session, setSession] = useState(getSession); // signed-in user, or null
+    const [session, setSession] = useState(getSession);
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
-    const projectsList = sortAndLimitRecentProjects(allProjects, MAX_SIDEBAR_PROJECTS, visitMap);
 
-    const loadSidebarProjects = useCallback(async (signal) => {
-        try {
-            const response = await fetch(`${API_BASE}/api/projects`, {
-                headers: authHeaders(),
-                signal,
-            });
-            const json = await response.json();
-            if (response.ok && json.ok && Array.isArray(json.data)) {
-                setApiConnected(true);
-                setAllProjects(
-                    json.data.map((p) => ({
-                        id: p.id,
-                        name: p.name,
-                        badge: (p.name || "P").trim()[0].toUpperCase(),
-                        lastVisitedAt: p.lastVisitedAt,
-                        createdAt: p.createdAt,
-                    }))
-                );
-            }
-        } catch (err) {
-            if (err.name !== "AbortError") {
-                // keep fallback list if server is offline
+    const projectsList = sortAndLimitRecentProjects(allProjects, visitMap, MAX_SIDEBAR_PROJECTS);
+
+    const syncSelectedProject = useCallback((projects) => {
+        const key = getHashKey();
+        if (
+            [
+                "",
+                "home",
+                "setup",
+                "archived",
+                "allprompts",
+                "tasksitems",
+                "tasksdone",
+                "invitations",
+                "activity",
+                "personalcalendar",
+                "preferences",
+                "login",
+            ].includes(key) ||
+            (key === "projects" && !projectOpenedRef.current)
+        ) {
+            setSelectedProject(null);
+            return;
+        }
+        if (
+            !["kanban", "members", "tasksdue"].includes(key) &&
+            !(key === "projects" && projectOpenedRef.current)
+        ) {
+            return;
+        }
+        if (key === "tasksdue") {
+            try {
+                if (sessionStorage.getItem("kardexProjectCalendar") !== "1") {
+                    setSelectedProject(null);
+                    return;
+                }
+            } catch {
+                setSelectedProject(null);
+                return;
             }
         }
+        let projectId = "";
+        try {
+            projectId = localStorage.getItem("activeProjectId") || "";
+        } catch {
+            // Storage may be disabled; leave the sidebar on its existing state.
+        }
+        if (!projectId) {
+            setSelectedProject(null);
+            return;
+        }
+        const project = projects.find((p) => String(p.id) === String(projectId));
+        setSelectedProject(project || null);
+        if (project) {
+            setProjectTab(
+                key === "members"
+                    ? "members"
+                    : key === "tasksdue" || (key === "kanban" && getHashView() === "calendar")
+                      ? "calendar"
+                      : "home",
+            );
+        }
     }, []);
+
+    const loadSidebarProjects = useCallback(
+        async (signal) => {
+            try {
+                const response = await fetch(`${API_BASE}/api/projects`, {
+                    headers: authHeaders(),
+                    signal,
+                });
+                const json = await response.json();
+                if (!response.ok || !json.ok || !Array.isArray(json.data)) {
+                    throw new Error(json.error || "Could not load projects.");
+                }
+                setApiConnected(true);
+                const projects = json.data.map((p) => ({
+                    id: p.id || p._id,
+                    name: p.name,
+                    badge: (p.name || "P").trim()[0].toUpperCase(),
+                    lastVisitedAt: p.lastVisitedAt,
+                    createdAt: p.createdAt,
+                }));
+                setAllProjects(projects);
+                syncSelectedProject(projects);
+            } catch (error) {
+                if (error.name !== "AbortError") {
+                    setApiConnected(false);
+                    setAllProjects([]);
+                    setSelectedProject(null);
+                }
+            }
+        },
+        [syncSelectedProject],
+    );
 
     useEffect(() => {
         const controller = new AbortController();
@@ -248,12 +322,47 @@ function Menu() {
     }, [loadSidebarProjects]);
 
     useEffect(() => {
-        const onProjectsRefresh = () => loadSidebarProjects();
-        const onVisitsRefresh = () => setVisitMap(getProjectVisitMap());
+        const onRefresh = () => loadSidebarProjects();
+        const onProjectVisit = () => {
+            setVisitMap(getProjectVisitMap());
+            const key = getHashKey();
+            if (["projects", "kanban", "members", "tasksdue"].includes(key)) {
+                projectOpenedRef.current = true;
+                const query = window.location.hash.split("?")[1];
+                const view = new URLSearchParams(query).get("view");
+                setProjectTab(
+                    key === "members"
+                        ? "members"
+                        : key === "tasksdue" || (key === "kanban" && view === "calendar")
+                          ? "calendar"
+                          : "home",
+                );
+            }
+            loadSidebarProjects();
+        };
         const onHashChange = () => {
             const key = getHashKey();
+            if (
+                [
+                    "",
+                    "home",
+                    "setup",
+                    "projects",
+                    "archived",
+                    "allprompts",
+                    "tasksitems",
+                    "tasksdone",
+                    "invitations",
+                    "activity",
+                    "personalcalendar",
+                    "preferences",
+                    "login",
+                ].includes(key)
+            ) {
+                projectOpenedRef.current = false;
+                setSelectedProject(null);
+            }
             if (key === "kanban") {
-                // Kanban route: highlight/tab follows the ?view= tab param.
                 const onCalendar = getHashView() === "calendar";
                 setActive(onCalendar ? "calendar" : "kanban");
                 setProjectTab(onCalendar ? "calendar" : "home");
@@ -262,18 +371,7 @@ function Menu() {
                 if (mapped) {
                     setActive(mapped);
                 }
-                if (
-                    key === "projects" ||
-                    key === "archived" ||
-                    key === "" ||
-                    key === "home" ||
-                    key === "setup" ||
-                    key === "preferences" ||
-                    key === "invitations" ||
-                    key === "activity"
-                ) {
-                    setSelectedProject(null);
-                } else if (key === "members") {
+                if (key === "members") {
                     setProjectTab("members");
                 } else if (key === "tasksdue") {
                     setProjectTab("calendar");
@@ -282,21 +380,19 @@ function Menu() {
             loadSidebarProjects();
         };
         window.addEventListener("hashchange", onHashChange);
-        window.addEventListener("projectschange", onProjectsRefresh);
-        window.addEventListener("sessionchange", onProjectsRefresh);
-        window.addEventListener("projectvisitschange", onVisitsRefresh);
-        window.addEventListener("activeprojectchange", onVisitsRefresh);
+        window.addEventListener("projectschange", onRefresh);
+        window.addEventListener("sessionchange", onRefresh);
+        window.addEventListener("activeprojectchange", onRefresh);
+        window.addEventListener("projectvisitschange", onProjectVisit);
         return () => {
             window.removeEventListener("hashchange", onHashChange);
-            window.removeEventListener("projectschange", onProjectsRefresh);
-            window.removeEventListener("sessionchange", onProjectsRefresh);
-            window.removeEventListener("projectvisitschange", onVisitsRefresh);
-            window.removeEventListener("activeprojectchange", onVisitsRefresh);
+            window.removeEventListener("projectschange", onRefresh);
+            window.removeEventListener("sessionchange", onRefresh);
+            window.removeEventListener("activeprojectchange", onRefresh);
+            window.removeEventListener("projectvisitschange", onProjectVisit);
         };
     }, [loadSidebarProjects]);
 
-    // On load, check a saved token against GET /api/auth/me. This refreshes the
-    // shown user (including lastLoginAt) and signs the browser out automatically when expired.
     useEffect(() => {
         const syncSession = () => setSession(getSession());
         const onStorage = (event) => {
@@ -315,7 +411,7 @@ function Menu() {
                     if (!user) setSession(null);
                     else setSession(getSession());
                 })
-                .catch(() => {}); // offline: keep the locally stored user
+                .catch(() => {});
         }
         return () => {
             controller?.abort();
@@ -325,6 +421,12 @@ function Menu() {
     }, []);
 
     const navigateDashboard = (id, hash) => {
+        projectOpenedRef.current = false;
+        try {
+            sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         setSelectedProject(null);
         setActive(id);
         window.location.hash = hash;
@@ -333,6 +435,14 @@ function Menu() {
     // Switches sidebar to project mode and lands on the project's calendar page
     // (Kanban route Calendar tab); every project has one, so no per-project check needed.
     const selectProject = (project) => {
+        projectOpenedRef.current = true;
+        try {
+            localStorage.setItem("activeProjectId", String(project.id));
+            localStorage.setItem("activeProjectName", project.name);
+            sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         recordProjectVisit(project.id, project.name);
         setSelectedProject(project);
         setProjectTab("calendar");
@@ -341,11 +451,30 @@ function Menu() {
     };
 
     const navigateProjectItem = (item) => {
+        try {
+            if (item.id === "calendar") sessionStorage.setItem("kardexProjectCalendar", "1");
+            else sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         setProjectTab(item.id);
+        if (item.id === "calendar" && selectedProject) {
+            recordProjectVisit(selectedProject.id, selectedProject.name);
+        }
         window.location.assign(item.hash);
     };
 
     const handleBackToProjects = () => {
+        projectOpenedRef.current = false;
+        if (getHashKey() === "projects") {
+            window.location.reload();
+            return;
+        }
+        try {
+            sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         setSelectedProject(null);
         setActive("projects");
         window.location.hash = "#projects";
@@ -482,6 +611,7 @@ function Menu() {
                 <a
                     href="#home"
                     onClick={() => {
+                        projectOpenedRef.current = false;
                         setSelectedProject(null);
                         setActive("home");
                     }}
@@ -633,22 +763,6 @@ function Menu() {
                         >
                             {projectsIcon}
                         </button>
-                        <div className="my-1 border-t border-[var(--border)]" />
-                        {projectsList.map((project) => (
-                            <button
-                                key={project.id}
-                                type="button"
-                                onClick={() => selectProject(project)}
-                                title={project.name}
-                                aria-label={project.name}
-                                className={rowClass(false)}
-                            >
-                                <span className="flex h-5 w-5 items-center justify-center rounded-sm border border-[var(--border)] text-[11px] font-semibold">
-                                    {project.badge}
-                                </span>
-                            </button>
-                        ))}
-                        <div className="my-1 border-t border-[var(--border)]" />
                         {dashboardNavItems.map((item) => (
                             <button
                                 key={item.id}
@@ -674,41 +788,35 @@ function Menu() {
                             {homeIcon}
                             Home
                         </button>
-
                         <div>
-                            <div
-                                className={`flex items-center transition-colors ${
-                                    active === "projects"
-                                        ? "bg-[var(--accent-bg)] text-[var(--accent)]"
-                                        : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
-                                }`}
-                            >
+                            <div className="flex items-center">
                                 <button
                                     type="button"
                                     onClick={() => navigateDashboard("projects", "#projects")}
                                     aria-current={active === "projects" ? "page" : undefined}
-                                    className="flex min-h-9 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-sm font-[450] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    className={rowClass(active === "projects")}
                                 >
                                     {projectsIcon}
-                                    <span className="truncate">Projects</span>
+                                    <span className="flex-1 text-left">Projects</span>
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setProjectsOpen((o) => !o)}
+                                    aria-label={projectsOpen ? "Collapse projects list" : "Expand projects list"}
                                     aria-expanded={projectsOpen}
-                                    aria-label={projectsOpen ? "Collapse projects" : "Expand projects"}
-                                    className="flex h-9 w-9 shrink-0 items-center justify-center text-current focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
                                 >
                                     <svg
                                         {...iconProps}
+                                        width={14}
+                                        height={14}
                                         aria-hidden="true"
-                                        className={`transition-transform ${projectsOpen ? "rotate-90" : ""}`}
+                                        className={projectsOpen ? "" : "-rotate-90"}
                                     >
-                                        <path d="m9 6 6 6-6 6" />
+                                        <path d="m6 9 6 6 6-6" />
                                     </svg>
                                 </button>
                             </div>
-
                             {projectsOpen && (
                                 <div className="kardex-panel-in py-0.5">
                                     {apiConnected && projectsList.length === 0 ? (
@@ -735,7 +843,6 @@ function Menu() {
                                 </div>
                             )}
                         </div>
-
                         {dashboardNavItems.map((item) => (
                             <button
                                 key={item.id}
@@ -795,9 +902,11 @@ function Menu() {
                         {effectiveCollapsed ? <span className="sr-only">Sign in</span> : "Sign in"}
                     </a>
                 )}
+
                 <a
                     href="#preferences"
                     onClick={() => {
+                        projectOpenedRef.current = false;
                         setSelectedProject(null);
                         setActive("preferences");
                     }}
@@ -809,6 +918,7 @@ function Menu() {
                     {preferencesIcon}
                     {effectiveCollapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
                 </a>
+
                 <button
                     type="button"
                     onClick={toggleTheme}

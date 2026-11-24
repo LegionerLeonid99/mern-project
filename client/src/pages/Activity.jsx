@@ -1,47 +1,39 @@
-/**
- * client/src/pages/Activity.jsx
- * Purpose: Render the Activity page showing a complete chronological feed of project events
- * (task moves, comments, membership changes) with tabs to filter by event type and a scope
- * toggle (Everyone / Just me). Mirrors GitLab's Activity page layout.
- * Fits in: Hash route `#activity` (reached from Dashboard sidebar "Activity" link).
- * Renders breadcrumb, header, tab list (All / Task events / Comments / Membership),
- * scope toggle (Everyone / Just me), and a flat avatar-led list with a continuous timeline
- * line. Data is hardcoded in ACTIVITY_FEED — no backend activity-log endpoint exists yet.
- *
- * Authorship (from git history across all team branches):
- * Created by Laurat Koki on 2026-11-20 (origin branch UserDashboardSprint2-Laurat, commit "Add an Activity page and surface it alongside Invitations in the sidebar")
- * Contributors: Laurat Koki (2 commits)
- *   - 2026-11-20 Laurat Koki: Add an Activity page and surface it alongside Invitations in the sidebar
- *   - 2026-11-20 Laurat Koki: Layout fixed
- */
-
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { fetchRecentActivity } from '../api/dashboard'
+import { activityPhrase, activityActionLabel, initialsFor, timeAgo } from '../utils/activityFeed'
 
 // Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
 // only ever shows the latest 6 items; this page is where "All activity"
 // and the sidebar's "Activity" link land for the complete history.
 //
-// Laid out after GitLab's own Activity page (breadcrumb, a row of
-// event-type tabs, then a flat avatar-led list with the timestamp at the
-// top-right of each row) rather than the dashboard card's dotted
-// timeline — same event wording as the card, reworded for Kanban events
-// instead of Git semantics, with `kind` added so it can be filtered the
-// way GitLab filters Push/Merge/Issue events. `mine` flags Amira's own
-// events for the Everyone/Just me toggle. Hardcoded for now — there's no
-// backend activity-log route yet (see AGENTS.md).
-const ACTIVITY_FEED = [
-  { id: 1, kind: 'task', actor: 'Amira', initials: 'AM', action: 'Moved a task', bold: '"Fix login validation bug"', suffix: ' to Review', meta: 'Project Alpha', timestamp: '2h ago', mine: true },
-  { id: 2, kind: 'membership', actor: 'Jordan', initials: 'JO', action: 'Added you to a project', bold: 'Marketing Site Revamp', suffix: ' as Project Manager', meta: 'Marketing Site Revamp', timestamp: '5h ago', mine: false },
-  { id: 3, kind: 'comment', actor: 'Priya', initials: 'PR', action: 'Commented on a task', bold: '"Fix chart labels overlapping on phones"', meta: 'Project Alpha', timestamp: 'yesterday', mine: false },
-  { id: 4, kind: 'task', actor: 'Chidi', initials: 'CH', action: 'Created a task', bold: '"Write unit tests"', meta: 'Portfolio Site', timestamp: 'yesterday', mine: false },
-  { id: 5, kind: 'task', actor: 'Darwin', initials: 'DA', action: 'Marked a task', bold: '"Set up MongoDB connection"', suffix: ' Done', meta: 'CM6311 Group Project', timestamp: '2 days ago', mine: false },
-  { id: 6, kind: 'task', actor: 'Amira', initials: 'AM', action: 'Updated a task description', bold: '"Review mobile navigation"', meta: 'Marketing Site Revamp', timestamp: '3 days ago', mine: true },
-  { id: 7, kind: 'task', actor: 'Amira', initials: 'AM', action: 'Created a task', bold: '"Set up design tokens"', meta: 'CM6311 Group Project', timestamp: '4 days ago', mine: true },
-  { id: 8, kind: 'membership', actor: 'Amira', initials: 'AM', action: 'Accepted an invitation', bold: 'Design Systems Guild', meta: 'Design Systems Guild', timestamp: '5 days ago', mine: true },
-  { id: 9, kind: 'comment', actor: 'Amira', initials: 'AM', action: 'Commented on a task', bold: '"Build the onboarding checklist"', meta: 'CM6311 Group Project', timestamp: '6 days ago', mine: true },
-  { id: 10, kind: 'task', actor: 'Amira', initials: 'AM', action: 'Marked a task', bold: '"Write API documentation"', suffix: ' In Progress', meta: 'Portfolio Site', timestamp: '1 week ago', mine: true },
-  { id: 11, kind: 'comment', actor: 'Grace', initials: 'GR', action: 'Replied to your comment', bold: '"Invite flow"', meta: 'Design Systems Guild', timestamp: '1 week ago', mine: false },
-]
+// Laid out to match TaskWorkspace.jsx (My tasks / Tasks Done / Tasks Due):
+// breadcrumb ("Your work / Activity"), bold page title + subtitle, a
+// bordered panel holding a type-tab toolbar (with count pills, GitLab
+// status-tab style) and an Everyone/Just me scope toggle, a flat avatar-led
+// list inside that panel, the same centred-circle empty state, and a
+// live-status footer bar naming the endpoint this reads from.
+//
+// Real data now: GET /api/dashboard/activity (see activityFeed.js for the
+// phrasing shared with RecentActivity.jsx's dashboard card). There's still
+// no comments model, so the "Comments" tab will always show 0 until that
+// ships — not a bug, just an honest reflection of what can be logged.
+function buildRows(entries) {
+  return entries.map((entry) => {
+    const phrase = activityPhrase(entry)
+    return {
+      id: entry.id,
+      actor: phrase.actor,
+      initials: initialsFor(phrase.actor === 'You' ? entry.actorName : phrase.actor),
+      action: activityActionLabel(entry),
+      bold: phrase.bold,
+      suffix: phrase.suffix,
+      meta: entry.targetType === 'project' ? '' : entry.projectName,
+      timestamp: timeAgo(entry.createdAt),
+      kind: entry.kind,
+      mine: entry.mine,
+    }
+  })
+}
 
 const TABS = [
   { key: 'all', label: 'All' },
@@ -64,21 +56,10 @@ function avatarColor(name) {
   return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length]
 }
 
-/**
- * ActivityRow — renders a single activity feed row with avatar, actor name,
- * action text, bolded target (task/comment/project), metadata, and timestamp.
- * The avatar sits on top of a continuous vertical line drawn by the parent
- * Activity component (see the <span className="absolute ..."> in Activity).
- * Props:
- *   - item: object — single entry from ACTIVITY_FEED with keys:
- *       actor, initials, action, bold, suffix, meta, timestamp, kind, mine
- * Accessibility: avatar is aria-hidden (decorative); timestamp is plain text
- * at row end (GitLab-style).
- */
 function ActivityRow({ item }) {
   return (
     <li className="relative z-10">
-      <div className="flex gap-3 py-3">
+      <div className="flex gap-3 px-4 py-3">
         {/* The avatar sits on top of the single continuous line the list
             draws behind it (see Activity() below) — it doesn't carry its
             own line segment, so there's no gap at the row boundary. */}
@@ -96,7 +77,10 @@ function ActivityRow({ item }) {
           <p className="mt-1 text-[13.5px] leading-5 text-[var(--text-h)]">
             <span className="font-semibold text-[var(--accent)]">{item.bold}</span>
             {item.suffix}
-            <span className="text-[var(--text)]"> · {item.meta}</span>
+            {/* A membership event's meta is empty — the project name is
+                already the bolded part of the sentence above, so there's
+                nothing else to add after a dangling " · ". */}
+            {item.meta && <span className="text-[var(--text)]"> · {item.meta}</span>}
           </p>
         </div>
 
@@ -108,103 +92,221 @@ function ActivityRow({ item }) {
   )
 }
 
-/**
- * Activity — main page component for the Activity route (#activity).
- * State:
- *   - tab: 'all' | 'task' | 'comment' | 'membership' — event-type filter
- *   - scope: 'everyone' | 'me' — whose events to show (all users or just current user)
- * Derived:
- *   - filtered: ACTIVITY_FEED filtered by tab (kind) and scope (mine flag)
- * Renders: breadcrumb nav (Amira / CM6311 Group 10 / Activity), H1, tab list for
- * event-type filter, pill toggle for scope filter, and the activity list
- * (ul with continuous timeline line + ActivityRow items) or empty state.
- * Layout mirrors GitLab's Activity page: breadcrumb → header → filter tabs → list.
- */
 function Activity() {
   const [tab, setTab] = useState('all')
   const [scope, setScope] = useState('everyone')
+  const [status, setStatus] = useState('loading') // loading | ready | error
+  const [items, setItems] = useState([])
 
-  const filtered = ACTIVITY_FEED
-    .filter((item) => tab === 'all' || item.kind === tab)
-    .filter((item) => scope === 'everyone' || item.mine)
+  const load = useCallback(() => {
+    fetchRecentActivity(100)
+      .then((data) => {
+        setItems(buildRows(data))
+        setStatus('ready')
+      })
+      .catch(() => setStatus('error'))
+  }, [])
+
+  useEffect(() => {
+    load()
+    window.addEventListener('taskschange', load)
+    window.addEventListener('projectschange', load)
+    return () => {
+      window.removeEventListener('taskschange', load)
+      window.removeEventListener('projectschange', load)
+    }
+  }, [load])
+
+  // Scope first (Everyone / Just me), same two-stage filter shape as
+  // TaskWorkspace's baseFilteredTasks → tab-filtered tasks, so tab counts
+  // reflect the current scope.
+  const scopedItems = items.filter((item) => scope === 'everyone' || item.mine)
+  const tabCounts = {
+    all: scopedItems.length,
+    task: scopedItems.filter((item) => item.kind === 'task').length,
+    comment: scopedItems.filter((item) => item.kind === 'comment').length,
+    membership: scopedItems.filter((item) => item.kind === 'membership').length,
+  }
+  const filtered = tab === 'all' ? scopedItems : scopedItems.filter((item) => item.kind === tab)
 
   return (
-    <div className="w-full py-8" style={{ padding: '32px clamp(20px, 4vw, 56px) 40px' }}>
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[var(--text)]">
-        <a href="#home" className="hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
-          Amira
-        </a>
-        <span aria-hidden="true">/</span>
-        <a href="#home" className="hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
-          CM6311 Group 10
-        </a>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page" className="font-medium text-[var(--text-h)]">Activity</span>
-      </nav>
+    <section
+      aria-labelledby="activity-heading"
+      // Activity is in App.jsx's selfPaddedPages set, so <main> gives it
+      // zero padding and the page has to supply its own — unlike
+      // TaskWorkspace (not self-padded), which gets this same p-4 md:p-6
+      // for free from <main>. Without it the breadcrumb sits flush against
+      // the sticky header instead of matching Tasks Items' spacing.
+      className="layout-container mx-auto w-full max-w-6xl space-y-6 p-4 text-left md:p-6"
+    >
+      <div className="space-y-3">
+        {/* Breadcrumb trail — "Home" matches the sidebar's own label for
+            #home, rather than TaskWorkspace's GitLab-style "Your work". */}
+        <nav aria-label="Activity breadcrumb">
+          <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+            <li>
+              <a
+                href="#home"
+                className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              >
+                Home
+              </a>
+            </li>
+            <li aria-hidden="true" className="text-[var(--text)]">
+              /
+            </li>
+            <li>
+              <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+                Activity
+              </span>
+            </li>
+          </ol>
+        </nav>
 
-      <h1 className="mt-2 text-[26px] font-semibold leading-8 tracking-tight text-[var(--text-h)]">Activity</h1>
-
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)]">
-        <div role="tablist" aria-label="Filter activity by type" className="flex gap-6">
-          {TABS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.key}
-              onClick={() => setTab(item.key)}
-              className={`-mb-px border-b-2 pb-2.5 text-[14px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                tab === item.key
-                  ? 'border-[var(--accent)] text-[var(--text-h)]'
-                  : 'border-transparent text-[var(--text)] hover:text-[var(--text-h)]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+        {/* Page title */}
+        <div>
+          <h1
+            id="activity-heading"
+            className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]"
+          >
+            Activity
+          </h1>
+          <p className="mt-1 text-xs text-[var(--text)]">Everything that's happened across your projects.</p>
         </div>
 
-        <div role="tablist" aria-label="Filter activity by who" className="mb-2 flex shrink-0 gap-1 rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-1">
-          {SCOPE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              role="tab"
-              aria-selected={scope === opt.value}
-              onClick={() => setScope(opt.value)}
-              className={`rounded px-3 py-1 text-[12.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                scope === opt.value
-                  ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
-                  : 'text-[var(--text)] hover:text-[var(--text-h)]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
+        {/* Toolbar + List/Empty Container */}
+        <div className="overflow-visible rounded-md border border-[var(--border)] bg-[var(--bg)]">
+          {/* Type tabs + Everyone/Just me scope toggle */}
+          <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--code-bg)] p-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div role="tablist" aria-label="Filter activity by type" className="flex items-center gap-1">
+              {TABS.map((item) => {
+                const selected = tab === item.key
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setTab(item.key)}
+                    className={`-mb-px inline-flex min-h-10 items-center gap-2 border-b-2 px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                      selected
+                        ? 'border-[var(--text-h)] font-semibold text-[var(--text-h)]'
+                        : 'border-transparent font-medium text-[var(--text)] hover:text-[var(--text-h)]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--social-bg)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-h)]">
+                      {tabCounts[item.key]}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
 
-      <div className="mt-2 max-w-3xl">
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-14 text-center">
-            <p className="text-[15px] font-medium text-[var(--text-h)]">Nothing to show</p>
-            <p className="text-sm text-[var(--text)]">Nothing logged under this filter yet.</p>
+            <div
+              role="tablist"
+              aria-label="Filter activity by who"
+              className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]"
+            >
+              {SCOPE_OPTIONS.map((opt) => {
+                const selected = scope === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setScope(opt.value)}
+                    className={`min-h-9 px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                      selected
+                        ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
+                        : 'text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        ) : (
-          <ul className="relative m-0 list-none p-0">
-            {/* One continuous line behind every avatar, rather than a
-                separate segment per row — that's what keeps it unbroken
-                from the first avatar to the last instead of stopping
-                short at each row's own padding. z-10 on each row (see
-                ActivityRow) draws the avatars on top of it. */}
-            <span aria-hidden="true" className="absolute top-7 bottom-7 left-4 z-0 w-0.5 bg-[var(--accent-border)]" />
-            {filtered.map((item) => (
-              <ActivityRow key={item.id} item={item} />
-            ))}
-          </ul>
-        )}
+
+          {/* Activity Panel (List, Empty State, Loading, or Error) */}
+          <div role="tabpanel" aria-label={`${TABS.find((t) => t.key === tab)?.label} activity`}>
+            {status === 'error' ? (
+              <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+                <p role="alert" className="!m-0 text-sm text-[var(--text)]">
+                  Couldn't load activity.{' '}
+                  <button
+                    type="button"
+                    onClick={load}
+                    className="font-semibold text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    Try again
+                  </button>
+                </p>
+              </div>
+            ) : status === 'loading' ? (
+              <p role="status" className="px-6 py-16 text-center text-sm text-[var(--text)]">
+                Loading activity…
+              </p>
+            ) : filtered.length > 0 ? (
+              <ul className="relative m-0 list-none p-0">
+                {/* One continuous line behind every avatar, rather than a
+                    separate segment per row — that's what keeps it unbroken
+                    from the first avatar to the last instead of stopping
+                    short at each row's own padding. z-10 on each row (see
+                    ActivityRow) draws the avatars on top of it. */}
+                <span aria-hidden="true" className="absolute top-7 bottom-7 left-8 z-0 w-0.5 bg-[var(--accent-border)]" />
+                {filtered.map((item) => (
+                  <ActivityRow key={item.id} item={item} />
+                ))}
+              </ul>
+            ) : (
+              /* Same centred circular empty state as TaskWorkspace */
+              <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+                <div
+                  aria-hidden="true"
+                  className="flex h-24 w-24 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--social-bg)] text-[var(--text)]"
+                >
+                  <svg width={40} height={40} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                </div>
+                <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
+                  {items.length === 0
+                    ? 'No activity yet'
+                    : tab === 'all'
+                      ? 'Nothing to show'
+                      : 'No activity matches this filter'}
+                </h2>
+                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
+                  {items.length === 0
+                    ? "Task moves and project invites will show up here once there's something to log."
+                    : 'Switch tabs or scope to see other activity.'}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-    </div>
+
+      {/* Live Status & Matching API Route Indicator — same pattern as TaskWorkspace */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[var(--border)] bg-[var(--code-bg)] px-3.5 py-2 text-xs text-[var(--text)]"
+      >
+        <span className="inline-flex items-center gap-2 text-[var(--text-h)]">
+          <span aria-hidden="true" className="text-[var(--accent)]">✓</span>
+          Showing {filtered.length} activity {filtered.length === 1 ? 'item' : 'items'}.
+        </span>
+        <span className="tabular-nums">
+          Endpoint: <code>GET /api/dashboard/activity</code>
+        </span>
+      </div>
+    </section>
   )
 }
 

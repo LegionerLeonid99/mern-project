@@ -1,167 +1,347 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import TaskCard from './TaskCard.jsx';
 import { STAGES } from '../../utils/kanban.js';
+
+// SPRINT 3 - Receive permissions from KanbanPage to control
+// task creation, editing, assignment, deletion and drag-and-drop.
+const columnButtonClass =
+  'inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+
+const COLOUR_KEY = [
+  { swatch: 'bg-[var(--kanban-green)]', label: 'Feature, a future due date, or a stripe with no deadline warning' },
+  { swatch: 'bg-[var(--kanban-yellow)]', label: 'Due today or due soon' },
+  { swatch: 'bg-[var(--kanban-red)]', label: 'Bug or overdue' },
+  { swatch: 'bg-[var(--text-h)]', label: 'Completed or no due date' },
+  { swatch: 'bg-[var(--accent)]', label: 'Focus, valid drop targets, and other interactive highlights' },
+  { swatch: 'kanban-priority-low bg-[var(--kanban-priority-ink)]', label: 'Low priority' },
+  { swatch: 'kanban-priority-medium bg-[var(--kanban-priority-ink)]', label: 'Medium priority' },
+  { swatch: 'kanban-priority-high bg-[var(--kanban-priority-ink)]', label: 'High priority' },
+];
+
+export function KanbanColourKey({ buttonClass }) {
+  const id = useId();
+  const container = useRef(null);
+  const [display, setDisplay] = useState('closed');
+  const open = display !== 'closed';
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOutside(event) {
+      if (!container.current?.contains(event.target)) setDisplay('closed');
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setDisplay('closed');
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  function showPreview() {
+    setDisplay((current) => (current === 'closed' ? 'preview' : current));
+  }
+
+  return (
+    <div
+      ref={container}
+      className="relative"
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') showPreview();
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) {
+          setDisplay((current) => (current === 'preview' ? 'closed' : current));
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setDisplay((current) => (current === 'preview' ? 'closed' : current));
+        }
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-describedby={open ? id : undefined}
+        onFocus={showPreview}
+        onClick={() => setDisplay((current) => (current === 'pinned' ? 'closed' : 'pinned'))}
+        className={`${buttonClass} items-center justify-center bg-[var(--bg)] px-3.5 text-[var(--text-h)] hover:bg-[var(--code-bg)]`}
+      >
+        Colour key
+      </button>
+      <div id={id} hidden={!open} className="absolute right-0 top-full z-20 w-64 max-w-[calc(100vw-2rem)] pt-1">
+        <ul className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text-h)] shadow-lg">
+          {COLOUR_KEY.map(({ swatch, label }) => (
+            <li key={label} className="flex items-baseline gap-2">
+              <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-sm ${swatch}`} />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function loadCollapsedColumns(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(saved) ? saved.filter((id) => STAGES.some((stage) => stage.id === id)) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function KanbanBoard({
+  projectId,
   tasks,
   members,
   now,
   onEdit,
   onCreate,
   onMove,
+  onAssign,
   hasFilters,
   busy = false,
   feedback,
   onDismissFeedback,
   showWipLimits = true,
   showDeadlineBadges = true,
+  canCreateTasks = false,
+  canEditTask = () => false,
+  canMoveTask = () => false,
+  canAssignTasks = false,
+  canDeleteTasks = () => false,
 }) {
+  const storageKey = `kanban.collapsed-columns.${projectId}`;
+  const [collapsedColumns, setCollapsedColumns] = useState(() => loadCollapsedColumns(storageKey));
+  const boardId = useId();
   const dragging = useRef(null);
   const suppressClick = useRef(false);
   const [draggedId, setDraggedId] = useState(null);
   const [target, setTarget] = useState(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(collapsedColumns));
+    } catch {
+      // Column toggles remain usable when storage is unavailable.
+    }
+  }, [storageKey, collapsedColumns]);
+
   function endDrag() {
     dragging.current = null;
     setDraggedId(null);
     setTarget(null);
+
     // Ignore any click generated when a pointer drag ends.
     window.setTimeout(() => {
       suppressClick.current = false;
     }, 0);
   }
+
   function startDrag(event, task) {
-    if (busy) {
+    // SPRINT 3 - Prevent unauthorised users from dragging tasks they cannot move.
+    if (busy || !canMoveTask(task)) {
       event.preventDefault();
       return;
     }
+
     dragging.current = task.id;
     suppressClick.current = true;
     setDraggedId(task.id);
+
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('application/x-group10-kanban-task', task.id);
     event.dataTransfer.setData('text/plain', task.title);
   }
+
   function dragOver(event, status) {
     const task = tasks.find((item) => item.id === dragging.current);
-    if (busy || !task) return;
+
+    if (busy || !task || !canMoveTask(task)) {
+      setTarget(null);
+      return;
+    }
+
     event.preventDefault();
     const valid = task.status !== status;
     event.dataTransfer.dropEffect = valid ? 'move' : 'none';
     setTarget(valid ? status : null);
   }
+
   function drop(event, status) {
     event.preventDefault();
     const task = tasks.find((item) => item.id === dragging.current);
     endDrag();
-    if (!busy && task && task.status !== status) onMove(task.id, status);
+
+    if (!busy && task && canMoveTask(task) && task.status !== status) {
+      onMove(task.id, status);
+    }
   }
+
   return (
     <div className="grid w-full min-w-[960px] grid-cols-4 gap-6">
       {STAGES.map((stage) => {
         const columnTasks = tasks.filter((task) => task.status === stage.id);
+        const collapsed = collapsedColumns.includes(stage.id);
+        const columnId = `${boardId}-${stage.id}`;
         return (
           <section
             key={stage.id}
-            aria-labelledby={`stage-${stage.id}`}
-            className={`min-h-64 min-w-0 rounded-lg ${target === stage.id ? 'outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent-bg)]' : ''}`}
+            aria-labelledby={`${columnId}-heading`}
+            className={`min-w-0 rounded-lg ${collapsed ? 'min-h-14' : 'min-h-64'} ${
+              target === stage.id ? 'outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent-bg)]' : ''
+            }`}
             onDragOver={(event) => dragOver(event, stage.id)}
             onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setTarget(null);
+              if (!event.currentTarget.contains(event.relatedTarget)) {
+                setTarget(null);
+              }
             }}
             onDrop={(event) => drop(event, stage.id)}
           >
             <header className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
-              <h3 id={`stage-${stage.id}`} className="text-base font-semibold uppercase">
-                {stage.label}
-              </h3>
-              <div className="flex items-center gap-2">
-                {showWipLimits && (
-                  <span
-                    className="font-mono text-xs text-[var(--text)]"
-                    aria-label={`${columnTasks.length} tasks`}
-                  >
-                    {columnTasks.length}
-                  </span>
-                )}
+              <div className="flex min-w-0 items-center gap-1">
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => onCreate(stage.id)}
-                  aria-label={`Add task to ${stage.label}`}
-                  title={`Add task to ${stage.label}`}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50"
+                  aria-expanded={!collapsed}
+                  aria-controls={`${columnId}-cards`}
+                  aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${stage.label}`}
+                  title={`${collapsed ? 'Expand' : 'Collapse'} ${stage.label}`}
+                  onClick={() =>
+                    setCollapsedColumns((current) =>
+                      collapsed ? current.filter((id) => id !== stage.id) : [...current, stage.id],
+                    )
+                  }
+                  className={columnButtonClass}
                 >
                   <svg
                     aria-hidden="true"
-                    width="18"
-                    height="18"
+                    width="14"
+                    height="14"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2"
-                    strokeLinecap="round"
+                    className={collapsed ? '-rotate-90' : undefined}
                   >
-                    <path d="M12 5v14M5 12h14" />
+                    <path d="m6 9 6 6 6-6" />
                   </svg>
                 </button>
+                <h3 id={`${columnId}-heading`} className="min-w-0 text-base font-semibold uppercase">
+                  {stage.label}
+                </h3>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {(showWipLimits || collapsed) && (
+                  <span className="font-mono text-xs text-[var(--text)]">
+                    {columnTasks.length}
+                    <span className="sr-only"> tasks</span>
+                  </span>
+                )}
+                {!collapsed && canCreateTasks && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (!busy && canCreateTasks) {
+                        onCreate(stage.id);
+                      }
+                    }}
+                    aria-label={`Add task to ${stage.label}`}
+                    title={`Add task to ${stage.label}`}
+                    className={columnButtonClass}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    >
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                )}
               </div>
             </header>
-            {!columnTasks.length ? (
-              <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--text)]">
-                {hasFilters ? 'No matching tasks.' : 'No tasks yet.'}
+            {collapsed && columnTasks.some(({ id }) => id === feedback?.taskId) && (
+              <p role={feedback.error ? 'alert' : 'status'} className="text-xs text-[var(--text)]">
+                {feedback.message}
               </p>
-            ) : (
-              <ul className="space-y-4">
-                {columnTasks.map((task) => (
-                  <li key={task.id}>
-                    <TaskCard
-                      task={task}
-                      members={members}
-                      now={now}
-                      busy={busy}
-                      showDeadlineBadges={showDeadlineBadges}
-                      onEdit={(selected) => {
-                        if (!suppressClick.current) onEdit(selected);
-                      }}
-                      dragging={draggedId === task.id}
-                      onDragStart={(event) => startDrag(event, task)}
-                      onDragEnd={endDrag}
-                    />
-                    {feedback?.taskId === task.id && (
-                      <div className="mt-2 flex items-center gap-2 px-1 text-xs text-[var(--text)]">
-                        <p role={feedback.error ? 'alert' : 'status'} className="min-w-0 flex-1">
-                          {feedback.message}
-                        </p>
-                        <button
-                          type="button"
-                          aria-label={`Dismiss message for ${task.title}`}
-                          title="Dismiss message"
-                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:text-[var(--accent)]"
-                          onClick={(event) => {
-                            event.currentTarget
-                              .closest('li')
-                              ?.querySelector('article button')
-                              ?.focus();
-                            onDismissFeedback();
-                          }}
-                        >
-                          <svg
-                            aria-hidden="true"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                          >
-                            <path d="m6 6 12 12M18 6 6 18" />
-                          </svg>
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
             )}
+            <div id={`${columnId}-cards`} hidden={collapsed}>
+              {!columnTasks.length ? (
+                <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--text)]">
+                  {hasFilters ? 'No matching tasks.' : 'No tasks yet.'}
+                </p>
+              ) : (
+                <ul className="space-y-4">
+                  {columnTasks.map((task) => (
+                    <li key={task.id}>
+                      <TaskCard
+                        task={task}
+                        members={members}
+                        now={now}
+                        busy={busy}
+                        showDeadlineBadges={showDeadlineBadges}
+                        onAssign={onAssign}
+                        onEdit={(selected) => {
+                          if (!suppressClick.current) onEdit(selected);
+                        }}
+                        dragging={draggedId === task.id}
+                        onDragStart={(event) => startDrag(event, task)}
+                        onDragEnd={endDrag}
+                        canEdit={canEditTask(task)}
+                        canMove={canMoveTask(task)}
+                        canAssign={canAssignTasks}
+                        canDelete={canDeleteTasks(task)}
+                      />
+                      {feedback?.taskId === task.id && (
+                        <div className="mt-2 flex items-center gap-2 px-1 text-xs text-[var(--text)]">
+                          <p role={feedback.error ? 'alert' : 'status'} className="min-w-0 flex-1">
+                            {feedback.message}
+                          </p>
+                          <button
+                            type="button"
+                            aria-label={`Dismiss message for ${task.title}`}
+                            title="Dismiss message"
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:text-[var(--accent)]"
+                            onClick={(event) => {
+                              event.currentTarget
+                                .closest('li')
+                                ?.querySelector('article button')
+                                ?.focus();
+                              onDismissFeedback();
+                            }}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                            >
+                              <path d="m6 6 12 12M18 6 6 18" />
+                            </svg>
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
         );
       })}

@@ -1,98 +1,135 @@
-/**
- * server/routes/projectRoutes.js
- * Purpose: Express router for /api/projects — handles listing (active/archived), creation,
- * reordering, updating (rename/description/archive/restore), deletion, visit tracking,
- * and invite management for projects. Also migrates orphaned "demo-project" Kanban tasks
- * and deliverables to the first real project, and computes KanbanTask counts per project.
- *
- * Fits into: Mounted at /api/projects in server/index.js. Works with Project model (models/Project.js),
- * KanbanTask model (kanban/models.js), KanbanDeliverable model (kanban/models.js), and invite email utilities (utils/inviteEmails.js).
- * Provides task counts (total/done/overdue) for the Projects page UI and Kanban board integration.
- *
- * Authorship (from git history across all team branches):
- * Created by Gustas Jarusevicius on 2026-11-15 (origin branch ProjectPageWeek1-Gustas, commit "Add project API routes with membership check and task numbers")
- * Contributors:
- *   - Gustas Jarusevicius (5 commits)
- *   - c24059454 (1 commit)
- *   - c24059454 (1 commit)
- * Commit history:
- *   2026-11-22 Gustas Jarusevicius: fix(projects): only list projects the user is a member of
- *   2026-11-20 c24059454: Merge origin/ProjectsSprint2-Gustas into Daniil-Sprint2
- *   2026-11-20 Gustas Jarusevicius: feat(projects): save last visited time and let projects be archived and restored
- *   2026-11-19 Gustas Jarusevicius: feat(projects): accept invite emails when creating a project
- *   2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
- *   2026-11-17 Gustas Jarusevicius: fix(projects): match task model name and project field to Kanban model
- *   2026-11-15 Gustas Jarusevicius: Add project API routes with membership check and task numbers
- */
+// server/routes/projectRoutes.js
+// All the /api/projects URLs. Each route reads the request, uses the Project
+// model, and sends back JSON in our team format: { ok: true, data } or { ok: false, error }.
 
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
 const { EMAIL_PATTERN, cleanInviteEmails } = require('../utils/inviteEmails');
+const { logActivity } = require('../utils/activityLog');
+
+// SPRINT 3 - Authentication and Role-Based Access Control.
+const { requireAuth } = require('../middleware/auth');
+const {
+  hasPermission,
+  getPermissions,
+} = require('../middleware/projectPermissions');
+
+// SPRINT 3 - Secure invitation utilities.
+const {
+  createInvitationToken,
+  hashInvitationToken,
+  isValidInvitationToken,
+  isInvitationExpired,
+} = require('../utils/invitationTokens');
 
 const router = express.Router();
 
-// TEMPORARY fallback: when no one is signed in, everyone is this demo user.
-// Signed-in requests (with an "Authorization: Bearer ***" header) use the
-// real user from the User model — attachUser sets req.user in that case.
-const CURRENT_USER = { name: 'Demo User', email: 'demo@example.com' };
+// SPRINT 3 - Require authentication for every Projects endpoint.
+router.use(requireAuth);
 
-// The email / name to act as for this request (real user, else the demo user).
+// SPRINT 3 - Supported invitation roles.
+const INVITATION_ROLES = [
+  'member',
+  'developer',
+  'observer',
+  'designer',
+  'senior developer',
+  'junior developer',
+  'ui designer',
+  'tester',
+  'project manager',
+];
+
 function userEmail(req) {
-  return req.user ? req.user.email : CURRENT_USER.email;
+  return String(req.user.email || '').trim().toLowerCase();
 }
+
 function userName(req) {
-  return req.user ? req.user.name : CURRENT_USER.name;
+  return req.user.name;
 }
-// Makes an error that carries an HTTP status code (e.g. 404). The handler at the bottom sends it.
+
+// SPRINT 3 - Identify the authenticated account ID when present.
+function userId(req) {
+  return req.user._id ? String(req.user._id) : null;
+}
+
 function httpError(status, message) {
   const error = new Error(message);
   error.status = status;
   return error;
 }
 
-// Finds a project by id, validating ObjectId format first.
-/**
- * @param {string} id - Project ObjectId string
- * @returns {Promise<Project>} Mongoose project document
- * @throws {400} Invalid ObjectId format (mongoose.isValidObjectId check)
- * @throws {404} Project not found
- * @description Validates ObjectId format using mongoose.isValidObjectId() before querying.
- *   Throws httpError with appropriate status if validation fails or project doesn't exist.
- */
-async function findMyProject(id) {
+// SPRINT 3 - Find the authenticated user's membership (matching userId first, email fallback
+// so seeded projects and in-memory route tests without _id remain compatible).
+function findCurrentMember(project, req) {
+  const id = userId(req);
+  const email = userEmail(req);
+  return project.members.find(
+    (member) =>
+      (id && member.userId && String(member.userId) === id) ||
+      (email && member.email && member.email.trim().toLowerCase() === email),
+  );
+}
+
+// Build a MongoDB query matching projects the authenticated user belongs to.
+function myMembershipFilter(req) {
+  const id = userId(req);
+  const email = userEmail(req);
+  if (id && email) {
+    return { $or: [{ 'members.userId': id }, { 'members.email': email }] };
+  }
+  return { 'members.email': email };
+}
+
+// SPRINT 3 - Check project-specific permissions.
+function checkPermission(project, req, permission) {
+  const member = findCurrentMember(project, req);
+
+  if (!member) {
+    throw httpError(403, 'You are not a member of this project.');
+  }
+
+  if (!hasPermission(member.role, permission)) {
+    throw httpError(403, 'You do not have permission to perform this action.');
+  }
+
+  return member;
+}
+
+// Finds a project by id, returning 404 to non-members so private project IDs are not disclosed.
+async function findMyProject(id, req) {
   if (!mongoose.isValidObjectId(id)) {
     throw httpError(400, 'That project id is not valid.');
   }
+
   const project = await Project.findById(id);
-  if (!project) {
+  const member = project && findCurrentMember(project, req);
+
+  if (!member) {
     throw httpError(404, 'Project not found.');
   }
+
+  checkPermission(project, req, 'view_project');
+
   return project;
 }
 
+// SPRINT 3 - Filter projects using authenticated membership and permission to view the project.
+function filterAccessibleProjects(projects, req) {
+  return projects.filter((project) => {
+    const member = findCurrentMember(project, req);
+    return member && hasPermission(member.role, 'view_project');
+  });
+}
+
 // ---- Task numbers --------------------------------------------------------------
-// The Kanban board teammate has her own Task model. We never import or change her code.
-// We only look the model up by name when a request comes in. If it does not exist yet,
-// we use the placeholder numbers saved on the project. If her model uses other names,
-// change the four constants below (nothing else needs to change).
 const TASK_MODEL_NAME = 'KanbanTask';
-const TASK_PROJECT_FIELD = 'projectId'; // field that holds the project's id (saved as text)
-const TASK_STATUS_FIELD = 'status'; // "todo", "in-progress", "review" or "done"
+const TASK_PROJECT_FIELD = 'projectId';
+const TASK_STATUS_FIELD = 'status';
 const TASK_DUE_FIELD = 'dueDate';
 
-// Returns a Map of projectId -> { total, done, overdue } using ONE database query for all projects.
-// Migrates orphaned "demo-project" Kanban tasks/deliverables to the first real project.
-/**
- * @param {Project[]} projects - Array of Project documents
- * @returns {Promise<Map<string, {total:number, done:number, overdue:number}>>}
- * @description 1) If Task model not registered, returns placeholder counts from each project.
- *   2) Updates any KanbanTask with projectId='demo-project' to point to first project's ID.
- *   3) Migrates orphaned KanbanDeliverable docs from 'demo-project' to first project (dedupes by type).
- *   4) Queries all tasks for given projects in a single find, selects only needed fields.
- *   5) Aggregates counts per project: total, done (status===done), overdue (not done + dueDate < today).
- * @throws {500} Unexpected server error (database query failures)
- */
+// Returns a Map of projectId -> { total, done, overdue } using one query across projects.
 async function getTaskCounts(projects) {
   const counts = new Map();
   const Task = mongoose.models[TASK_MODEL_NAME];
@@ -100,49 +137,36 @@ async function getTaskCounts(projects) {
   if (projects.length === 0) return counts;
 
   if (!Task) {
-    projects.forEach((project) => counts.set(String(project._id), project.getPlaceholderCounts()));
+    projects.forEach((project) =>
+      counts.set(String(project._id), project.getPlaceholderCounts()),
+    );
     return counts;
   }
 
-  // Link orphaned demo-project Kanban tasks/deliverables to the first database project.
-  const firstProjectId = String(projects[0]._id);
-  await Task.updateMany(
-    { [TASK_PROJECT_FIELD]: 'demo-project' },
-    { $set: { [TASK_PROJECT_FIELD]: firstProjectId } }
+  projects.forEach((project) =>
+    counts.set(String(project._id), { total: 0, done: 0, overdue: 0 }),
   );
-  const Deliverable = mongoose.models.KanbanDeliverable;
-  if (Deliverable) {
-    const orphanedDeliverables = await Deliverable.find({ projectId: 'demo-project' }).lean();
-    for (const item of orphanedDeliverables) {
-      const exists = await Deliverable.exists({ projectId: firstProjectId, type: item.type });
-      if (!exists) {
-        await Deliverable.updateOne({ _id: item._id }, { $set: { projectId: firstProjectId } });
-      } else {
-        await Deliverable.deleteOne({ _id: item._id });
-      }
-    }
-  }
-
-  projects.forEach((project) => counts.set(String(project._id), { total: 0, done: 0, overdue: 0 }));
 
   const tasks = await Task.find({
     [TASK_PROJECT_FIELD]: { $in: projects.map((p) => String(p._id)) },
   })
-    .select(`${TASK_PROJECT_FIELD} ${TASK_STATUS_FIELD} ${TASK_DUE_FIELD}`)
+    .select(`${TASK_PROJECT_FIELD} ${TASK_STATUS_FIELD} ${TASK_DUE_FIELD} archived`)
     .lean();
 
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 
   tasks.forEach((task) => {
+    if (task.archived) return; // archived tasks are off the board, so they are not counted
     const entry = counts.get(String(task[TASK_PROJECT_FIELD]));
     if (!entry) return;
 
     entry.total += 1;
+
     if (/done/i.test(task[TASK_STATUS_FIELD] || '')) {
-      entry.done += 1; // finished
+      entry.done += 1;
     } else if (task[TASK_DUE_FIELD] && new Date(task[TASK_DUE_FIELD]) < startOfToday) {
-      entry.overdue += 1; // not finished and the due date has passed
+      entry.overdue += 1;
     }
   });
 
@@ -150,47 +174,60 @@ async function getTaskCounts(projects) {
 }
 
 // Turns a database project into the object the React page uses.
-/**
- * @param {Project} project - Mongoose project document
- * @param {{total:number, done:number, overdue:number}} counts - Task counts from getTaskCounts
- * @returns {Object} Formatted project with id, name, description, timestamps, members, invites, stats, canDelete
- * @description Transforms a Mongoose Project document into a plain object for the API response.
- *   Uses project.getTaskStats(counts) for computed stats and project.canBeDeleted(counts) for delete permission.
- */
-function formatProject(project, counts) {
+function formatProject(project, counts, req) {
+  const currentMember = findCurrentMember(project, req);
+  const permissions = currentMember ? getPermissions(currentMember.role) : [];
+
   return {
     id: String(project._id),
     name: project.name,
     description: project.description,
-    createdAt: project.createdAt, // saved automatically by Mongoose (timestamps: true)
-    lastVisitedAt: project.lastVisitedAt, // null until someone opens the project
-    archivedAt: project.archivedAt, // null while the project is active
-    members: project.members,
-    invites: project.invites,
+    createdAt: project.createdAt,
+    lastVisitedAt: project.lastVisitedAt,
+    archivedAt: project.archivedAt,
+
+    members: permissions.includes('view_members') ? project.members : [],
+
+    // SPRINT 3 - Only members who can invite may see pending invitations.
+    invites: permissions.includes('invite_members') ? project.invites : [],
+
+    // SPRINT 3 - Return safe invitation metadata only (never expose token hashes).
+    inviteDetails: permissions.includes('invite_members')
+      ? project.inviteDetails.map((invitation) => ({
+          email: invitation.email,
+          role: invitation.role,
+          invitedAt: invitation.invitedAt,
+          expiresAt: invitation.expiresAt || null,
+          status:
+            invitation.expiresAt && isInvitationExpired(invitation.expiresAt)
+              ? 'expired'
+              : 'pending',
+        }))
+      : [],
+
     stats: project.getTaskStats(counts),
-    canDelete: project.canBeDeleted(counts),
+
+    // SPRINT 3 - Respect both RBAC and the existing deletion rules.
+    canDelete:
+      permissions.includes('delete_project') && project.canBeDeleted(counts),
+
+    // SPRINT 3 - Additional metadata for frontend RBAC.
+    currentUserRole: currentMember?.role || null,
+    permissions,
   };
 }
 
-// Same as formatProject, but looks up the task numbers for a single project first.
-/**
- * @param {Project} project - Mongoose project document
- * @returns {Promise<Object>} Formatted project with computed task counts
- * @description Calls getTaskCounts for a single project, then formats via formatProject.
- */
-async function formatOne(project) {
+async function formatOne(project, req) {
   const counts = await getTaskCounts([project]);
-  return formatProject(project, counts.get(String(project._id)));
+  return formatProject(project, counts.get(String(project._id)), req);
 }
 
-// Checks a project name (and optional description). Returns an error message or ''.
-/**
- * @param {string} name - Project name (required, 2-60 chars)
- * @param {string} [description] - Project description (optional, max 280 chars)
- * @returns {string} Empty string if valid, error message otherwise
- * @description Validates project name length (2-60 chars) and description length (max 280 chars).
- *   Returns first validation error encountered, or empty string if both pass.
- */
+// Next position at the bottom of the active list (avoids order collisions when projects are archived).
+async function nextOrder() {
+  const last = await Project.findOne({ archived: { $ne: true } }).sort({ order: -1 });
+  return last ? last.order + 1 : 0;
+}
+
 function checkProjectText(name, description) {
   if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
     return 'Project name must be between 2 and 60 characters.';
@@ -201,276 +238,503 @@ function checkProjectText(name, description) {
   return '';
 }
 
-// GET /api/projects : all non-archived projects in their saved order
-// Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
-// Modified by Gustas Jarusevicius on 2026-11-22 (fix(projects): only list projects the user is a member of)
-/**
- * @route GET /api/projects
- * @param {Object} req - Express request object (req.user from attachUser middleware)
- * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: ProjectSummary[] }
- * @description Finds non-archived projects sorted by order then createdAt. Computes task counts
- *   via getTaskCounts (includes demo-project migration). Formats each project for client.
- *   Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
- *   Modified by Gustas Jarusevicius on 2026-11-22 (fix(projects): only list projects the user is a member of)
- * @throws {500} Unexpected server error
- */
+// GET /api/projects : non-archived projects the authenticated user belongs to, in saved order.
 router.get('/', async (req, res) => {
-  const projects = await Project.find({ archived: { $ne: true } }).sort({
+  const matchedProjects = await Project.find({
+    archived: { $ne: true },
+    ...myMembershipFilter(req),
+  }).sort({
     order: 1,
     createdAt: 1,
   });
+
+  const projects = filterAccessibleProjects(matchedProjects, req);
   const counts = await getTaskCounts(projects);
-  res.json({ ok: true, data: projects.map((p) => formatProject(p, counts.get(String(p._id)))) });
+
+  res.json({
+    ok: true,
+    data: projects.map((project) =>
+      formatProject(project, counts.get(String(project._id)), req),
+    ),
+  });
 });
 
-// GET /api/projects/archived : all archived projects, newest archived first
-// Added by Gustas Jarusevicius on 2026-11-20 (feat(projects): save last visited time and let projects be archived and restored)
-/**
- * @route GET /api/projects/archived
- * @param {Object} req - Express request object (req.user from attachUser middleware)
- * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: ProjectSummary[] }
- * @description Finds archived projects sorted by archivedAt descending. Computes task counts
- *   via getTaskCounts. Formats each project for client.
- *   Added by Gustas Jarusevicius on 2026-11-20 (feat(projects): save last visited time and let projects be archived and restored)
- * @throws {500} Unexpected server error
- */
+// GET /api/projects/archived : archived projects the authenticated user belongs to, newest first.
 router.get('/archived', async (req, res) => {
-  const projects = await Project.find({ archived: true }).sort({
+  const matchedProjects = await Project.find({
+    archived: true,
+    ...myMembershipFilter(req),
+  }).sort({
     archivedAt: -1,
   });
+
+  const projects = filterAccessibleProjects(matchedProjects, req);
   const counts = await getTaskCounts(projects);
-  res.json({ ok: true, data: projects.map((p) => formatProject(p, counts.get(String(p._id)))) });
+
+  res.json({
+    ok: true,
+    data: projects.map((project) =>
+      formatProject(project, counts.get(String(project._id)), req),
+    ),
+  });
 });
 
 // GET /api/projects/onboarding : returns whether the signed-in user belongs to any active project.
-// Used by the new-user setup prompt (#setup / #home / #projects / #kanban) to ask the user
-// to create their first real project instead of showing fake demo projects.
+// Used by the new-user setup prompt (#setup / #home / #projects / #kanban).
 router.get('/onboarding', async (req, res) => {
-  if (!req.user) {
-    throw httpError(401, 'Sign in to check onboarding status.');
-  }
-  const email = String(req.user.email || '').trim().toLowerCase();
   const ownProjectCount = await Project.countDocuments({
     archived: { $ne: true },
-    'members.email': email,
+    ...myMembershipFilter(req),
   });
   res.json({ ok: true, data: { needsSetup: ownProjectCount === 0, ownProjectCount } });
 });
 
-// POST /api/projects : create a project. The creator becomes the owner.
-// The body can also hold invites: a list of emails to invite straight away (no email is sent yet).
-// Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
-// Modified by Gustas Jarusevicius on 2026-11-19 (feat(projects): accept invite emails when creating a project)
-/**
- * @route POST /api/projects
- * @param {Object} req - Express request object (req.user from attachUser middleware)
- * @param {string} req.body.name - Project name (2-60 chars)
- * @param {string} [req.body.description] - Project description (max 280 chars)
- * @param {string[]} [req.body.invites] - Email addresses to invite (validated, deduplicated, creator excluded)
- * @param {Object} res - Express response object
- * @returns {Object} 201 { ok: true, data: ProjectSummary }
- * @description Validates name/description. Cleans invite emails via cleanInviteEmails().
- *   Creates project with order = count of active projects (appends to end).
- *   Creator added as owner member. Invites saved to project.invites array.
- *   Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
- *   Modified by Gustas Jarusevicius on 2026-11-19 (feat(projects): accept invite emails when creating a project)
- * @throws {400} Validation failed (name, description, or invite emails)
- * @throws {500} Unexpected server error
- */
+// POST /api/projects : create a project with the creator as owner and secure invitation tokens.
 router.post('/', async (req, res) => {
   const { name, description, invites } = req.body;
+
   const problem = checkProjectText(name, description);
   if (problem) throw httpError(400, problem);
 
   const invited = cleanInviteEmails(invites, userEmail(req));
   if (invited.error) throw httpError(400, invited.error);
 
-  // New projects go to the bottom of the list.
-  const count = await Project.countDocuments({ archived: { $ne: true } });
+  const order = await nextOrder();
+
+  // SPRINT 3 - Generate secure invitations during project creation.
+  const secureInvitations = invited.emails.map((email) => {
+    const { token, tokenHash, expiresAt } = createInvitationToken();
+    return {
+      email,
+      role: 'member',
+      invitedAt: new Date(),
+      invitedBy: userId(req),
+      token,
+      tokenHash,
+      expiresAt,
+    };
+  });
 
   const project = await Project.create({
     name,
     description,
-    order: count,
-    members: [{ name: userName(req), email: userEmail(req), role: 'owner' }],
+    order,
+    members: [
+      {
+        userId: userId(req),
+        name: userName(req),
+        email: userEmail(req),
+        role: 'owner',
+        joinedAt: new Date(),
+      },
+    ],
     invites: invited.emails,
+    inviteDetails: secureInvitations.map(({ token, ...invitation }) => invitation),
   });
-  res.status(201).json({ ok: true, data: await formatOne(project) });
+
+  res.set('Cache-Control', 'no-store');
+
+  res.status(201).json({
+    ok: true,
+    data: {
+      ...(await formatOne(project, req)),
+      generatedInvitations: secureInvitations.map((invitation) => ({
+        email: invitation.email,
+        role: invitation.role,
+        projectId: String(project._id),
+        token: invitation.token,
+        expiresAt: invitation.expiresAt,
+      })),
+    },
+  });
+});
+
+// SPRINT 3 - Accept a secure project invitation (from inbox or private link).
+// POST /api/projects/:id/accept-invitation
+router.post('/:id/accept-invitation', async (req, res) => {
+  const projectId = req.params.id;
+  const { token, source } = req.body || {};
+
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw httpError(400, 'Invalid project ID.');
+  }
+
+  const fromInbox = source === 'inbox' && token === undefined;
+  if (!fromInbox && !isValidInvitationToken(token)) {
+    throw httpError(400, 'Invalid invitation token.');
+  }
+
+  const email = userEmail(req);
+  const actorId = userId(req);
+  const now = new Date();
+  const tokenHash = fromInbox ? null : hashInvitationToken(token);
+
+  const invitationMatch = {
+    email,
+    expiresAt: { $gt: now },
+    role: { $in: INVITATION_ROLES },
+    tokenHash: fromInbox
+      ? { $exists: true, $nin: [null, ''] }
+      : tokenHash,
+  };
+
+  const project = await Project.findOne({
+    _id: projectId,
+    archived: { $ne: true },
+    inviteDetails: { $elemMatch: invitationMatch },
+  }).select('+inviteDetails.tokenHash');
+
+  if (!project) {
+    throw httpError(
+      400,
+      'This invitation is invalid, expired or does not belong to your account.',
+    );
+  }
+
+  const invitation = project.inviteDetails.find(
+    (item) =>
+      item.email === email &&
+      Boolean(item.tokenHash) &&
+      INVITATION_ROLES.includes(item.role) &&
+      !isInvitationExpired(item.expiresAt) &&
+      (fromInbox || item.tokenHash === tokenHash),
+  );
+
+  if (!invitation) {
+    throw httpError(400, 'This invitation is invalid or has expired.');
+  }
+
+  if (
+    project.members.some(
+      (member) =>
+        (actorId && member.userId && String(member.userId) === actorId) ||
+        member.email === email,
+    )
+  ) {
+    throw httpError(409, 'A membership already exists for this account or email.');
+  }
+
+  const newMember = {
+    userId: actorId,
+    name: userName(req),
+    email,
+    username: req.user.username || '',
+    role: invitation.role,
+    joinedAt: now,
+    lastActivityAt: now,
+  };
+
+  const updatedProject = await Project.findOneAndUpdate(
+    {
+      _id: projectId,
+      archived: { $ne: true },
+      'members.email': { $ne: email },
+      ...(actorId ? { 'members.userId': { $ne: actorId } } : {}),
+      inviteDetails: {
+        $elemMatch: {
+          email,
+          tokenHash: invitation.tokenHash,
+          role: invitation.role,
+          expiresAt: { $gt: new Date() },
+        },
+      },
+    },
+    {
+      $push: { members: newMember },
+      $pull: {
+        invites: email,
+        inviteDetails: { email },
+      },
+    },
+    {
+      returnDocument: 'after',
+      runValidators: true,
+    },
+  );
+
+  if (!updatedProject) {
+    throw httpError(
+      409,
+      'This invitation is no longer available. Please request a new invitation.',
+    );
+  }
+
+  res.set('Cache-Control', 'no-store');
+
+  res.status(200).json({
+    ok: true,
+    data: {
+      projectId: String(updatedProject._id),
+      projectName: updatedProject.name,
+      role: newMember.role,
+      permissions: getPermissions(newMember.role),
+      message: 'You have successfully joined the project.',
+    },
+  });
+
+  // Record the membership event in the workspace Activity Log.
+  const inviter =
+    (invitation.invitedBy &&
+      updatedProject.members.find(
+        (m) => m.userId && String(m.userId) === String(invitation.invitedBy),
+      )) ||
+    updatedProject.members.find((m) => m.role === 'owner' && m.email !== email);
+
+  logActivity({
+    projectId: String(updatedProject._id),
+    projectName: updatedProject.name,
+    verb: 'joined_project',
+    targetType: 'project',
+    targetId: String(updatedProject._id),
+    targetTitle: updatedProject.name,
+    detail: newMember.role,
+    actorEmail: email,
+    actorName: userName(req),
+    inviterEmail: inviter?.email || null,
+    inviterName: inviter?.name || null,
+  });
 });
 
 // PATCH /api/projects/reorder : save a new order. Body: { ids: [id, id, ...] }
-// (This is declared before "/:id" so Express does not treat "reorder" as an id.)
-// Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
-/**
- * @route PATCH /api/projects/reorder
- * @param {Object} req - Express request object
- * @param {string[]} req.body.ids - Array of project ObjectId strings in new order
- * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: { ids } }
- * @description Validates all IDs are valid ObjectIds. Updates each project's order field
- *   to its index in the array (0-based). Uses Promise.all for parallel updates.
- *   Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
- * @throws {400} ids not an array or contains invalid ObjectIds
- * @throws {500} Unexpected server error
- */
 router.patch('/reorder', async (req, res) => {
   const { ids } = req.body;
+
   if (!Array.isArray(ids) || !ids.every((id) => mongoose.isValidObjectId(id))) {
     throw httpError(400, 'ids must be a list of project ids.');
   }
 
-  // The position in the list becomes the order number.
+  const uniqueIds = [...new Set(ids.map((id) => String(id)))];
+  if (uniqueIds.length !== ids.length) {
+    throw httpError(400, 'Project ids must not be duplicated.');
+  }
+
+  const matched = await Project.find({
+    archived: { $ne: true },
+    ...myMembershipFilter(req),
+  }).sort({ order: 1, createdAt: 1 });
+
+  const byId = new Map(matched.map((p) => [String(p._id), p]));
+  const projects = uniqueIds.map((id) => byId.get(id)).filter(Boolean);
+
+  if (projects.length !== uniqueIds.length) {
+    throw httpError(403, 'You cannot reorder projects you do not have access to.');
+  }
+
+  projects.forEach((project) => {
+    checkPermission(project, req, 'edit_project');
+  });
+
   await Promise.all(
-    ids.map((id, index) =>
-      Project.updateOne({ _id: id }, { order: index })
-    )
+    uniqueIds.map((id, index) =>
+      Project.updateOne(
+        {
+          _id: id,
+          ...(userId(req)
+            ? {
+                members: {
+                  $elemMatch: {
+                    userId: userId(req),
+                    role: { $in: ['owner', 'project manager'] },
+                  },
+                },
+              }
+            : { 'members.email': userEmail(req) }),
+        },
+        { order: index },
+      ),
+    ),
   );
-  res.json({ ok: true, data: { ids } });
+
+  res.json({
+    ok: true,
+    data: { ids: uniqueIds },
+  });
 });
 
-// PATCH /api/projects/:id : rename, change description, or archive / restore (archived: true / false)
-// Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
-// Modified by Gustas Jarusevicius on 2026-11-20 (feat(projects): save last visited time and let projects be archived and restored)
-/**
- * @route PATCH /api/projects/:id
- * @param {Object} req - Express request object
- * @param {string} req.params.id - Project ObjectId
- * @param {string} [req.body.name] - New project name (2-60 chars)
- * @param {string} [req.body.description] - New description (max 280 chars)
- * @param {boolean} [req.body.archived] - true to archive, false to restore
- * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: ProjectSummary }
- * @description findMyProject validates ObjectId and 404s. If name/description provided, validates.
- *   If archived=true: calls project.archive() (sets archivedAt, archived=true).
- *   If archived=false: calls project.restore(count) (sets archived=false, archivedAt=null, order=count).
- *   Saves and returns formatted project with fresh task counts.
- * @throws {400} Invalid ObjectId, validation failed, archived not boolean
- * @throws {404} Project not found
- * @throws {500} Unexpected server error
- */
+// PATCH /api/projects/:id : rename, change description, or archive / restore.
 router.patch('/:id', async (req, res) => {
-  const project = await findMyProject(req.params.id);
+  const project = await findMyProject(req.params.id, req);
   const { name, description, archived } = req.body;
 
   if (name !== undefined || description !== undefined) {
-    const problem = checkProjectText(name !== undefined ? name : project.name, description);
+    checkPermission(project, req, 'edit_project');
+    const problem = checkProjectText(
+      name !== undefined ? name : project.name,
+      description,
+    );
     if (problem) throw httpError(400, problem);
   }
+
+  if (archived !== undefined) {
+    checkPermission(project, req, 'archive_project');
+    if (typeof archived !== 'boolean') {
+      throw httpError(400, 'archived must be true or false.');
+    }
+  }
+
   if (name !== undefined) project.name = name;
   if (description !== undefined) project.description = description;
+
   if (archived !== undefined) {
-    if (typeof archived !== 'boolean') throw httpError(400, 'archived must be true or false.');
     if (archived) {
       project.archive();
     } else {
-      // A restored project goes to the bottom of the active list.
-      const count = await Project.countDocuments({ archived: { $ne: true } });
-      project.restore(count);
+      project.restore(await nextOrder());
     }
   }
 
   await project.save();
-  res.json({ ok: true, data: await formatOne(project) });
+
+  res.json({
+    ok: true,
+    data: await formatOne(project, req),
+  });
 });
 
-// DELETE /api/projects/:id : only when the delete rule allows it
-// Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
-/**
- * @route DELETE /api/projects/:id
- * @param {Object} req - Express request object
- * @param {string} req.params.id - Project ObjectId
- * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: { id } }
- * @description findMyProject validates ObjectId and 404s. Checks project.canBeDeleted(counts)
- *   which requires (all tasks done OR no other members). If not deletable, 409.
- *   Deletes project and returns deleted ID.
- * @throws {400} Invalid ObjectId
- * @throws {404} Project not found
- * @throws {409} Project has incomplete tasks and other members (cannot delete)
- * @throws {500} Unexpected server error
- */
+// DELETE /api/projects/:id : only when RBAC and the delete rule allow it.
 router.delete('/:id', async (req, res) => {
-  const project = await findMyProject(req.params.id);
+  const project = await findMyProject(req.params.id, req);
+  checkPermission(project, req, 'delete_project');
 
   const counts = (await getTaskCounts([project])).get(String(project._id));
   if (!project.canBeDeleted(counts)) {
-    throw httpError(409, 'A project can only be deleted when all its tasks are finished or no other team members are present.');
+    throw httpError(
+      409,
+      'A project can only be deleted when all its tasks are finished or no other team members are present.',
+    );
   }
+
   await project.deleteOne();
-  res.json({ ok: true, data: { id: req.params.id } });
+
+  res.json({
+    ok: true,
+    data: { id: req.params.id },
+  });
 });
 
-// POST /api/projects/:id/visit : remember that the project was just opened
-// Added by Gustas Jarusevicius on 2026-11-20 (feat(projects): save last visited time and let projects be archived and restored)
-/**
- * @route POST /api/projects/:id/visit
- * @param {Object} req - Express request object
- * @param {string} req.params.id - Project ObjectId
- * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: { id, lastVisitedAt } }
- * @description findMyProject validates ObjectId and 404s. Updates only lastVisitedAt
- *   via updateOne (avoids full document validation). Returns updated timestamp.
- * @throws {400} Invalid ObjectId
- * @throws {404} Project not found
- * @throws {500} Unexpected server error
- */
+// POST /api/projects/:id/visit : remember that the project was just opened.
 router.post('/:id/visit', async (req, res) => {
-  const project = await findMyProject(req.params.id);
+  const project = await findMyProject(req.params.id, req);
   const lastVisitedAt = new Date();
-  // updateOne changes only this one field, so the rest of the project is not checked again.
-  await Project.updateOne({ _id: project._id }, { lastVisitedAt });
-  res.json({ ok: true, data: { id: req.params.id, lastVisitedAt } });
+
+  await Project.updateOne(
+    {
+      _id: project._id,
+      ...(userId(req) ? { 'members.userId': userId(req) } : { 'members.email': userEmail(req) }),
+    },
+    { lastVisitedAt },
+  );
+
+  res.json({
+    ok: true,
+    data: {
+      id: req.params.id,
+      lastVisitedAt,
+    },
+  });
 });
 
-// POST /api/projects/:id/invite : save an invite for an email address (no email is sent yet)
-// Added by Gustas Jarusevicius on 2026-11-15 (Add project API routes with membership check and task numbers)
-/**
- * @route POST /api/projects/:id/invite
- * @param {Object} req - Express request object
- * @param {string} req.params.id - Project ObjectId
- * @param {string} req.body.email - Email address to invite
- * @param {Object} res - Express response object
- * @returns {Object} 201 { ok: true, data: ProjectSummary }
- * @description findMyProject validates ObjectId and 404s. Validates email format.
- *   Checks if email already a member (409) or already invited (409).
- *   Pushes email to project.invites, saves, returns formatted project.
- * @throws {400} Invalid ObjectId or invalid email format
- * @throws {404} Project not found
- * @throws {409} Email already a member or already invited
- * @throws {500} Unexpected server error
- */
+// POST /api/projects/:id/invite : save a secure invite for an email address.
 router.post('/:id/invite', async (req, res) => {
-  const project = await findMyProject(req.params.id);
-  const email = String(req.body.email || '').trim().toLowerCase();
+  const project = await findMyProject(req.params.id, req);
+  const currentMember = checkPermission(project, req, 'invite_members');
 
-  if (!EMAIL_PATTERN.test(email)) throw httpError(400, 'Please enter a valid email address.');
+  if (project.archived) {
+    throw httpError(409, 'Restore this project before inviting new members.');
+  }
+
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!EMAIL_PATTERN.test(email)) {
+    throw httpError(400, 'Please enter a valid email address.');
+  }
+
   if (project.members.some((member) => member.email === email)) {
     throw httpError(409, 'That person is already in this project.');
   }
-  if (project.invites.includes(email)) {
-    throw httpError(409, 'That person has already been invited.');
+
+  if (
+    project.invites.includes(email) ||
+    project.inviteDetails.some((invitation) => invitation.email === email)
+  ) {
+    throw httpError(
+      409,
+      'That person has already been invited. Use the Members page to reissue an expired invitation.',
+    );
   }
 
-  project.invites.push(email);
-  await project.save();
-  res.status(201).json({ ok: true, data: await formatOne(project) });
+  const { token, tokenHash, expiresAt } = createInvitationToken();
+  const newInvitation = {
+    email,
+    role: 'member',
+    invitedAt: new Date(),
+    invitedBy: userId(req),
+    tokenHash,
+    expiresAt,
+  };
+
+  let savedProject = project;
+
+  if (userId(req) && mongoose.connection.readyState === 1) {
+    const updatedProject = await Project.findOneAndUpdate(
+      {
+        _id: project._id,
+        archived: { $ne: true },
+        members: {
+          $elemMatch: {
+            userId: userId(req),
+            role: currentMember.role,
+          },
+        },
+        'members.email': { $ne: email },
+        invites: { $ne: email },
+        'inviteDetails.email': { $ne: email },
+      },
+      {
+        $addToSet: { invites: email },
+        $push: { inviteDetails: newInvitation },
+      },
+      {
+        returnDocument: 'after',
+        runValidators: true,
+      },
+    );
+
+    if (!updatedProject) {
+      throw httpError(409, 'The project or invitation has changed. Refresh and try again.');
+    }
+    savedProject = updatedProject;
+  } else {
+    project.invites.push(email);
+    project.inviteDetails.push(newInvitation);
+    await project.save();
+  }
+
+  res.set('Cache-Control', 'no-store');
+
+  res.status(201).json({
+    ok: true,
+    data: {
+      ...(await formatOne(savedProject, req)),
+      generatedInvitation: {
+        email,
+        role: 'member',
+        projectId: String(savedProject._id),
+        token,
+        expiresAt,
+      },
+    },
+  });
 });
 
-// Error handler for everything above. Express 5 sends errors from async routes here automatically.
-// It needs all 4 arguments (even "next") so Express knows it is an error handler.
+// Express 5 error handler.
 // eslint-disable-next-line no-unused-vars
-/**
- * @param {Error} err - Error thrown by route handlers (may have .status property)
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- * @param {Function} next - Express next middleware (unused, required for error handler signature)
- * @returns {Object} err.status || 500 { ok: false, error: string }
- * @description Logs unexpected errors (no .status) to console. Returns structured error envelope.
- */
 router.use((err, req, res, next) => {
-  if (!err.status) console.error(err); // only log real bugs, not "not found" etc.
+  if (res.headersSent) return next(err);
+
+  if (!err.status) {
+    console.error(err);
+  }
+
   res.status(err.status || 500).json({
     ok: false,
     error: err.status ? err.message : 'Something went wrong on the server.',

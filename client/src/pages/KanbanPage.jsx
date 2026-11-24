@@ -1,33 +1,18 @@
-/**
- * client/src/pages/KanbanPage.jsx
- * Full-featured Kanban board page for a single project: loads tasks/deliverables,
- * renders columns, handles create/move/edit/delete with optimistic UI, and exposes
- * keyboard shortcuts and filter controls.
- *
- * Hash route: `#kanban` (project-scoped via ProjectBoard.jsx or demo via KanbanDemo.jsx).
- * Consumes: KanbanBoard, TaskModal, TaskFilters, DeliverablesBoard components.
- * APIs: GET/POST/PATCH/DELETE /api/projects/:projectId/tasks, GET/PUT /api/projects/:projectId/deliverables
- *       via api/tasks.js (loadBoard, createTask, updateTask, deleteTask, saveDeliverable).
- * State: board (tasks+anchors), filters, editing task, feedback toasts, saving lock, live clock.
- *
- * Authorship (from git history across all team branches):
- * Created by Fontaine Wong (git author "Your Name") on 2026-11-16 (origin branch S1-Backup-Kanban-Fontaine, commit "feat: add prototype Kanban as a starting point for further development")
- * Contributors:
- *   - Fontaine Wong (git author "Your Name"): 6 commits
- *   - c24059454: 1 commit
- */
 import '../components/kanban/kanban.css';
 import { useEffect, useId, useRef, useState } from 'react';
-import KanbanBoard from '../components/kanban/KanbanBoard.jsx';
+import KanbanBoard, { KanbanColourKey } from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
-import { TaskType } from '../components/kanban/TaskCard.jsx';
+import { TaskPriority, TaskType } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import { EMPTY_FILTERS, STAGES, localDate } from '../utils/kanban.js';
 import { dateParts, deadlineState, getDeadline } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
-import { filterTasks } from '../utils/taskFilters.js';
+import { getSession } from '../api/auth.js';
+import { filterTasks, hasTaskFilters } from '../utils/taskFilters.js';
 import { usePreferences } from '../utils/preferences.js';
+import { recordProjectVisit } from '../utils/recentProjects.js';
+import { recordView } from '../utils/recentViews.js';
 import useDialog from '../utils/useKanbanDialog.js';
 
 const VIEWS = [
@@ -47,7 +32,7 @@ const deadlineTextClass = {
   soon: 'text-[var(--kanban-due-warning)]',
 };
 
-function MilestoneDialog({ milestone, onSave, onDelete, onClose }) {
+function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
   const dialogRef = useDialog();
   const id = useId();
   const pending = useRef(false);
@@ -60,7 +45,10 @@ function MilestoneDialog({ milestone, onSave, onDelete, onClose }) {
     title: milestone?.title ?? '',
     description: milestone?.description ?? '',
     targetDate: milestone?.targetDate ?? '',
+    taskIds: milestone?.taskIds ?? [],
   });
+  const taskOptions = new Map((milestone?.linkedTasks ?? []).map((task) => [task._id, task]));
+  for (const task of tasks) taskOptions.set(task.id, task);
   const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text-h)]';
   const actionClass = `${headerButtonClass} items-center px-3 disabled:opacity-50`;
   useEffect(() => {
@@ -157,6 +145,36 @@ function MilestoneDialog({ milestone, onSave, onDelete, onClose }) {
                   className={formClass}
                 />
               </label>
+              <fieldset className="min-w-0">
+                <legend className="mb-1 text-sm font-semibold">Related tasks</legend>
+                {taskOptions.size === 0 ? (
+                  <p className="text-sm text-[var(--text)]">No tasks available in this project.</p>
+                ) : (
+                  <ul className="max-h-44 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] px-2">
+                    {Array.from(taskOptions, ([taskId, task]) => (
+                      <li key={taskId}>
+                        <label className="flex min-h-9 items-center gap-2 px-1 py-1 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={draft.taskIds.includes(taskId)}
+                            onChange={(event) => {
+                              const checked = event.target.checked;
+                              setDraft((current) => ({
+                                ...current,
+                                taskIds: checked
+                                  ? [...current.taskIds, taskId]
+                                  : current.taskIds.filter((item) => item !== taskId),
+                              }));
+                            }}
+                            className="shrink-0 appearance-auto"
+                          />
+                          <span className="min-w-0 break-words">{task.title}{task.archived ? ' (Archived)' : ''}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </fieldset>
             </>
           )}
           {error && <p role="alert" className="text-sm">{error}</p>}
@@ -184,11 +202,14 @@ function MilestoneDialog({ milestone, onSave, onDelete, onClose }) {
   );
 }
 
-function ProjectMilestones({ projectId }) {
+function ProjectMilestones({ projectId, tasks }) {
   const [result, setResult] = useState({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState('');
+  const [completionPending, setCompletionPending] = useState(null);
+  const [completionError, setCompletionError] = useState(null);
+  const completionLock = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -218,12 +239,41 @@ function ProjectMilestones({ projectId }) {
     setNotice('Milestone deleted.');
   }
 
+  async function changeCompletion(milestone, complete) {
+    if (completionLock.current) return;
+    const { _id } = milestone;
+    completionLock.current = true;
+    setCompletionPending(_id);
+    setCompletionError(null);
+    setNotice('');
+    try {
+      await saveMilestone(_id, {
+        status: complete ? 'complete' : 'incomplete',
+      });
+    } catch (error) {
+      setCompletionError({ id: _id, message: error.message });
+    } finally {
+      completionLock.current = false;
+      setCompletionPending(null);
+    }
+  }
+
   const buttonClass = `${headerButtonClass} items-center px-3`;
+  const total = result.items?.length ?? 0;
+  const completed = result.items?.filter((milestone) => milestone.status === 'complete').length ?? 0;
+  const percent = total ? Math.round((completed / total) * 100) : 0;
 
   return (
     <section aria-label="Project milestones">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h3 className="text-base font-semibold">Milestones</h3>
+        <div>
+          <h3 className="text-base font-semibold">Milestones</h3>
+          {result.status === 'success' && (
+            <p className="text-sm tabular-nums text-[var(--text)]">
+              {completed} of {total} milestones complete ({percent}%)
+            </p>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => {
@@ -236,6 +286,14 @@ function ProjectMilestones({ projectId }) {
           Add Milestone
         </button>
       </div>
+      {result.status === 'success' && (
+        <progress
+          aria-label="Project milestone completion"
+          max={100}
+          value={percent}
+          className="mb-4 block h-2 w-full appearance-none overflow-hidden rounded-full bg-[var(--border)] [&::-moz-progress-bar]:bg-[var(--text-h)] [&::-webkit-progress-bar]:bg-[var(--border)] [&::-webkit-progress-value]:bg-[var(--text-h)]"
+        />
+      )}
       <p role="status" className="sr-only">{notice}</p>
       {result.status === 'loading' && <p role="status" className="text-sm">Loading milestones…</p>}
       {result.status === 'error' && (
@@ -255,30 +313,73 @@ function ProjectMilestones({ projectId }) {
       )}
       {result.status === 'success' && (
         result.items.length ? (
-          <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+          <ul className="space-y-3">
             {result.items.map((milestone) => {
               const target = dateParts(milestone.targetDate);
+              const linkedTasks = milestone.linkedTasks ?? [];
+              const done = linkedTasks.filter((task) => task.status === 'done').length;
+              const complete = milestone.status === 'complete';
+              const updating = completionPending === milestone._id;
               return (
-                <li key={milestone._id} className="flex items-start justify-between gap-4 p-4">
-                  <div className="min-w-0 break-words">
-                    <h4 className="text-sm font-semibold">{milestone.title}</h4>
-                    {milestone.description && <p className="mt-1 whitespace-pre-wrap text-sm text-[var(--text)]">{milestone.description}</p>}
-                    <p className="mt-2 text-xs text-[var(--text)]">
-                      {milestone.status === 'complete' ? 'Complete' : 'Incomplete'}
-                      {target && <> · Target <time dateTime={milestone.targetDate}>{DATE_LABEL.format(target.date)}</time></>}
+                <li key={milestone._id} className="rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                  <div className="space-y-3 p-4 [overflow-wrap:anywhere] sm:p-5">
+                    <div className="flex items-start justify-between gap-4">
+                      <h4 className="min-w-0 text-base font-semibold">{milestone.title}</h4>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${milestone.title}`}
+                        className="min-h-6 shrink-0 text-sm font-medium text-[var(--text)] enabled:hover:underline disabled:opacity-50"
+                        disabled={updating}
+                        onClick={() => {
+                          setNotice('');
+                          setEditing({ milestone });
+                        }}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    {milestone.description && <p className="whitespace-pre-wrap text-sm text-[var(--text)]">{milestone.description}</p>}
+                    <p className="text-sm text-[var(--text)]">
+                      {complete ? 'Complete' : 'Incomplete'}
+                      {target && <> · Target: <time dateTime={milestone.targetDate}>{DATE_LABEL.format(target.date)}</time></>}
                     </p>
+                    <div className="space-y-1">
+                      <h5 className="text-sm font-semibold tabular-nums text-[var(--text-h)]">
+                        Related tasks · {done}/{linkedTasks.length} done
+                      </h5>
+                      {linkedTasks.length ? (
+                        <ul className="space-y-1 text-sm text-[var(--text)]">
+                          {linkedTasks.map((task) => (
+                            <li key={task._id}>
+                              {task.title} · {STAGES.find((stage) => stage.id === task.status)?.label ?? task.status}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-sm text-[var(--text)]">No related tasks</p>
+                      )}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Edit ${milestone.title}`}
-                    className={`${buttonClass} shrink-0`}
-                    onClick={() => {
-                      setNotice('');
-                      setEditing({ milestone });
-                    }}
-                  >
-                    Edit
-                  </button>
+                  <div className="border-t border-[var(--border)] px-4 py-2 sm:px-5">
+                    <div className="flex items-center gap-2">
+                      <label className="flex min-h-9 min-w-0 items-center gap-2 text-sm text-[var(--text-h)] [overflow-wrap:anywhere]">
+                        <input
+                          type="checkbox"
+                          checked={complete}
+                          disabled={completionPending !== null}
+                          onChange={(event) => changeCompletion(milestone, event.target.checked)}
+                          className="size-4 shrink-0 accent-[var(--text-h)]"
+                        />
+                        <span>Mark {milestone.title} complete</span>
+                      </label>
+                      <span role="status" className="w-12 shrink-0 whitespace-nowrap text-xs text-[var(--text)]">
+                        {updating ? 'Saving…' : ''}
+                      </span>
+                    </div>
+                    {completionError?.id === milestone._id && (
+                      <p role="alert" className="text-sm">{completionError.message}</p>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -290,6 +391,7 @@ function ProjectMilestones({ projectId }) {
       {editing && (
         <MilestoneDialog
           milestone={editing.milestone}
+          tasks={tasks}
           onSave={saveMilestone}
           onDelete={deleteMilestone}
           onClose={() => setEditing(null)}
@@ -299,21 +401,31 @@ function ProjectMilestones({ projectId }) {
   );
 }
 
-function CalendarTaskCard({ task, assignee, now, onEdit, busy }) {
+function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
   const dueColor = deadlineTextClass[deadlineState(task, now)] ?? 'text-[var(--text)]';
   return (
     <button
       type="button"
       disabled={busy}
-      onClick={() => onEdit(task)}
+      onClick={() => onOpen(task)}
       className="flex w-full flex-col items-start gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-1.5 text-left [overflow-wrap:anywhere] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
     >
-      <TaskType type={task.type} />
-      <span className="w-full text-xs font-semibold text-[var(--text-h)]">{task.title}</span>
-      <span className="w-full text-xs text-[var(--text)]">
-        <span className="sr-only">Assignee: </span>
-        {assignee || 'Unassigned'}
+      <span className="flex flex-wrap items-center gap-1">
+        <TaskType type={task.type} />
+        <TaskPriority priority={task.priority} />
       </span>
+      <span className="w-full text-xs font-semibold text-[var(--text-h)]">{task.title}</span>
+      {projectName ? (
+        <span className="w-full text-xs text-[var(--text)]">
+          <span className="font-medium text-[var(--text-h)]">{projectName}</span>
+          {' · '}{STAGES.find((stage) => stage.id === task.status)?.label ?? task.status}
+        </span>
+      ) : (
+        <span className="w-full text-xs text-[var(--text)]">
+          <span className="sr-only">Assignee: </span>
+          {assignee || 'Unassigned'}
+        </span>
+      )}
       <span className={`w-full text-xs ${dueColor}`}>{getDeadline(task, now).label}</span>
     </button>
   );
@@ -376,7 +488,7 @@ function UndatedTasksDialog({ tasks, memberNames, onClose, onEdit, busy }) {
   );
 }
 
-function ProjectCalendar({ tasks, members, now, onEdit, onAddTask, busy }) {
+function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpenTask = onEdit, onAddTask, busy }) {
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const [showUndated, setShowUndated] = useState(false);
   const headingId = useId();
@@ -389,7 +501,7 @@ function ProjectCalendar({ tasks, members, now, onEdit, onAddTask, busy }) {
 
   for (const task of tasks) {
     if (!dateParts(task.dueDate)) {
-      if (task.status !== 'done') undatedTasks.push(task);
+      if (projectNames || task.status !== 'done') undatedTasks.push(task);
     } else if (task.dueDate.startsWith(monthKey + '-')) {
       const dayTasks = tasksByDate.get(task.dueDate) ?? [];
       dayTasks.push(task);
@@ -420,7 +532,7 @@ function ProjectCalendar({ tasks, members, now, onEdit, onAddTask, busy }) {
             onClick={() => setShowUndated(true)}
             className="mt-1 text-left text-xs text-[var(--text)] underline underline-offset-2 hover:text-[var(--text-h)]"
           >
-            {undatedTasks.length} matching {undatedTasks.length === 1 ? 'incomplete task has' : 'incomplete tasks have'} no due date.
+            {undatedTasks.length} matching {projectNames ? 'assigned' : 'incomplete'} {undatedTasks.length === 1 ? 'task has' : 'tasks have'} no due date.
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -460,13 +572,13 @@ function ProjectCalendar({ tasks, members, now, onEdit, onAddTask, busy }) {
                   const dayTasks = tasksByDate.get(dateKey);
                   return (
                     <td key={weekday} className={`relative ${cellClass}`}>
-                      <button
+                      {onAddTask && <button
                         type="button"
                         disabled={busy}
                         aria-label={`Add task due ${DATE_LABEL.format(date)}`}
                         onClick={() => onAddTask(dateKey)}
                         className="absolute inset-0 w-full enabled:hover:bg-[var(--accent-bg)]"
-                      />
+                      />}
                       <time
                         dateTime={dateKey}
                         aria-current={dateKey === today ? 'date' : undefined}
@@ -482,8 +594,9 @@ function ProjectCalendar({ tasks, members, now, onEdit, onAddTask, busy }) {
                               <CalendarTaskCard
                                 task={task}
                                 assignee={memberNames.get(task.assigneeUserId)}
+                                projectName={projectNames?.get(task.projectId)}
                                 now={now}
-                                onEdit={onEdit}
+                                onOpen={onOpenTask}
                                 busy={busy}
                               />
                             </li>
@@ -506,6 +619,119 @@ function ProjectCalendar({ tasks, members, now, onEdit, onAddTask, busy }) {
           onEdit={onEdit}
           busy={busy}
         />
+      )}
+    </section>
+  );
+}
+
+export function PersonalCalendar() {
+  const [result, setResult] = useState({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [editing, setEditing] = useState(null);
+  const [notice, setNotice] = useState('');
+  const now = new Date();
+
+  useEffect(() => {
+    if (!getSession()?.token) {
+      window.location.replace('#login');
+      return;
+    }
+    const controller = new AbortController();
+    api.loadPersonalCalendar(controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setResult({ status: 'success', ...data });
+      },
+      (error) => {
+        if (controller.signal.aborted) return;
+        if (error.status === 401) window.location.replace('#login');
+        else setResult({ status: 'error', message: error.message });
+      },
+    );
+    return () => controller.abort();
+  }, [attempt]);
+
+  async function saveTask(fields) {
+    try {
+      const saved = await api.updatePersonalCalendarTask(editing.projectId, editing.id, fields);
+      setResult((current) => ({
+        ...current,
+        tasks: current.tasks.flatMap((task) =>
+          task.id !== saved.id ? [task] : saved.assignedToViewer ? [saved] : [],
+        ),
+      }));
+      setEditing(null);
+      setNotice('Task updated.');
+      window.dispatchEvent(new Event('taskschange'));
+    } catch (error) {
+      if (error.status === 401) window.location.replace('#login');
+      throw error;
+    }
+  }
+
+  const projects = result.projects ?? [];
+  const projectNames = new Map(projects.map(({ id, name }) => [id, name]));
+  const tasks = result.tasks ?? [];
+  const visibleTasks = filterTasks(tasks, filters, now);
+  const team = projects.find(({ id }) => id === editing?.projectId)?.members ?? [];
+  const currentAssignee = editing?.assigneeUserId;
+  const editorTeam = currentAssignee && !team.some(({ id }) => id === currentAssignee)
+    ? [...team, { id: currentAssignee, name: result.viewerName }]
+    : team;
+
+  return (
+    <section className="prototype-kanban" aria-labelledby="personal-calendar-title">
+      <header className="mb-6 space-y-3">
+        <nav aria-label="Personal Calendar breadcrumb">
+          <ol className="m-0 flex list-none items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+            <li><a href="#home" className="rounded-sm hover:text-[var(--text-h)] hover:underline">Home</a></li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" className="font-semibold text-[var(--text-h)]">Calendar</li>
+          </ol>
+        </nav>
+        <div>
+          <h1 id="personal-calendar-title" className="!m-0 !text-2xl/8 !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]/9">
+            Personal Calendar
+          </h1>
+          <p className="mt-1 text-xs text-[var(--text)]">See what’s due across your projects and plan your work in one place.</p>
+        </div>
+      </header>
+      <p role="status" className="sr-only">{notice}</p>
+      {result.status === 'loading' && <p role="status" className="text-sm">Loading assigned tasks…</p>}
+      {result.status === 'error' && (
+        <div className="space-y-2">
+          <p role="alert" className="text-sm">{result.message}</p>
+          <button type="button" className={`${headerButtonClass} items-center px-3`} onClick={() => {
+            setResult({ status: 'loading' });
+            setAttempt((value) => value + 1);
+          }}>Retry</button>
+        </div>
+      )}
+      {result.status === 'success' && (
+        <>
+          <TaskFilters filters={filters} projects={projects} onChange={setFilters} />
+          {!visibleTasks.length && (
+            <p role="status" className="mb-4 rounded-md border border-[var(--border)] p-3 text-sm">
+              {tasks.length ? 'No assigned tasks match these filters.' : 'No tasks are assigned to you yet.'}
+            </p>
+          )}
+          <ProjectCalendar
+            tasks={visibleTasks}
+            projectNames={projectNames}
+            now={now}
+            onOpenTask={(task) => {
+              recordProjectVisit(task.projectId, projectNames.get(task.projectId));
+              window.location.hash = '#kanban?view=board';
+            }}
+            onEdit={(task) => {
+              setNotice('');
+              setEditing(task);
+            }}
+          />
+        </>
+      )}
+      {editing && (
+        <TaskModal task={editing} stages={STAGES} team={editorTeam} onSave={saveTask} onClose={() => setEditing(null)} />
       )}
     </section>
   );
@@ -639,7 +865,7 @@ function ProjectSwitcher({ projectId, projects, onSelectProject }) {
   return (
     <div
       ref={wrapperRef}
-      className="relative ml-auto"
+      className="relative"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -694,54 +920,133 @@ function ProjectSwitcher({ projectId, projects, onSelectProject }) {
 }
 
 // Project identity and members belong to the parent project page.
+// SPRINT 3 - Receive project-specific RBAC permissions.
 export default function KanbanPage({
   projectId,
   projectName = 'Project',
   members = [],
   projects = [],
   onSelectProject,
+  permissions = [],
+  currentUserRole = '',
   showBreadcrumb = false,
 }) {
-  if (!projectId) return <p>Select a project to view its Kanban board.</p>;
+  if (!projectId) {
+    return <p>Select a project to view its Kanban board.</p>;
+  }
+
   return (
     <ProjectKanban
       key={projectId}
-      {...{ projectId, projectName, members, projects, onSelectProject, showBreadcrumb }}
+      projectId={projectId}
+      projectName={projectName}
+      members={members}
+      projects={projects}
+      onSelectProject={onSelectProject}
+      permissions={permissions}
+      currentUserRole={currentUserRole}
+      showBreadcrumb={showBreadcrumb}
     />
   );
 }
-function ProjectKanban({ projectId, projectName, members, projects, onSelectProject, showBreadcrumb }) {
-  // User preferences (WIP limits, deadline badges, deliverables banner, delete confirmation).
+
+function ProjectKanban({
+  projectId,
+  projectName,
+  members,
+  projects,
+  onSelectProject,
+  permissions,
+  currentUserRole,
+  showBreadcrumb,
+}) {
   const [prefs] = usePreferences();
-  // Board data: { tasks: KanbanTask[], anchors: KanbanDeliverable[] } — null while loading.
   const [board, setBoard] = useState(null);
-  // Load error message for retry UI.
   const [loadError, setLoadError] = useState('');
-  // Incremented to force a reload (e.g. after retry click).
   const [attempt, setAttempt] = useState(0);
-  // Global saving lock — prevents concurrent mutations.
   const [saving, setSaving] = useState(false);
-  // Mutex ref: true while a mutate() call is in flight.
+
   const lock = useRef(false);
-  // Tracks component mount state to ignore stale responses after unmount.
   const active = useRef(false);
-  // Filter state (search, assignee, type, overdue) — synced with TaskFilters.
+
   const [filters, setFilters] = useState({ ...EMPTY_FILTERS });
-  // Board vs calendar view (persisted per browser via localStorage `readView`).
   const [view, setView] = useState(readView);
   const viewId = useId();
   const panelRef = useRef(null);
-  // Currently editing task: { task: KanbanTask|null, status: string } — null closes modal.
   const [editing, setEditing] = useState(null);
-  // Toast feedback for last mutation: { taskId, message, error? }.
   const [feedback, setFeedback] = useState(null);
-  // Live clock refreshed every 30s and on window focus — drives deadline badges.
   const [now, setNow] = useState(() => new Date());
-  // Board loading effect: fetches tasks + deliverables for the project.
-  // Runs on mount, projectId change, or attempt increment (retry).
-  // Uses AbortController to cancel in-flight request on unmount or re-run.
-  // On success: sets board, clears error, and checks sessionStorage for a pending
-  // new-task flag (set by TasksItems.jsx after creating a task) to auto-open the create modal.
+
+  // SPRINT 3 - Identify task ownership by authenticated user ID.
+  const session = getSession();
+
+  const currentUserId = String(session?.user?.id || session?.user?._id || '');
+  const currentUserEmail = String(session?.user?.email || '').trim().toLowerCase();
+  const currentUserName = String(session?.user?.name || '').trim();
+
+  // SPRINT 3 - Permissions come from the project backend.
+  const hasPermission = (permission) =>
+    Array.isArray(permissions) &&
+    permissions.includes(permission);
+
+  const canCreateTasks = hasPermission('create_tasks');
+  const canEditAllTasks = hasPermission('edit_all_tasks');
+  const canEditOwnTasks = hasPermission('edit_own_tasks');
+  const canAssignTasks = hasPermission('assign_tasks');
+
+  // SPRINT 3 - Separate deleting any task from deleting own tasks.
+  const canDeleteTasks = hasPermission('delete_tasks');
+  const canDeleteOwnTasks = hasPermission('delete_own_tasks');
+
+  // SPRINT 3 - Contributors can edit deliverables without
+  // permission to change project settings.
+  const canEditDeliverables = hasPermission('edit_deliverables');
+
+  function isOwnTask(task) {
+    if (!task || !task.assigneeUserId) return false;
+    const assignee = String(task.assigneeUserId);
+    return Boolean(
+      (currentUserId && assignee === currentUserId) ||
+        (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail) ||
+        (currentUserName && assignee.trim() === currentUserName),
+    );
+  }
+
+  // SPRINT 3 - Managers can edit any task.
+  // Contributors can edit only their assigned tasks.
+  function canEditTask(task) {
+    return Boolean(
+      task &&
+      (
+        canEditAllTasks ||
+        (canEditOwnTasks && isOwnTask(task))
+      )
+    );
+  }
+
+  // SPRINT 3 - Check deletion permission for each task.
+  function canDeleteTask(task) {
+    return Boolean(
+      task &&
+      (
+        canDeleteTasks ||
+        (canDeleteOwnTasks && isOwnTask(task))
+      )
+    );
+  }
+
+  // Moving a task changes its status, so content-edit
+  // permission is required.
+  function canMoveTask(task) {
+    return canEditTask(task);
+  }
+
+  const canEditModalContent = editing
+    ? editing.task
+      ? canEditTask(editing.task)
+      : canCreateTasks
+    : false;
+
   useEffect(() => {
     function syncView() {
       setView(readView());
@@ -760,7 +1065,7 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
   }
 
   function createTask(status = 'todo', dueDate = '') {
-    if (lock.current) return;
+    if (lock.current || !canCreateTasks) return;
     setFeedback(null);
     setEditing({ task: null, status, dueDate });
   }
@@ -768,152 +1073,357 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
   useEffect(() => {
     active.current = true;
     const controller = new AbortController();
+
     api
       .loadBoard(projectId, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) {
-          setBoard(data);
-          try {
-            if (sessionStorage.getItem('kanban_pending_new_task') === '1') {
-              sessionStorage.removeItem('kanban_pending_new_task');
+        if (controller.signal.aborted) return;
+
+        setBoard(data);
+        setLoadError('');
+
+        try {
+          // Dashboard widgets link straight to a specific task via sessionStorage.
+          const pendingTaskId = sessionStorage.getItem('kanban_pending_open_task');
+          if (pendingTaskId) {
+            sessionStorage.removeItem('kanban_pending_open_task');
+            const match = data.tasks.find((task) => task.id === pendingTaskId);
+            if (match) {
+              setEditing({ task: match });
+              recordView({
+                type: 'task',
+                id: match.id,
+                title: match.title,
+                subtitle: projectName,
+                projectId,
+              });
+            }
+          } else if (sessionStorage.getItem('kanban_pending_new_task') === '1') {
+            sessionStorage.removeItem('kanban_pending_new_task');
+            if (canCreateTasks) {
               setEditing({ task: null, status: 'todo' });
             }
-          } catch {
-            // ignore storage errors
           }
+        } catch {
+          // Ignore storage errors.
         }
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setLoadError(error.message);
+        if (!controller.signal.aborted) {
+          setLoadError(error.message);
+        }
       });
+
     return () => {
       active.current = false;
       controller.abort();
     };
-  }, [projectId, attempt]);
+  }, [projectId, attempt, projectName, canCreateTasks]);
 
-  // Global keyboard shortcut listener: Ctrl/Cmd+Shift+N opens new-task modal in 'todo'.
-  // Event is dispatched by Header.jsx (⌘K search) and TasksItems.jsx.
-  // Guarded by board existence and lock to avoid opening during save.
   useEffect(() => {
     const onNewTaskShortcut = () => {
-      if (!board || view === 'milestones' || lock.current) return;
+      if (!board || view === 'milestones' || lock.current || !canCreateTasks) return;
       setFeedback(null);
-      setEditing({ task: null, status: 'todo' });
+      setEditing({
+        task: null,
+        status: 'todo',
+      });
     };
+
     window.addEventListener('kanban:new-task', onNewTaskShortcut);
     return () => window.removeEventListener('kanban:new-task', onNewTaskShortcut);
-  }, [board, view]);
-  // Centralized mutation wrapper: enforces single-flight lock, sets saving flag,
-  // clears feedback, runs the async operation, and on success calls confirm(result)
-  // only if component is still mounted (active.current).
-  // Returns the operation's promise so callers can await it (e.g. moveTask).
+  }, [board, view, canCreateTasks]);
   async function mutate(operation, confirm) {
-    if (lock.current) throw new Error('Please wait for the current save to finish.');
+    if (lock.current) {
+      throw new Error(
+        'Please wait for the current save to finish.'
+      );
+    }
+
     lock.current = true;
     setSaving(true);
     setFeedback(null);
+
     try {
       const result = await operation();
-      if (active.current) confirm(result);
+
+      if (active.current) {
+        confirm(result);
+      }
+
       return result;
     } finally {
       lock.current = false;
-      if (active.current) setSaving(false);
+
+      if (active.current) {
+        setSaving(false);
+      }
     }
   }
-  // Live clock effect: updates `now` every 30 seconds and on window focus.
-// Drives deadline badge colors (overdue, due soon) in KanbanBoard.
+
   useEffect(() => {
     const refresh = () => setNow(new Date());
     const timer = window.setInterval(refresh, 30000);
+
     window.addEventListener('focus', refresh);
+
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
   }, []);
-  // Creates or updates a task via mutate().
-// previous = editing.task (null for create, task object for edit).
-// On success: optimistically updates board.tasks array, sets feedback toast,
-// closes modal, and dispatches 'taskschange' event for TasksDone/Calendar sync.
-  function saveTask(fields) {
+
+  async function saveTask(fields) {
+    if (!editing) {
+      throw new Error('No task is currently selected.');
+    }
+
     const previous = editing.task;
+
+    // SPRINT 3 - Observers cannot create tasks.
+    if (!previous && !canCreateTasks) {
+      throw new Error(
+        'You do not have permission to create tasks.'
+      );
+    }
+
+    let permittedFields = {};
+
+    if (previous) {
+      const editableContentFields = [
+        'title',
+        'description',
+        'type',
+        'status',
+        'priority',
+        'dueDate',
+        'context',
+        'contextTool',
+      ];
+
+      // SPRINT 3 - Only submit content changes when
+      // this user can edit the selected task.
+      if (canEditTask(previous)) {
+        for (const key of editableContentFields) {
+          if (!Object.hasOwn(fields, key)) {
+            continue;
+          }
+
+          const oldValue = previous[key] ?? null;
+          const newValue = fields[key] ?? null;
+
+          if (oldValue !== newValue) {
+            permittedFields[key] = fields[key];
+          }
+        }
+      }
+
+      // SPRINT 3 - Assignment is independent of
+      // permission to edit task content.
+      if (
+        canAssignTasks &&
+        Object.hasOwn(fields, 'assigneeUserId')
+      ) {
+        const oldAssignee = String(
+          previous.assigneeUserId || ''
+        );
+
+        const newAssignee = String(
+          fields.assigneeUserId || ''
+        );
+
+        if (oldAssignee !== newAssignee) {
+          permittedFields.assigneeUserId =
+            fields.assigneeUserId || null;
+        }
+      }
+
+      if (!canEditTask(previous) && !canAssignTasks) {
+        throw new Error(
+          'You do not have permission to edit this task.'
+        );
+      }
+
+      if (Object.keys(permittedFields).length === 0) {
+        setEditing(null);
+        return previous;
+      }
+    } else {
+      permittedFields = { ...fields };
+
+      if (!canAssignTasks) {
+        delete permittedFields.assigneeUserId;
+      }
+    }
+
     return mutate(
       () =>
         previous
-          ? api.updateTask(projectId, previous.id, fields)
-          : api.createTask(projectId, fields),
+          ? api.updateTask(
+              projectId,
+              previous.id,
+              permittedFields
+            )
+          : api.createTask(
+              projectId,
+              permittedFields
+            ),
       (task) => {
         setBoard((current) => ({
           ...current,
           tasks: previous
-            ? current.tasks.map((item) => (item.id === task.id ? task : item))
+            ? current.tasks.map((item) =>
+                item.id === task.id ? task : item
+              )
             : [...current.tasks, task],
         }));
-        setFeedback({ taskId: task.id, message: previous ? 'Task saved.' : 'Task created.' });
+
+        setFeedback({
+          taskId: task.id,
+          message: previous
+            ? 'Task saved.'
+            : 'Task created.',
+        });
+
         setEditing(null);
         window.dispatchEvent(new Event('taskschange'));
-      },
+      }
     );
   }
-  // Moves a task to a new stage (column) via PATCH /tasks/:id.
-// Optimistic: shows "Saving status..." feedback immediately, then on success
-// updates board.tasks with the returned task and shows confirmation toast.
-// On failure: shows error toast with the previous stage label and instructs user to retry.
-// Guards: lock, task exists, status actually changes, status is a valid STAGES value.
+
   async function moveTask(id, status) {
-    const previous = board.tasks.find((task) => task.id === id);
+    const previous = board?.tasks.find(
+      (task) => task.id === id
+    );
+
     if (
       lock.current ||
       !previous ||
       previous.status === status ||
       !STAGES.some((stage) => stage.id === status)
-    )
+    ) {
       return;
+    }
+
+    // SPRINT 3 - Only authorised users can move tasks.
+    if (!canMoveTask(previous)) {
+      setFeedback({
+        taskId: id,
+        error: true,
+        message:
+          'You do not have permission to move this task.',
+      });
+
+      return;
+    }
+
     try {
       const request = mutate(
-        () => api.updateTask(projectId, id, { status }),
+        () =>
+          api.updateTask(projectId, id, { status }),
         (task) => {
+          setBoard((current) => ({
+            ...current,
+            tasks: current.tasks.map((item) =>
+              item.id === id ? task : item
+            ),
+          }));
+
+          setFeedback({
+            taskId: id,
+            message: `Moved to ${
+              STAGES.find(
+                (stage) => stage.id === task.status
+              )?.label || task.status
+            }.`,
+          });
+
+          window.dispatchEvent(
+            new Event('taskschange')
+          );
+        }
+      );
+
+      setFeedback({
+        taskId: id,
+        message: 'Saving status...',
+      });
+
+      await request;
+    } catch (error) {
+      if (active.current) {
+        setFeedback({
+          taskId: id,
+          error: true,
+          message: `${error.message} Task remains in ${
+            STAGES.find(
+              (stage) => stage.id === previous.status
+            )?.label || previous.status
+          }. Drag again to retry.`,
+        });
+      }
+    }
+  }
+  async function assignTask(id, assigneeUserId) {
+    if (lock.current) return;
+    if (!canAssignTasks) {
+      setFeedback({
+        taskId: id,
+        error: true,
+        message: 'You do not have permission to assign tasks.',
+      });
+      return;
+    }
+    try {
+      await mutate(
+        () => api.updateTask(projectId, id, { assigneeUserId }),
+        (task) => {
+          const hadFocus = document.activeElement?.id === `task-assignee-${id}`;
           setBoard((current) => ({
             ...current,
             tasks: current.tasks.map((item) => (item.id === id ? task : item)),
           }));
-          setFeedback({
-            taskId: id,
-            message: `Moved to ${STAGES.find((stage) => stage.id === task.status)?.label || task.status}.`,
-          });
+          setFeedback({ taskId: id, message: 'Assignee updated.' });
           window.dispatchEvent(new Event('taskschange'));
+          if (hadFocus) {
+            requestAnimationFrame(() => {
+              if (active.current && !document.getElementById(`task-assignee-${id}`)) {
+                panelRef.current?.focus();
+              }
+            });
+          }
         },
       );
-      setFeedback({ taskId: id, message: 'Saving status...' });
-      await request;
     } catch (error) {
-      if (active.current)
-        setFeedback({
-          taskId: id,
-          error: true,
-          message: `${error.message} Task remains in ${STAGES.find((stage) => stage.id === previous.status).label}. Drag again to retry.`,
-        });
+      if (active.current) setFeedback({ taskId: id, error: true, message: error.message });
     }
   }
-  // Deletes a task via DELETE /tasks/:id.
-// If prefs.confirmBeforeDelete is true, shows native confirm dialog first.
-// On success: filters task out of board.tasks, clears editing if it was that task,
-// shows feedback toast, dispatches 'taskschange'.
+
   function deleteTask(id) {
+    const selectedTask = board?.tasks.find((task) => String(task.id) === String(id));
+
+    if (!canDeleteTask(selectedTask)) {
+      return Promise.reject(new Error('You do not have permission to delete this task.'));
+    }
+
     if (
       prefs.confirmBeforeDelete &&
       !window.confirm('Are you sure you want to permanently delete this task?')
     ) {
       return Promise.resolve();
     }
+
     return mutate(
       () => api.deleteTask(projectId, id),
       () => removeTaskFromBoard(id, 'Task deleted.'),
     );
   }
+
   function archiveTask(id) {
+    const selectedTask = board?.tasks.find((task) => String(task.id) === String(id));
+    if (!canEditTask(selectedTask)) {
+      return Promise.reject(new Error('You do not have permission to archive this task.'));
+    }
     return mutate(
       async () => {
         const updated = await api.updateTask(projectId, id, { archived: true });
@@ -922,6 +1432,7 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
       () => removeTaskFromBoard(id, 'Task archived.'),
     );
   }
+
   function removeTaskFromBoard(id, message) {
     setBoard((current) => ({
       ...current,
@@ -931,29 +1442,52 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
     setFeedback({ taskId: null, message });
     window.dispatchEvent(new Event('taskschange'));
   }
-  // Updates a deliverable group (presentation/demo/report/documentation) via PUT /deliverables/:type.
-  // On success: replaces the matching anchor in board.anchors with the saved group.
   function saveDeliverable(group) {
+    // SPRINT 3 - All contributors can edit deliverables.
+    // Observers cannot.
+    if (!canEditDeliverables) {
+      return Promise.reject(
+        new Error(
+          'You do not have permission to edit deliverables.'
+        )
+      );
+    }
+
     return mutate(
-      () => api.saveDeliverable(projectId, group.type, group.links),
+      () =>
+        api.saveDeliverable(
+          projectId,
+          group.type,
+          group.links
+        ),
       (saved) => {
         setBoard((current) => ({
           ...current,
-          anchors: current.anchors.map((anchor) => (anchor.type === saved.type ? saved : anchor)),
+          anchors: current.anchors.map((anchor) =>
+            anchor.type === saved.type
+              ? saved
+              : anchor
+          ),
         }));
-      },
+      }
     );
   }
-// Opens the TaskModal for editing an existing task.
-// Guarded by lock to avoid opening during a save.
+
   function edit(task) {
     if (lock.current) return;
+
+    // SPRINT 3 - Observers may open tasks in view mode.
+    if (!hasPermission('view_tasks')) return;
+
     setFeedback(null);
     setEditing({ task });
+    // Logs this as a "recently viewed" entry (see utils/recentViews.js) —
+    // the other place a task's edit modal opens, besides the dashboard
+    // deep-link auto-open above.
+    recordView({ type: 'task', id: task.id, title: task.title, subtitle: projectName, projectId });
   }
-  // Loading / error state: shows a retry button on failure or a spinner while loading.
-  // aria-busy signals loading to AT; role="alert" on error, role="status" while loading.
-  if (!board)
+
+  if (!board) {
     return (
       <section
         className="prototype-kanban"
@@ -984,18 +1518,17 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
         )}
       </section>
     );
-  // Compute visible tasks after applying filters (search, assignee, type, overdue).
+  }
+
   const visibleTasks = filterTasks(board.tasks, filters, now);
-  // True if any filter is non-default — used by KanbanBoard to show "X tasks hidden" badge.
-  const hasFilters = !!(
-    filters.search ||
-    filters.assignee !== '*' ||
-    filters.type !== 'all' ||
-    filters.overdue
-  );
+  const hasFilters = hasTaskFilters(filters);
+  const canSwitchProjects = projects.length > 0 && Boolean(onSelectProject);
+
   return (
-    <section className="prototype-kanban" aria-label={`${projectName} Kanban`}>
-      {/* ---- Section: Skip Link ---- */}
+    <section
+      className="prototype-kanban"
+      aria-label={`${projectName} Kanban`}
+    >
       <a
         href="#kanban-main"
         onClick={(event) => {
@@ -1006,30 +1539,69 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
       >
         Skip to content
       </a>
-      {/* ---- Section: Header (page heading + board/calendar view tabs + project switcher) ---- */}
+
       <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} />
+
+      {currentUserRole && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-[var(--text)]">
+          <span>Your project role:</span>
+          <span className="rounded-full border border-[var(--border-strong)] px-3 py-1 font-medium capitalize">
+            {currentUserRole}
+          </span>
+        </div>
+      )}
+
       <KanbanViewControls
         id={viewId}
         view={view}
         onSelectView={selectView}
         onAddTask={() => createTask()}
-        busy={saving}
+        busy={saving || !canCreateTasks}
       >
-        {projects.length > 0 && onSelectProject && (
-          <ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} />
+        {(view === 'board' || canSwitchProjects) && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+            {view === 'board' && <KanbanColourKey buttonClass={headerButtonClass} />}
+            {canSwitchProjects && (
+              <ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} />
+            )}
+          </div>
         )}
       </KanbanViewControls>
-      {/* ---- Section: Deliverables Banner ---- */}
+
+      {/* SPRINT 3 - Read-only banner for Observers. */}
+      {!canCreateTasks &&
+        !canEditAllTasks &&
+        !canEditOwnTasks &&
+        !canAssignTasks &&
+        !canDeleteTasks &&
+        !canDeleteOwnTasks &&
+        !canEditDeliverables && (
+          <div
+            role="status"
+            className="mb-4 rounded-lg border border-[var(--border-strong)] px-4 py-3 text-sm text-[var(--text)]"
+          >
+            <p className="font-semibold">Read-only access</p>
+            <p className="mt-1">
+              You can view this project and its tasks, but you do not have permission to make changes.
+            </p>
+          </div>
+        )}
+
       {prefs.showDeliverablesBanner && (
-        <DeliverablesBoard anchors={board.anchors} onSave={saveDeliverable} busy={saving} />
+        <DeliverablesBoard
+          anchors={board.anchors}
+          onSave={saveDeliverable}
+          busy={saving}
+          canEdit={canEditDeliverables}
+        />
       )}
-      {/* ---- Section: Task Filters ---- */}
+
       <TaskFilters filters={filters} members={members} onChange={setFilters} />
-      {/* ---- Section: Live Region for Saving Status ---- */}
+
       <div role="status" aria-live="polite" className="sr-only">
         {saving ? 'Saving...' : ''}
       </div>
-      {/* ---- Section: Feedback Toast (when filtered out) ---- */}
+
       {feedback && !visibleTasks.some((task) => task.id === feedback.taskId) && (
         <div className="mb-3 flex items-center gap-2 text-xs text-[var(--text)]">
           <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>
@@ -1056,33 +1628,38 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
           </button>
         </div>
       )}
-      {/* ---- Section: Kanban Board ---- */}
-      <div
-        id="kanban-main"
-        ref={panelRef}
-        tabIndex={-1}
-      >
+
+      <div id="kanban-main" ref={panelRef} tabIndex={-1}>
         <div
           id={`${viewId}-panel-board`}
           role="tabpanel"
           aria-labelledby={`${viewId}-tab-board`}
           hidden={view !== 'board'}
-          className="min-w-0 overflow-x-auto"
+          className="min-w-0"
         >
-          <KanbanBoard
-            tasks={visibleTasks}
-            members={members}
-            now={now}
-            onEdit={edit}
-            onMove={moveTask}
-            busy={saving}
-            feedback={feedback}
-            onDismissFeedback={() => setFeedback(null)}
-            onCreate={createTask}
-            hasFilters={hasFilters}
-            showWipLimits={prefs.showWipLimits}
-            showDeadlineBadges={prefs.showDeadlineBadges}
-          />
+          <div className="overflow-x-auto">
+            <KanbanBoard
+              projectId={projectId}
+              tasks={visibleTasks}
+              members={members}
+              now={now}
+              onEdit={edit}
+              onMove={moveTask}
+              onAssign={assignTask}
+              busy={saving}
+              feedback={feedback}
+              onDismissFeedback={() => setFeedback(null)}
+              onCreate={createTask}
+              hasFilters={hasFilters}
+              showWipLimits={prefs.showWipLimits}
+              showDeadlineBadges={prefs.showDeadlineBadges}
+              canCreateTasks={canCreateTasks}
+              canEditTask={canEditTask}
+              canMoveTask={canMoveTask}
+              canAssignTasks={canAssignTasks}
+              canDeleteTasks={canDeleteTask}
+            />
+          </div>
         </div>
         <div
           id={`${viewId}-panel-calendar`}
@@ -1095,7 +1672,7 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
             members={members}
             now={now}
             onEdit={edit}
-            onAddTask={(dueDate) => createTask('todo', dueDate)}
+            onAddTask={canCreateTasks ? (dueDate) => createTask('todo', dueDate) : undefined}
             busy={saving}
           />
         </div>
@@ -1105,10 +1682,10 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
           aria-labelledby={`${viewId}-tab-milestones`}
           hidden={view !== 'milestones'}
         >
-          {view === 'milestones' && <ProjectMilestones projectId={projectId} />}
+          {view === 'milestones' && <ProjectMilestones projectId={projectId} tasks={board.tasks} />}
         </div>
       </div>
-      {/* ---- Section: Task Modal ---- */}
+
       {editing && (
         <TaskModal
           task={editing.task}
@@ -1120,8 +1697,17 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
           onDelete={deleteTask}
           onArchive={archiveTask}
           onClose={() => {
-            if (!lock.current) setEditing(null);
+            if (!lock.current) {
+              setEditing(null);
+            }
           }}
+          canEditContent={canEditModalContent}
+          canAssign={canAssignTasks}
+          canDelete={canDeleteTask(editing.task)}
+          canSave={
+            canEditModalContent ||
+            Boolean(editing.task && canAssignTasks)
+          }
         />
       )}
     </section>
