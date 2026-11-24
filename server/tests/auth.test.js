@@ -33,7 +33,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const User = require('../models/User');
-const { signToken, verifyToken } = require('../middleware/auth');
 const {
   signToken,
   verifyToken,
