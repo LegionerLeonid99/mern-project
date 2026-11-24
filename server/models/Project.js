@@ -79,6 +79,28 @@ const projectSchema = new mongoose.Schema(
           default: 'member',
         },
         invitedAt: { type: Date, default: Date.now },
+
+        // SPRINT 3 - Secure invitation token storage.
+        // Store only the SHA-256 hash, never the original token.
+        tokenHash: {
+          type: String,
+          default: null,
+          select: false,
+        },
+
+        // SPRINT 3 - Invitations become invalid after this date.
+        expiresAt: {
+          type: Date,
+          default: null,
+        },
+
+        // SPRINT 3 - Record the authenticated user who sent the invitation.
+        // Supports invitation accountability and future audit logging.
+        invitedBy: {
+          type: String,
+          default: null,
+        },
+
         _id: false,
       },
     ],
@@ -95,6 +117,15 @@ const projectSchema = new mongoose.Schema(
 // Every query looks for projects by member email (and archived / order),
 // so this index makes those lookups quick.
 projectSchema.index({ 'members.email': 1, archived: 1, order: 1 });
+
+// SPRINT 3 - Support efficient membership lookups using authenticated user IDs.
+projectSchema.index({ 'members.userId': 1 });
+
+// SPRINT 3 - Support efficient secure invitation lookups.
+projectSchema.index(
+  { 'inviteDetails.tokenHash': 1 },
+  { sparse: true }
+);
 
 // The placeholder task numbers saved on the project itself (used until a Task model exists).
 projectSchema.methods.getPlaceholderCounts = function () {

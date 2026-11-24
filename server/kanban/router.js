@@ -1,8 +1,22 @@
 const express = require('express');
 const mongoose = require('mongoose');
-const { DELIVERABLES, STAGE_LABELS, taskFields, deliverableLinks } = require('./validation');
-const Project = require('../models/Project');
+const {
+  DELIVERABLES,
+  STAGE_LABELS,
+  taskFields,
+  deliverableLinks,
+  milestoneFields,
+  commentFields,
+} = require('./validation');
 const { logActivity } = require('../utils/activityLog');
+
+// SPRINT 3 - Authentication and Role-Based Access Control.
+const { requireAuth } = require('../middleware/auth');
+const {
+  hasPermission,
+  getPermissions,
+  requirePermission,
+} = require('../middleware/projectPermissions');
 
 const DEMO_ACTOR = { email: 'demo@example.com', name: 'Demo User' };
 
@@ -10,44 +24,58 @@ function actorFromReq(req) {
   return req.user ? { email: req.user.email, name: req.user.name } : DEMO_ACTOR;
 }
 
-// Projects are referenced by id (String) everywhere in this router, so the
-// name has to be looked up for display — but a project name doesn't
-// change the rest of the request, and a lookup failure shouldn't ever
-// break a task save, so this (and logTaskActivity below) always run
-// fire-and-forget, after the response has already been sent.
-async function resolveProjectName(projectId) {
-  if (!mongoose.isValidObjectId(projectId)) return projectId;
-  try {
-    const project = await Project.findById(projectId).select('name').lean();
-    return project?.name || projectId;
-  } catch {
-    return projectId;
-  }
+// Check permissions using the authenticated project member attached to req.
+function canPerform(req, permission) {
+  return hasPermission(req.currentMember?.role, permission);
 }
 
-async function logTaskActivity(req, verb, task, { detail = '' } = {}) {
-  // Guards against the REAL mongoose connection state, not this router's
-  // injectable isReady() (router.test.js stubs that to true with no real
-  // database behind it — without this check, Project.findById below would
-  // buffer forever against a connection that doesn't exist).
-  if (mongoose.connection.readyState !== 1) return;
-  try {
-    const actor = actorFromReq(req);
-    const projectName = await resolveProjectName(req.params.projectId);
-    await logActivity({
-      projectId: req.params.projectId,
-      projectName,
-      verb,
-      targetType: 'task',
-      targetId: String(task._id || task.id),
-      targetTitle: task.title,
-      detail,
-      actorEmail: actor.email,
-      actorName: actor.name,
-    });
-  } catch (err) {
-    console.error('Failed to log task activity:', err.message);
+// Return permission errors using the Kanban response format.
+function forbidden(res, message) {
+  return res.status(403).json({ error: message });
+}
+
+// Match a user's membership record by userId first, falling back to normalised email
+// so seeded or pre-migration memberships without userId continue to work safely.
+function findProjectMember(project, user) {
+  if (!project || !Array.isArray(project.members) || !user) return null;
+  const userId = user._id ? String(user._id) : null;
+  const email = user.email ? user.email.trim().toLowerCase() : null;
+  return (
+    project.members.find(
+      (member) =>
+        (userId && member.userId && String(member.userId) === userId) ||
+        (email && member.email && member.email.trim().toLowerCase() === email),
+    ) || null
+  );
+}
+
+// Collect all valid assignee identifiers belonging to the authenticated user within a project.
+function assignmentKeys(project, user) {
+  const member = findProjectMember(project, user);
+  if (!member) return [];
+  const userId = user._id ? String(user._id) : null;
+  const keys = [userId, member.userId && String(member.userId), user.email, member.email];
+  // Older Tasks Items records may store a unique member display name as the assignee.
+  if (member.name && project.members.filter(({ name }) => name === member.name).length === 1) {
+    keys.push(member.name);
   }
+  return [...new Set(keys.filter(Boolean))];
+}
+
+// Only allow assignments to registered members of this project (by userId, email, or unique legacy name).
+// Unassigned tasks (null) remain supported.
+function isValidAssignee(project, assigneeUserId) {
+  if (assigneeUserId === null) return true;
+  const target = String(assigneeUserId).trim();
+  const targetLower = target.toLowerCase();
+  return project.members.some(
+    (member) =>
+      (member.userId && String(member.userId) === target) ||
+      (member.email && member.email.trim().toLowerCase() === targetLower) ||
+      (member.name &&
+        member.name === target &&
+        project.members.filter(({ name }) => name === member.name).length === 1),
+  );
 }
 
 // Dependency injection lets the HTTP contract be tested without writing to the team's database.
@@ -60,103 +88,242 @@ function createKanbanRouter({
   isReady = () => mongoose.connection.readyState === 1,
 }) {
   const router = express.Router({ mergeParams: true });
+
+  // Resolve project name for fire-and-forget activity logging after responses are sent.
+  async function resolveProjectName(projectId) {
+    if (!mongoose.isValidObjectId(projectId)) return projectId;
+    try {
+      const project = await Project.findById(projectId).select('name').lean();
+      return project?.name || projectId;
+    } catch {
+      return projectId;
+    }
+  }
+
+  async function logTaskActivity(req, verb, task, { detail = '' } = {}) {
+    // Guard against the real mongoose connection state so unit tests without a DB never buffer.
+    if (mongoose.connection.readyState !== 1) return;
+    try {
+      const actor = actorFromReq(req);
+      const projectName = req.project?.name || (await resolveProjectName(req.params.projectId));
+      await logActivity({
+        projectId: req.params.projectId,
+        projectName,
+        verb,
+        targetType: 'task',
+        targetId: String(task._id || task.id),
+        targetTitle: task.title,
+        detail,
+        actorEmail: actor.email,
+        actorName: actor.name,
+      });
+    } catch (err) {
+      console.error('Failed to log task activity:', err.message);
+    }
+  }
+
   router.use((req, res, next) => {
-    if (!req.params.projectId?.trim() || req.params.projectId.length > 200)
+    if (!req.params.projectId?.trim() || req.params.projectId.length > 200) {
       return res.status(400).json({ error: 'Invalid project ID.' });
-    if (!isReady())
-      return res.status(503).json({ error: 'Database is unavailable. Please try again later.' });
-    next();
-  });
-  router.param('taskId', (req, res, next, id) => {
-    if (!/^[a-f\d]{24}$/i.test(id)) return res.status(400).json({ error: 'Invalid task ID.' });
-    next();
-  });
-  router.param('milestoneId', (req, res, next, id) => {
-    if (!/^[a-f\d]{24}$/i.test(id)) return res.status(400).json({ error: 'Invalid milestone ID.' });
-    next();
-  });
-  router.param('commentId', (req, res, next, id) => {
-    if (!mongoose.isObjectIdOrHexString(id)) return res.status(400).json({ error: 'Invalid comment ID.' });
+    }
+    if (!isReady()) {
+      return res.status(503).json({
+        error: 'Database is unavailable. Please try again later.',
+      });
+    }
     next();
   });
 
-  router.get('/tasks', async (req, res) => {
-    // $ne keeps older tasks visible when they have no archived field.
-    const query = { projectId: req.params.projectId, archived: { $ne: true } };
-    await Task.ensureTaskNumbers(query.projectId);
-    res.json(await Task.find(query).sort({ createdAt: 1 }).lean());
-  });
-  router.post('/tasks', async (req, res) => {
-    const fields = taskFields(req.body);
-    const now = new Date();
-    const task = await Task.create({
-      ...fields,
-      projectId: req.params.projectId,
-      createdDate: now.toISOString().slice(0, 10),
-      contextUpdatedAt: fields.context || fields.contextTool ? now : null,
-    });
-    res.status(201).json(task);
-    logTaskActivity(req, 'created', task);
-  });
-  async function updateTask(res, query, fields, formatTask = (task) => task) {
-    const previous = await Task.findOne(query).lean();
-    if (!previous) return res.status(404).json({ error: 'Task not found in this project.' });
-    if (
-      ('context' in fields && fields.context !== previous.context) ||
-      ('contextTool' in fields && fields.contextTool !== previous.contextTool)
-    )
-      fields.contextUpdatedAt = new Date();
-    const updateQuery = { ...query };
-    if ('archived' in fields) {
-      const wasArchived = previous.archived === true;
-      // Match the state we read so concurrent requests cannot reset the archive timestamp.
-      updateQuery.archived = wasArchived ? true : { $ne: true };
-      if (fields.archived !== wasArchived)
-        fields.archivedAt = fields.archived ? new Date() : null;
+  router.param('taskId', (req, res, next, id) => {
+    if (!/^[a-f\d]{24}$/i.test(id)) {
+      return res.status(400).json({ error: 'Invalid task ID.' });
     }
-    const task = await Task.findOneAndUpdate(
-      updateQuery,
-      { $set: fields },
-      { new: true, runValidators: true },
-    );
-    if (!task) {
-      if ('archived' in fields && await Task.findOne(query).lean())
-        return res.status(409).json({ error: 'Task archive status changed. Reload and try again.' });
-      return res.status(404).json({ error: 'Task no longer exists.' });
+    next();
+  });
+
+  router.param('milestoneId', (req, res, next, id) => {
+    if (!/^[a-f\d]{24}$/i.test(id)) {
+      return res.status(400).json({ error: 'Invalid milestone ID.' });
     }
-    res.json(formatTask(task));
-  }
-  router.patch('/tasks/:taskId', async (req, res) => {
-    const query = { _id: req.params.taskId, projectId: req.params.projectId };
-    return updateTask(res, query, taskFields(req.body, true));
+    next();
+  });
+
+  router.param('commentId', (req, res, next, id) => {
+    if (!mongoose.isObjectIdOrHexString(id)) {
+      return res.status(400).json({ error: 'Invalid comment ID.' });
+    }
+    next();
   });
 
   function membershipQuery(user) {
-    return { $or: [{ 'members.userId': String(user._id) }, { 'members.email': user.email }] };
+    return {
+      $or: [
+        { 'members.userId': String(user._id) },
+        { 'members.email': user.email },
+      ],
+    };
   }
-  async function loadCommentScope(req, res, next) {
+
+  // Personal Calendar endpoints live at /api/projects/personal-calendar/assigned-tasks
+  // and /api/projects/:projectId/assigned-tasks/:taskId, so they run before the
+  // single-project ObjectId membership middleware below.
+  router.get('/assigned-tasks', requireAuth, async (req, res) => {
+    if (req.params.projectId !== 'personal-calendar') {
+      return res.status(404).json({ error: 'Calendar not found.' });
+    }
+    const projects = (await Project.find(membershipQuery(req.user)).sort({ name: 1 }).lean()).filter(
+      (project) => {
+        const member = findProjectMember(project, req.user);
+        if (!member) return false;
+        return member.role ? hasPermission(member.role, 'view_tasks') : true;
+      },
+    );
+    const scopes = projects.map((project) => ({
+      projectId: String(project._id),
+      assigneeUserId: { $in: assignmentKeys(project, req.user) },
+    }));
+    await Promise.all(scopes.map(({ projectId }) => Task.ensureTaskNumbers(projectId)));
+    const tasks = scopes.length
+      ? await Task.find({ archived: { $ne: true }, $or: scopes }).sort({ createdAt: 1 }).lean()
+      : [];
+    res.json({
+      tasks,
+      viewerName: req.user.name,
+      projects: projects.map((project) => {
+        const currentMember = findProjectMember(project, req.user);
+        const role = currentMember?.role || 'member';
+        return {
+          id: String(project._id),
+          name: project.name,
+          permissions: getPermissions(role),
+          members: project.members.map(({ userId, email, name: memberName }) => ({
+            id: userId ? String(userId) : email,
+            email,
+            name: memberName,
+          })),
+        };
+      }),
+    });
+  });
+
+  router.patch('/assigned-tasks/:taskId', requireAuth, async (req, res) => {
     const { projectId, taskId } = req.params;
-    if (!mongoose.isObjectIdOrHexString(projectId))
+    if (!mongoose.isObjectIdOrHexString(projectId)) {
       return res.status(404).json({ error: 'Project not found.' });
+    }
     const project = await Project.findOne({ _id: projectId, ...membershipQuery(req.user) }).lean();
     if (!project) return res.status(404).json({ error: 'Project not found.' });
+
+    const currentMember = findProjectMember(project, req.user);
+    const role = currentMember?.role || 'member';
+    const canEdit =
+      hasPermission(role, 'edit_all_tasks') || hasPermission(role, 'edit_own_tasks');
+    const canAssign = hasPermission(role, 'assign_tasks');
+    if (!canEdit && !canAssign) {
+      return forbidden(res, 'You do not have permission to edit or assign tasks.');
+    }
+
+    const keys = assignmentKeys(project, req.user);
+    const fields = taskFields(req.body, true);
+    if ('archived' in fields) {
+      return res.status(400).json({ error: 'Use the project board to archive tasks.' });
+    }
+    if ('assigneeUserId' in fields) {
+      if (!canAssign) {
+        return forbidden(res, 'You do not have permission to change task assignments.');
+      }
+      if (!isValidAssignee(project, fields.assigneeUserId)) {
+        return res.status(400).json({
+          error: 'The assignee must be a registered member of this project.',
+        });
+      }
+    }
+
+    const query = {
+      _id: taskId,
+      projectId,
+      archived: { $ne: true },
+      assigneeUserId: { $in: keys },
+    };
+    const previous = await Task.findOne(query).lean();
+    if (!previous) return res.status(404).json({ error: 'Task not found in this project.' });
+
+    if (
+      ('context' in fields && fields.context !== previous.context) ||
+      ('contextTool' in fields && fields.contextTool !== previous.contextTool)
+    ) {
+      fields.contextUpdatedAt = new Date();
+    }
+
+    const task = await Task.findOneAndUpdate(
+      query,
+      { $set: fields },
+      { new: true, runValidators: true },
+    );
+    if (!task) return res.status(404).json({ error: 'Task no longer exists.' });
+
+    const record = task.toObject?.() ?? task;
+    res.json({
+      ...record,
+      assignedToViewer: keys.includes(record.assigneeUserId),
+    });
+
+    if (fields.status && fields.status !== previous.status) {
+      if (fields.status === 'done') logTaskActivity(req, 'marked_done', record);
+      else {
+        logTaskActivity(req, 'moved', record, {
+          detail: STAGE_LABELS[fields.status] || fields.status,
+        });
+      }
+    }
+    if (fields.description !== undefined && fields.description !== previous.description) {
+      logTaskActivity(req, 'updated_description', record);
+    }
+  });
+
+  // Task comments — scoped to authenticated members of the project (returns 404 to outsiders).
+  async function loadCommentScope(req, res, next) {
+    const { projectId, taskId } = req.params;
+    if (!mongoose.isObjectIdOrHexString(projectId)) {
+      return res.status(404).json({ error: 'Project not found.' });
+    }
+    const project = await Project.findOne({ _id: projectId, ...membershipQuery(req.user) }).lean();
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+    const member = findProjectMember(project, req.user);
+    if (member?.role && !hasPermission(member.role, 'view_tasks')) {
+      return forbidden(res, 'You do not have permission to view task comments.');
+    }
     const task = await Task.findOne({ _id: taskId, projectId }).lean();
     if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
     req.commentScope = { projectId, taskId };
     req.commentMembers = project.members;
     next();
   }
+
   function commentResponse(comment, user) {
     const { _id, authorId, authorName, text, mentions, createdAt, editedAt } = comment;
-    return { id: String(_id), authorName, text, mentions, createdAt, editedAt, mine: authorId === String(user._id) };
+    return {
+      id: String(_id),
+      authorName,
+      text,
+      mentions,
+      createdAt,
+      editedAt,
+      mine: authorId === String(user._id),
+    };
   }
+
   function ownCommentQuery(req) {
     return { ...req.commentScope, _id: req.params.commentId, authorId: String(req.user._id) };
   }
-  router.route('/tasks/:taskId/comments')
+
+  router
+    .route('/tasks/:taskId/comments')
     .all(requireAuth, loadCommentScope)
     .get(async (req, res) => {
-      const comments = await TaskComment.find(req.commentScope).sort({ createdAt: 1, _id: 1 }).lean();
+      const comments = await TaskComment.find(req.commentScope)
+        .sort({ createdAt: 1, _id: 1 })
+        .lean();
       res.json({
         comments: comments.map((comment) => commentResponse(comment, req.user)),
         members: req.commentMembers.map(({ email, name }) => ({ id: email, name })),
@@ -172,7 +339,9 @@ function createKanbanRouter({
       });
       res.status(201).json(commentResponse(comment, req.user));
     });
-  router.route('/tasks/:taskId/comments/:commentId')
+
+  router
+    .route('/tasks/:taskId/comments/:commentId')
     .all(requireAuth, loadCommentScope)
     .patch(async (req, res) => {
       const query = ownCommentQuery(req);
@@ -192,63 +361,217 @@ function createKanbanRouter({
       if (!comment) return res.status(404).json({ error: 'Editable comment not found.' });
       res.status(204).end();
     });
-  function assignmentKeys(project, user) {
-    const userId = String(user._id);
-    const member = project.members.find((item) => item.userId === userId || item.email === user.email);
-    if (!member) return [];
-    const keys = [userId, user.email, member.email];
-    // Older Tasks Items records use the member's display name as the assignee.
-    if (member.name && project.members.filter(({ name }) => name === member.name).length === 1)
-      keys.push(member.name);
-    return [...new Set(keys.filter(Boolean))];
-  }
-  router.get('/assigned-tasks', requireAuth, async (req, res) => {
-    if (req.params.projectId !== 'personal-calendar')
-      return res.status(404).json({ error: 'Calendar not found.' });
-    const projects = await Project.find(membershipQuery(req.user)).sort({ name: 1 }).lean();
-    const scopes = projects.map((project) => ({
-      projectId: String(project._id),
-      assigneeUserId: { $in: assignmentKeys(project, req.user) },
-    }));
-    await Promise.all(scopes.map(({ projectId }) => Task.ensureTaskNumbers(projectId)));
-    const tasks = scopes.length ? await Task.find({ archived: { $ne: true }, $or: scopes })
-      .sort({ createdAt: 1 }).lean() : [];
-    res.json({
-      tasks,
-      viewerName: req.user.name,
-      projects: projects.map(({ _id, name, members }) => ({
-        id: String(_id),
-        name,
-        members: members.map(({ email, name: memberName }) => ({ id: email, name: memberName })),
-      })),
+
+  // SPRINT 3 - Protect every single-project Kanban endpoint below.
+  // Uses the injected Project model so unit tests and production share one path.
+  router.use(requireAuth);
+  router.use(async (req, res, next) => {
+    try {
+      const { projectId } = req.params;
+      if (!mongoose.isValidObjectId(projectId)) {
+        return res.status(400).json({ error: 'Invalid project ID.' });
+      }
+      const project = await Project.findById(projectId);
+      if (!project) {
+        return res.status(404).json({ error: 'Project not found.' });
+      }
+      const currentMember = findProjectMember(project, req.user);
+      if (!currentMember) {
+        return res.status(403).json({ error: 'You are not a member of this project.' });
+      }
+      req.project = project;
+      req.currentMember = currentMember;
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  // SPRINT 3 - All authorised project roles can view non-archived tasks.
+  router.get('/tasks', requirePermission('view_tasks'), async (req, res) => {
+    // $ne keeps older tasks visible when they have no archived field.
+    const query = { projectId: req.params.projectId, archived: { $ne: true } };
+    await Task.ensureTaskNumbers(query.projectId);
+    res.json(await Task.find(query).sort({ createdAt: 1 }).lean());
+  });
+
+  // SPRINT 3 - Observers cannot create tasks.
+  router.post('/tasks', requirePermission('create_tasks'), async (req, res) => {
+    const fields = taskFields(req.body);
+
+    if (fields.assigneeUserId && !canPerform(req, 'assign_tasks')) {
+      return forbidden(res, 'You do not have permission to assign tasks.');
+    }
+
+    if (!isValidAssignee(req.project, fields.assigneeUserId)) {
+      return res.status(400).json({
+        error: 'The assignee must be a registered member of this project.',
+      });
+    }
+
+    const now = new Date();
+    const task = await Task.create({
+      ...fields,
+      projectId: req.params.projectId,
+      createdDate: now.toISOString().slice(0, 10),
+      contextUpdatedAt: fields.context || fields.contextTool ? now : null,
+      ...(fields.archived === true ? { archivedAt: now } : {}),
     });
+
+    res.status(201).json(task);
+    logTaskActivity(req, 'created', task);
   });
-  router.patch('/assigned-tasks/:taskId', requireAuth, async (req, res) => {
-    const { projectId, taskId } = req.params;
-    if (!mongoose.isObjectIdOrHexString(projectId))
-      return res.status(404).json({ error: 'Project not found.' });
-    const project = await Project.findOne({ _id: projectId, ...membershipQuery(req.user) }).lean();
-    if (!project) return res.status(404).json({ error: 'Project not found.' });
-    const keys = assignmentKeys(project, req.user);
+
+  // SPRINT 3 - Enforce task editing permissions alongside archive and priority fields.
+  router.patch('/tasks/:taskId', async (req, res) => {
+    const canEditAll = canPerform(req, 'edit_all_tasks');
+    const canEditOwn = canPerform(req, 'edit_own_tasks');
+    const canAssign = canPerform(req, 'assign_tasks');
+
+    if (!canEditAll && !canEditOwn && !canAssign) {
+      return forbidden(res, 'You do not have permission to edit or assign tasks.');
+    }
+
     const fields = taskFields(req.body, true);
-    if ('archived' in fields)
-      return res.status(400).json({ error: 'Use the project board to archive tasks.' });
-    const query = { _id: taskId, projectId, archived: { $ne: true }, assigneeUserId: { $in: keys } };
-    return updateTask(res, query, fields, (task) => ({
-      ...(task.toObject?.() ?? task),
-      assignedToViewer: keys.includes(task.assigneeUserId),
-    }));
-  });
-  router.delete('/tasks/:taskId', async (req, res) => {
-    const task = await Task.findOneAndDelete({
+    const baseQuery = {
       _id: req.params.taskId,
       projectId: req.params.projectId,
-    });
-    if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
+    };
+
+    const previous = await Task.findOne(baseQuery).lean();
+    if (!previous) {
+      return res.status(404).json({ error: 'Task not found in this project.' });
+    }
+
+    const viewerKeys = assignmentKeys(req.project, req.user);
+    const previousAssignee =
+      previous.assigneeUserId == null ? null : String(previous.assigneeUserId);
+    const isAssignedToCurrentUser =
+      previousAssignee !== null && viewerKeys.includes(previousAssignee);
+
+    // Identify only fields that have actually changed.
+    const changedFields = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === 'archived') {
+        const wasArchived = previous.archived === true;
+        if (value !== wasArchived) {
+          changedFields.archived = value;
+          changedFields.archivedAt = value ? new Date() : null;
+        }
+        continue;
+      }
+      const previousValue = previous[key] ?? null;
+      const nextValue = value ?? null;
+      if (nextValue !== previousValue) {
+        changedFields[key] = value;
+      }
+    }
+
+    const assignmentChanged = Object.hasOwn(changedFields, 'assigneeUserId');
+    const contentChanged = Object.keys(changedFields).some((key) => key !== 'assigneeUserId');
+
+    if (contentChanged && !canEditAll && !(canEditOwn && isAssignedToCurrentUser)) {
+      return forbidden(res, 'You can only edit the content of tasks assigned to you.');
+    }
+
+    if (assignmentChanged) {
+      if (!canAssign) {
+        return forbidden(res, 'You do not have permission to change task assignments.');
+      }
+      if (!isValidAssignee(req.project, changedFields.assigneeUserId)) {
+        return res.status(400).json({
+          error: 'The assignee must be a registered member of this project.',
+        });
+      }
+    }
+
+    // If nothing changed (including repeated archive: true), return the existing task unchanged.
+    if (!assignmentChanged && !contentChanged) {
+      return res.json(previous);
+    }
+
+    if (
+      Object.hasOwn(changedFields, 'context') ||
+      Object.hasOwn(changedFields, 'contextTool')
+    ) {
+      changedFields.contextUpdatedAt = new Date();
+    }
+
+    const updateQuery = { ...baseQuery };
+    if ('archived' in fields) {
+      const wasArchived = previous.archived === true;
+      updateQuery.archived = wasArchived ? true : { $ne: true };
+    }
+
+    if (!canEditAll && contentChanged) {
+      updateQuery.assigneeUserId = previous.assigneeUserId;
+    } else if (assignmentChanged) {
+      updateQuery.assigneeUserId = previousAssignee;
+    }
+
+    const task = await Task.findOneAndUpdate(
+      updateQuery,
+      { $set: changedFields },
+      { new: true, runValidators: true },
+    );
+
+    if (!task) {
+      if ('archived' in fields && (await Task.findOne(baseQuery).lean())) {
+        return res.status(409).json({
+          error: 'Task archive status changed. Reload and try again.',
+        });
+      }
+      return res.status(409).json({
+        error:
+          'The task has changed or is no longer available to you. Refresh the board and try again.',
+      });
+    }
+
+    res.json(task);
+
+    if (changedFields.status && changedFields.status !== previous.status) {
+      if (changedFields.status === 'done') logTaskActivity(req, 'marked_done', task);
+      else {
+        logTaskActivity(req, 'moved', task, {
+          detail: STAGE_LABELS[changedFields.status] || changedFields.status,
+        });
+      }
+    }
+    if (Object.hasOwn(changedFields, 'description')) {
+      logTaskActivity(req, 'updated_description', task);
+    }
+  });
+
+  // SPRINT 3 - Owners and Project Managers can delete any task; Contributors only their own.
+  router.delete('/tasks/:taskId', async (req, res) => {
+    const canDeleteAll = canPerform(req, 'delete_tasks');
+    const canDeleteOwn = canPerform(req, 'delete_own_tasks');
+
+    if (!canDeleteAll && !canDeleteOwn) {
+      return forbidden(res, 'You do not have permission to delete tasks.');
+    }
+
+    const query = {
+      _id: req.params.taskId,
+      projectId: req.params.projectId,
+    };
+
+    if (!canDeleteAll) {
+      query.assigneeUserId = { $in: assignmentKeys(req.project, req.user) };
+    }
+
+    const task = await Task.findOneAndDelete(query);
+    if (!task) {
+      return res.status(404).json({
+        error: 'Task not found or you do not have permission to delete it.',
+      });
+    }
+
     res.status(204).end();
   });
 
-  router.get('/deliverables', async (req, res) => {
+  // SPRINT 3 - Authorised project members can view deliverables.
+  router.get('/deliverables', requirePermission('view_project'), async (req, res) => {
     const saved = await Deliverable.find({ projectId: req.params.projectId }).lean();
     res.json(
       DELIVERABLES.map(
@@ -261,9 +584,12 @@ function createKanbanRouter({
       ),
     );
   });
-  router.put('/deliverables/:type', async (req, res) => {
-    if (!DELIVERABLES.includes(req.params.type))
+
+  // SPRINT 3 - Contributors, Project Managers, and Owners can edit deliverable links; Observers are read-only.
+  router.put('/deliverables/:type', requirePermission('edit_deliverables'), async (req, res) => {
+    if (!DELIVERABLES.includes(req.params.type)) {
       return res.status(400).json({ error: 'Invalid deliverable type.' });
+    }
     const links = deliverableLinks(req.body);
     const query = { projectId: req.params.projectId, type: req.params.type };
     const group = await Deliverable.findOneAndUpdate(
@@ -273,13 +599,19 @@ function createKanbanRouter({
     );
     res.json(group);
   });
+
+  // Milestones CRUD (protected by project membership and RBAC).
   async function milestoneTasks(projectId, ids) {
     if (!ids.length) return new Map();
     const tasks = await Task.find({ projectId, _id: { $in: ids } }).sort({ createdAt: 1 }).lean();
-    return new Map(tasks.map(({ _id, title, status, archived }) => [
-      String(_id), { _id, title, status, archived: archived === true },
-    ]));
+    return new Map(
+      tasks.map(({ _id, title, status, archived }) => [
+        String(_id),
+        { _id, title, status, archived: archived === true },
+      ]),
+    );
   }
+
   async function validateMilestoneLinks(projectId, fields) {
     if (!fields.taskIds) return null;
     const tasks = await milestoneTasks(projectId, fields.taskIds);
@@ -290,19 +622,23 @@ function createKanbanRouter({
     }
     return tasks;
   }
+
   function withLinkedTasks(milestone, tasks) {
-    // Resolve links from current project tasks, including when another endpoint deletes a task.
-    const linkedTasks = (milestone.taskIds ?? []).map((id) => tasks.get(String(id))).filter(Boolean);
+    const linkedTasks = (milestone.taskIds ?? [])
+      .map((id) => tasks.get(String(id)))
+      .filter(Boolean);
     return { ...milestone, taskIds: linkedTasks.map(({ _id }) => _id), linkedTasks };
   }
-  router.get('/milestones', async (req, res) => {
+
+  router.get('/milestones', requirePermission('view_tasks'), async (req, res) => {
     const { projectId } = req.params;
     const milestones = await Milestone.find({ projectId }).sort({ createdAt: 1 }).lean();
     const ids = [...new Set(milestones.flatMap(({ taskIds = [] }) => taskIds.map(String)))];
     const tasks = await milestoneTasks(projectId, ids);
     res.json(milestones.map((milestone) => withLinkedTasks(milestone, tasks)));
   });
-  router.post('/milestones', async (req, res) => {
+
+  router.post('/milestones', requirePermission('create_tasks'), async (req, res) => {
     const fields = milestoneFields(req.body);
     const tasks = await validateMilestoneLinks(req.params.projectId, fields);
     const milestone = await Milestone.create({
@@ -313,7 +649,8 @@ function createKanbanRouter({
     const record = milestone.toObject?.() ?? milestone;
     res.status(201).json(withLinkedTasks(record, tasks ?? new Map()));
   });
-  router.put('/milestones/:milestoneId', async (req, res) => {
+
+  router.put('/milestones/:milestoneId', requirePermission('create_tasks'), async (req, res) => {
     const fields = milestoneFields(req.body, true);
     const query = { _id: req.params.milestoneId, projectId: req.params.projectId };
     const tasks = await validateMilestoneLinks(query.projectId, fields);
@@ -324,29 +661,44 @@ function createKanbanRouter({
     );
     if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
     const record = milestone.toObject?.() ?? milestone;
-    res.json(withLinkedTasks(record, tasks ?? await milestoneTasks(query.projectId, record.taskIds ?? [])));
+    res.json(
+      withLinkedTasks(
+        record,
+        tasks ?? (await milestoneTasks(query.projectId, record.taskIds ?? [])),
+      ),
+    );
   });
-  router.delete('/milestones/:milestoneId', async (req, res) => {
-    const milestone = await Milestone.findOneAndDelete({
-      _id: req.params.milestoneId,
-      projectId: req.params.projectId,
-    });
-    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
-    res.status(204).end();
-  });
+
+  router.delete(
+    '/milestones/:milestoneId',
+    requirePermission('create_tasks'),
+    async (req, res) => {
+      const milestone = await Milestone.findOneAndDelete({
+        _id: req.params.milestoneId,
+        projectId: req.params.projectId,
+      });
+      if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+      res.status(204).end();
+    },
+  );
+
   router.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
+
     const status =
-      error.status || (error.name === 'ValidationError' ? 400 : error.code === 11000 ? 409 : 500);
+      error.status ||
+      (error.name === 'ValidationError' ? 400 : error.code === 11000 ? 409 : 500);
+
     res.status(status).json({
       error:
         status === 500
           ? 'Could not save or load Kanban data. Please try again.'
           : status === 409
-            ? 'Data changed while saving. Reload and try again.'
+            ? error.message || 'Data changed while saving. Reload and try again.'
             : error.message,
     });
   });
+
   return router;
 }
 

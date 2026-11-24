@@ -49,8 +49,7 @@ const pages = {
 }
 
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
-const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'members', 'invitations', 'activity'])
-const selfPaddedPages = new Set(['home', 'projects', 'archived', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
+const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
 
 function resolvePageKey(fallback = 'home') {
   const raw = window.location.hash.slice(1)

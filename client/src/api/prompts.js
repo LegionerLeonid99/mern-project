@@ -18,7 +18,7 @@ export async function loadAllPrompts(signal) {
     response = await fetch(`${API_URL}/api/prompts`, { headers: authHeaders(), signal });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    throw new Error('Could not reach the server. Is it running?');
+    throw new Error('Could not reach the server. Is it running?', { cause: error });
   }
   const json = await response.json();
   if (!json.ok) throw new Error(json.error);

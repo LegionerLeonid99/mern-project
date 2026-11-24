@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
 import KanbanPage, { KanbanHeading } from './KanbanPage.jsx';
-import { demoProject } from '../utils/kanban.js';
 import { recordProjectVisit } from '../utils/recentProjects.js';
 
 const API_BASE = (
@@ -9,8 +8,6 @@ const API_BASE = (
   import.meta.env.VITE_API_URL ||
   'http://localhost:5001'
 ).replace(/\/$/, '');
-
-const fallbackProject = demoProject();
 
 function readStoredProjectId() {
   try {
@@ -22,9 +19,21 @@ function readStoredProjectId() {
 
 function writeActiveProject(project) {
   if (!project) return;
+
   try {
     localStorage.setItem('activeProjectId', project.id);
     localStorage.setItem('activeProjectName', project.name);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// SPRINT 3 - Remove stale project selections when the
+// authenticated user does not belong to any active projects.
+function clearActiveProject() {
+  try {
+    localStorage.removeItem('activeProjectId');
+    localStorage.removeItem('activeProjectName');
   } catch {
     // ignore storage errors
   }
@@ -34,30 +43,42 @@ export default function KanbanDemo() {
   const [projects, setProjects] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState(readStoredProjectId);
+  const [error, setError] = useState('');
 
   const loadProjects = useCallback(async (signal) => {
     try {
+      setError('');
+
       const response = await fetch(`${API_BASE}/api/projects`, {
         headers: authHeaders(),
         signal,
       });
+
       const json = await response.json();
+
       if (!response.ok || !json.ok || !Array.isArray(json.data)) {
-        setProjects([]);
-        setLoaded(true);
-        return;
+        throw new Error(json.error || 'Could not load your projects.');
       }
+
+      if (signal?.aborted) return;
+
       const list = json.data;
       setProjects(list);
+
       if (list.length > 0) {
         const storedId = readStoredProjectId();
         const matched = list.find((p) => p.id === storedId) || list[0];
         writeActiveProject(matched);
         setSelectedId(matched.id);
+      } else {
+        clearActiveProject();
+        setSelectedId('');
       }
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (err.name === 'AbortError' || signal?.aborted) return;
       setProjects([]);
+      setSelectedId('');
+      setError(err.message || 'Could not load your projects.');
     } finally {
       if (!signal?.aborted) setLoaded(true);
     }
@@ -65,23 +86,36 @@ export default function KanbanDemo() {
 
   useEffect(() => {
     const controller = new AbortController();
+
     queueMicrotask(() => {
-      if (!controller.signal.aborted) loadProjects(controller.signal);
+      if (!controller.signal.aborted) {
+        loadProjects(controller.signal);
+      }
     });
+
     return () => controller.abort();
   }, [loadProjects]);
 
   useEffect(() => {
-    const onProjectsRefresh = () => loadProjects();
-    const onActiveProjectSync = () => {
-      const id = readStoredProjectId();
-      if (id) setSelectedId(id);
+    let refreshController;
+
+    const onProjectsRefresh = () => {
+      refreshController?.abort();
+      refreshController = new AbortController();
+      loadProjects(refreshController.signal);
     };
+
+    const onActiveProjectSync = () => {
+      setSelectedId(readStoredProjectId());
+    };
+
     window.addEventListener('projectschange', onProjectsRefresh);
     window.addEventListener('activeprojectchange', onActiveProjectSync);
     window.addEventListener('storage', onActiveProjectSync);
     window.addEventListener('hashchange', onActiveProjectSync);
+
     return () => {
+      refreshController?.abort();
       window.removeEventListener('projectschange', onProjectsRefresh);
       window.removeEventListener('activeprojectchange', onActiveProjectSync);
       window.removeEventListener('storage', onActiveProjectSync);
@@ -92,6 +126,7 @@ export default function KanbanDemo() {
   const handleSelectProject = (id) => {
     const picked = projects.find((p) => p.id === id);
     if (!picked) return;
+    writeActiveProject(picked);
     recordProjectVisit(picked.id, picked.name);
     setSelectedId(picked.id);
   };
@@ -107,37 +142,70 @@ export default function KanbanDemo() {
     );
   }
 
-  // No real projects to show a board for yet — this used to fall through to
-  // a fake demo project/board, which looked like real content to a brand-new
-  // account. Point them at creating a project instead of faking one.
-  if (projects.length === 0) {
+  if (error) {
     return (
       <section className="prototype-kanban" aria-label="Kanban Board">
-        <h2 className="kanban-page-title">Kanban Board</h2>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '48px 24px', textAlign: 'center' }}>
-          <p style={{ margin: 0, fontSize: 14.5, color: 'var(--text)' }}>
-            You don't have a project yet, so there's no board to show.
-          </p>
+        <KanbanHeading showBreadcrumb />
+        <p role="alert" className="my-3 text-sm text-red-500">
+          {error}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoaded(false);
+            loadProjects();
+          }}
+          className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm text-[var(--text)]"
+        >
+          Try again
+        </button>
+      </section>
+    );
+  }
+
+  const activeDbProject = projects.find((p) => p.id === selectedId) || projects[0] || null;
+
+  if (!activeDbProject) {
+    return (
+      <section className="prototype-kanban" aria-label="Kanban Board">
+        <KanbanHeading showBreadcrumb />
+        <p className="my-3 text-sm text-[var(--text)]">
+          You do not have any active projects yet. Create a project or accept a project invitation
+          to access its Kanban board.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3">
           <a
             href="#projects"
-            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-            style={{ display: 'inline-flex', alignItems: 'center', padding: '8px 16px', borderRadius: 8, background: 'var(--accent)', color: '#fff', fontSize: 13.5, fontWeight: 600, textDecoration: 'none' }}
+            className="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
           >
-            Create a project
+            View Projects
+          </a>
+          <a
+            href="#invitations"
+            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm text-[var(--text)]"
+          >
+            View Invitations
           </a>
         </div>
       </section>
     );
   }
 
-  const activeDbProject = projects.find((p) => p.id === selectedId) || projects[0] || null;
-  const activeProjectId = activeDbProject ? activeDbProject.id : fallbackProject.id;
-  const activeProjectName = activeDbProject ? activeDbProject.name : fallbackProject.name;
+  const activeProjectId = activeDbProject.id;
+  const activeProjectName = activeDbProject.name;
+  const permissions = Array.isArray(activeDbProject.permissions) ? activeDbProject.permissions : [];
+  const currentUserRole = activeDbProject.currentUserRole || '';
 
-  const projectMembers = (activeDbProject?.members || []).map((m) => ({
-    id: m.email || m.name,
-    name: m.name,
-  }));
+  const projectMembers = (activeDbProject.members || [])
+    .filter((member) => member.userId || member.email || member.name)
+    .map((member) => ({
+      id: String(member.userId || member.email || member.name),
+      userId: member.userId ? String(member.userId) : '',
+      name: member.name,
+      email: member.email,
+      role: member.role,
+    }));
+
   return (
     <KanbanPage
       projectId={activeProjectId}
@@ -145,6 +213,8 @@ export default function KanbanDemo() {
       members={projectMembers}
       projects={projects}
       onSelectProject={handleSelectProject}
+      permissions={permissions}
+      currentUserRole={currentUserRole}
       showBreadcrumb
     />
   );

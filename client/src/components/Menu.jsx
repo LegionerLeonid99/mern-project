@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 import { authHeaders, clearSession, fetchMe, getSession } from "../api/auth";
@@ -123,7 +123,7 @@ const logOutIcon = (
 
 const dashboardNavItems = [
     { id: "kanban", hash: "#kanban", label: "Kanban Board", icon: projectBoardIcon },
-    { id: "tasksitems", hash: "#tasksitems", label: "Tasks Items", icon: tasksItemsIcon },
+    { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
     { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
     { id: "allprompts", hash: "#allprompts", label: "Prompt Library", icon: promptsIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
@@ -177,47 +177,110 @@ function Menu() {
     const [active, setActive] = useState(() => HASH_TO_ACTIVE[getHashKey()] || "home");
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
-    // GET /api/projects now returns only this account's own projects, so an
-    // empty list here genuinely means "no projects yet" rather than a
-    // loading state — starts empty rather than showing placeholder demo
-    // projects while the real list loads.
     const [allProjects, setAllProjects] = useState([]);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
+    const projectOpenedRef = useRef(false);
     const [projectTab, setProjectTab] = useState("home");
     const [prefs, updatePrefs] = usePreferences();
-    const [session, setSession] = useState(getSession); // signed-in user, or null
+    const [session, setSession] = useState(getSession);
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
-    const projectsList = sortAndLimitRecentProjects(allProjects, MAX_SIDEBAR_PROJECTS, visitMap);
 
-    const loadSidebarProjects = useCallback(async (signal) => {
-        try {
-            const response = await fetch(`${API_BASE}/api/projects`, {
-                headers: authHeaders(),
-                signal,
-            });
-            const json = await response.json();
-            if (response.ok && json.ok && Array.isArray(json.data)) {
-                // An empty array here is a real answer (this account has no
-                // projects yet), not a sign to fall back to demo data.
-                setAllProjects(
-                    json.data.map((p) => ({
-                        id: p.id,
-                        name: p.name,
-                        badge: (p.name || "P").trim()[0].toUpperCase(),
-                        lastVisitedAt: p.lastVisitedAt,
-                        createdAt: p.createdAt,
-                    }))
-                );
-            }
-        } catch (err) {
-            if (err.name !== "AbortError") {
-                // Server offline or unreachable: keep whatever list is
-                // already showing rather than guess with demo data.
+    const projectsList = sortAndLimitRecentProjects(allProjects, visitMap, MAX_SIDEBAR_PROJECTS);
+
+    const syncSelectedProject = useCallback((projects) => {
+        const key = getHashKey();
+        if (
+            [
+                "",
+                "home",
+                "archived",
+                "allprompts",
+                "tasksitems",
+                "tasksdone",
+                "invitations",
+                "activity",
+                "personalcalendar",
+                "preferences",
+                "login",
+            ].includes(key) ||
+            (key === "projects" && !projectOpenedRef.current)
+        ) {
+            setSelectedProject(null);
+            return;
+        }
+        if (
+            !["kanban", "members", "tasksdue"].includes(key) &&
+            !(key === "projects" && projectOpenedRef.current)
+        ) {
+            return;
+        }
+        if (key === "tasksdue") {
+            try {
+                if (sessionStorage.getItem("kardexProjectCalendar") !== "1") {
+                    setSelectedProject(null);
+                    return;
+                }
+            } catch {
+                setSelectedProject(null);
+                return;
             }
         }
+        let projectId = "";
+        try {
+            projectId = localStorage.getItem("activeProjectId") || "";
+        } catch {
+            // Storage may be disabled; leave the sidebar on its existing state.
+        }
+        if (!projectId) {
+            setSelectedProject(null);
+            return;
+        }
+        const project = projects.find((p) => String(p.id) === String(projectId));
+        setSelectedProject(project || null);
+        if (project) {
+            const query = window.location.hash.split("?")[1];
+            const view = new URLSearchParams(query).get("view");
+            setProjectTab(
+                key === "members"
+                    ? "members"
+                    : key === "tasksdue" || (key === "kanban" && view === "calendar")
+                      ? "calendar"
+                      : "home",
+            );
+        }
     }, []);
+
+    const loadSidebarProjects = useCallback(
+        async (signal) => {
+            try {
+                const response = await fetch(`${API_BASE}/api/projects`, {
+                    headers: authHeaders(),
+                    signal,
+                });
+                const json = await response.json();
+                if (!response.ok || !json.ok || !Array.isArray(json.data)) {
+                    throw new Error(json.error || "Could not load projects.");
+                }
+                const projects = json.data.map((p) => ({
+                    id: p.id || p._id,
+                    name: p.name,
+                    badge: (p.name || "P").trim()[0].toUpperCase(),
+                    lastVisitedAt: p.lastVisitedAt,
+                    createdAt: p.createdAt,
+                }));
+                setAllProjects(projects);
+                syncSelectedProject(projects);
+            } catch (error) {
+                if (error.name !== "AbortError") {
+                    setAllProjects([]);
+                    setSelectedProject(null);
+                }
+            }
+        },
+        [syncSelectedProject],
+    );
 
     useEffect(() => {
         const controller = new AbortController();
@@ -228,51 +291,62 @@ function Menu() {
     }, [loadSidebarProjects]);
 
     useEffect(() => {
-        const onProjectsRefresh = () => loadSidebarProjects();
-        const onVisitsRefresh = () => setVisitMap(getProjectVisitMap());
+        const onRefresh = () => loadSidebarProjects();
+        const onProjectVisit = () => {
+            setVisitMap(getProjectVisitMap());
+            const key = getHashKey();
+            if (["projects", "kanban", "members", "tasksdue"].includes(key)) {
+                projectOpenedRef.current = true;
+                const query = window.location.hash.split("?")[1];
+                const view = new URLSearchParams(query).get("view");
+                setProjectTab(
+                    key === "members"
+                        ? "members"
+                        : key === "tasksdue" || (key === "kanban" && view === "calendar")
+                          ? "calendar"
+                          : "home",
+                );
+            }
+            loadSidebarProjects();
+        };
         const onHashChange = () => {
             const key = getHashKey();
+            if (
+                [
+                    "",
+                    "home",
+                    "projects",
+                    "archived",
+                    "allprompts",
+                    "tasksitems",
+                    "tasksdone",
+                    "invitations",
+                    "activity",
+                    "personalcalendar",
+                    "preferences",
+                    "login",
+                ].includes(key)
+            ) {
+                projectOpenedRef.current = false;
+            }
             const mapped = HASH_TO_ACTIVE[key];
             if (mapped) {
                 setActive(mapped);
             }
-            if (
-                key === "projects" ||
-                key === "archived" ||
-                key === "allprompts" ||
-                key === "" ||
-                key === "home" ||
-                key === "preferences" ||
-                key === "personalcalendar" ||
-                key === "invitations" ||
-                key === "activity"
-            ) {
-                setSelectedProject(null);
-            } else if (key === "kanban") {
-                const query = window.location.hash.split("?")[1];
-                const view = new URLSearchParams(query).get("view");
-                setProjectTab(view === "calendar" ? "calendar" : "home");
-            } else if (key === "members") {
-                setProjectTab("members");
-            } else if (key === "tasksdue") {
-                setProjectTab("calendar");
-            }
             loadSidebarProjects();
         };
         window.addEventListener("hashchange", onHashChange);
-        window.addEventListener("projectschange", onProjectsRefresh);
-        window.addEventListener("projectvisitschange", onVisitsRefresh);
-        window.addEventListener("activeprojectchange", onVisitsRefresh);
+        window.addEventListener("projectschange", onRefresh);
+        window.addEventListener("activeprojectchange", onRefresh);
+        window.addEventListener("projectvisitschange", onProjectVisit);
         return () => {
             window.removeEventListener("hashchange", onHashChange);
-            window.removeEventListener("projectschange", onProjectsRefresh);
-            window.removeEventListener("projectvisitschange", onVisitsRefresh);
-            window.removeEventListener("activeprojectchange", onVisitsRefresh);
+            window.removeEventListener("projectschange", onRefresh);
+            window.removeEventListener("activeprojectchange", onRefresh);
+            window.removeEventListener("projectvisitschange", onProjectVisit);
         };
     }, [loadSidebarProjects]);
 
-    // On load, check a saved token against GET /api/auth/me. This refreshes the
-    // shown user and signs the browser out automatically when the token expired.
     useEffect(() => {
         if (!getSession()?.token) return undefined;
         const controller = new AbortController();
@@ -281,17 +355,31 @@ function Menu() {
                 if (!user) setSession(null);
                 else setSession((s) => (s ? { ...s, user } : s));
             })
-            .catch(() => {}); // offline: keep the locally stored user
+            .catch(() => {});
         return () => controller.abort();
     }, []);
 
     const navigateDashboard = (id, hash) => {
+        projectOpenedRef.current = false;
+        try {
+            sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         setSelectedProject(null);
         setActive(id);
         window.location.hash = hash;
     };
 
     const selectProject = (project) => {
+        projectOpenedRef.current = true;
+        try {
+            localStorage.setItem("activeProjectId", String(project.id));
+            localStorage.setItem("activeProjectName", project.name);
+            sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         recordProjectVisit(project.id, project.name);
         setSelectedProject(project);
         setProjectTab("home");
@@ -300,6 +388,12 @@ function Menu() {
     };
 
     const navigateProjectItem = (item) => {
+        try {
+            if (item.id === "calendar") sessionStorage.setItem("kardexProjectCalendar", "1");
+            else sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         setProjectTab(item.id);
         if (item.id === "calendar" && selectedProject) {
             recordProjectVisit(selectedProject.id, selectedProject.name);
@@ -308,6 +402,16 @@ function Menu() {
     };
 
     const handleBackToProjects = () => {
+        projectOpenedRef.current = false;
+        if (getHashKey() === "projects") {
+            window.location.reload();
+            return;
+        }
+        try {
+            sessionStorage.removeItem("kardexProjectCalendar");
+        } catch {
+            /* storage unavailable */
+        }
         setSelectedProject(null);
         setActive("projects");
         window.location.hash = "#projects";
@@ -334,10 +438,17 @@ function Menu() {
                 collapsed ? "w-14" : "w-64"
             }`}
         >
-            <div className={collapsed ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3" : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"}>
+            <div
+                className={
+                    collapsed
+                        ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3"
+                        : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"
+                }
+            >
                 <a
                     href="#home"
                     onClick={() => {
+                        projectOpenedRef.current = false;
                         setSelectedProject(null);
                         setActive("home");
                     }}
@@ -349,9 +460,12 @@ function Menu() {
                 >
                     <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
                     {!collapsed && (
-                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">
+                            KARDEX
+                        </span>
                     )}
                 </a>
+
                 <button
                     type="button"
                     onClick={() => setCollapsed((c) => !c)}
@@ -473,22 +587,6 @@ function Menu() {
                         >
                             {projectsIcon}
                         </button>
-                        <div className="my-1 border-t border-[var(--border)]" />
-                        {projectsList.map((project) => (
-                            <button
-                                key={project.id}
-                                type="button"
-                                onClick={() => selectProject(project)}
-                                title={project.name}
-                                aria-label={project.name}
-                                className={rowClass(false)}
-                            >
-                                <span className="flex h-5 w-5 items-center justify-center rounded-sm border border-[var(--border)] text-[11px] font-semibold">
-                                    {project.badge}
-                                </span>
-                            </button>
-                        ))}
-                        <div className="my-1 border-t border-[var(--border)]" />
                         {dashboardNavItems.map((item) => (
                             <button
                                 key={item.id}
@@ -514,41 +612,35 @@ function Menu() {
                             {homeIcon}
                             Home
                         </button>
-
                         <div>
-                            <div
-                                className={`flex items-center transition-colors ${
-                                    active === "projects"
-                                        ? "bg-[var(--accent-bg)] text-[var(--accent)]"
-                                        : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
-                                }`}
-                            >
+                            <div className="flex items-center">
                                 <button
                                     type="button"
                                     onClick={() => navigateDashboard("projects", "#projects")}
                                     aria-current={active === "projects" ? "page" : undefined}
-                                    className="flex min-h-9 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-sm font-[450] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    className={rowClass(active === "projects")}
                                 >
                                     {projectsIcon}
-                                    <span className="truncate">Projects</span>
+                                    <span className="flex-1 text-left">Projects</span>
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setProjectsOpen((o) => !o)}
+                                    aria-label={projectsOpen ? "Collapse projects list" : "Expand projects list"}
                                     aria-expanded={projectsOpen}
-                                    aria-label={projectsOpen ? "Collapse projects" : "Expand projects"}
-                                    className="flex h-9 w-9 shrink-0 items-center justify-center text-current focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
                                 >
                                     <svg
                                         {...iconProps}
+                                        width={14}
+                                        height={14}
                                         aria-hidden="true"
-                                        className={`transition-transform ${projectsOpen ? "rotate-90" : ""}`}
+                                        className={projectsOpen ? "" : "-rotate-90"}
                                     >
-                                        <path d="m9 6 6 6-6 6" />
+                                        <path d="m6 9 6 6 6-6" />
                                     </svg>
                                 </button>
                             </div>
-
                             {projectsOpen && (
                                 <div className="py-0.5">
                                     {projectsList.length === 0 ? (
@@ -571,7 +663,6 @@ function Menu() {
                                 </div>
                             )}
                         </div>
-
                         {dashboardNavItems.map((item) => (
                             <button
                                 key={item.id}
@@ -601,8 +692,12 @@ function Menu() {
                             >
                                 {getInitials(session.user.name)}
                             </span>
-                            {collapsed ? <span className="sr-only">{session.user.name}</span> : (
-                                <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>
+                            {collapsed ? (
+                                <span className="sr-only">{session.user.name}</span>
+                            ) : (
+                                <span className="min-w-0 flex-1 truncate font-medium">
+                                    {session.user.name}
+                                </span>
                             )}
                         </div>
                         <button
@@ -631,9 +726,11 @@ function Menu() {
                         {collapsed ? <span className="sr-only">Sign in</span> : "Sign in"}
                     </a>
                 )}
+
                 <a
                     href="#preferences"
                     onClick={() => {
+                        projectOpenedRef.current = false;
                         setSelectedProject(null);
                         setActive("preferences");
                     }}
@@ -645,11 +742,24 @@ function Menu() {
                     {preferencesIcon}
                     {collapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
                 </a>
+
                 <button
                     type="button"
                     onClick={toggleTheme}
-                    title={collapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                    aria-label={collapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                    title={
+                        collapsed
+                            ? effectiveTheme === "dark"
+                                ? "Light theme"
+                                : "Dark theme"
+                            : undefined
+                    }
+                    aria-label={
+                        collapsed
+                            ? effectiveTheme === "dark"
+                                ? "Light theme"
+                                : "Dark theme"
+                            : undefined
+                    }
                     className={rowClass(false)}
                 >
                     {effectiveTheme === "dark" ? (
@@ -663,7 +773,9 @@ function Menu() {
                         </svg>
                     )}
                     {collapsed ? (
-                        <span className="sr-only">{effectiveTheme === "dark" ? "Light theme" : "Dark theme"}</span>
+                        <span className="sr-only">
+                            {effectiveTheme === "dark" ? "Light theme" : "Dark theme"}
+                        </span>
                     ) : effectiveTheme === "dark" ? (
                         "Light theme"
                     ) : (

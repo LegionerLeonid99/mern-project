@@ -1,4 +1,11 @@
 const STAGES = ['todo', 'in-progress', 'review', 'done'];
+// Display labels for STAGES — used when logging a task move to the activity feed.
+const STAGE_LABELS = {
+  todo: 'To Do',
+  'in-progress': 'In Progress',
+  review: 'Review',
+  done: 'Done',
+};
 const PRIORITIES = ['low', 'medium', 'high'];
 const DELIVERABLES = ['presentation', 'demo', 'report', 'documentation'];
 const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
@@ -148,4 +155,13 @@ function commentFields(body, members, previousMentions = []) {
   return { text: content, mentions };
 }
 
-module.exports = { STAGES, PRIORITIES, DELIVERABLES, taskFields, deliverableLinks, milestoneFields, commentFields };
+module.exports = {
+  STAGES,
+  STAGE_LABELS,
+  PRIORITIES,
+  DELIVERABLES,
+  taskFields,
+  deliverableLinks,
+  milestoneFields,
+  commentFields,
+};

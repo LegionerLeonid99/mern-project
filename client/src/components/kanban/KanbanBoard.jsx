@@ -2,7 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import TaskCard from './TaskCard.jsx';
 import { STAGES } from '../../utils/kanban.js';
 
-const columnButtonClass = 'inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+// SPRINT 3 - Receive permissions from KanbanPage to control
+// task creation, editing, assignment, deletion and drag-and-drop.
+const columnButtonClass =
+  'inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
 
 const COLOUR_KEY = [
   { swatch: 'bg-[var(--kanban-green)]', label: 'Feature, a future due date, or a stripe with no deadline warning' },
@@ -38,21 +41,25 @@ export function KanbanColourKey({ buttonClass }) {
   }, [open]);
 
   function showPreview() {
-    setDisplay((current) => current === 'closed' ? 'preview' : current);
+    setDisplay((current) => (current === 'closed' ? 'preview' : current));
   }
 
   return (
     <div
       ref={container}
       className="relative"
-      onPointerEnter={(event) => { if (event.pointerType === 'mouse') showPreview(); }}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') showPreview();
+      }}
       onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement))
-          setDisplay((current) => current === 'preview' ? 'closed' : current);
+        if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) {
+          setDisplay((current) => (current === 'preview' ? 'closed' : current));
+        }
       }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget))
-          setDisplay((current) => current === 'preview' ? 'closed' : current);
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setDisplay((current) => (current === 'preview' ? 'closed' : current));
+        }
       }}
     >
       <button
@@ -61,7 +68,7 @@ export function KanbanColourKey({ buttonClass }) {
         aria-controls={id}
         aria-describedby={open ? id : undefined}
         onFocus={showPreview}
-        onClick={() => setDisplay((current) => current === 'pinned' ? 'closed' : 'pinned')}
+        onClick={() => setDisplay((current) => (current === 'pinned' ? 'closed' : 'pinned'))}
         className={`${buttonClass} items-center justify-center bg-[var(--bg)] px-3.5 text-[var(--text-h)] hover:bg-[var(--code-bg)]`}
       >
         Colour key
@@ -104,6 +111,11 @@ export default function KanbanBoard({
   onDismissFeedback,
   showWipLimits = true,
   showDeadlineBadges = true,
+  canCreateTasks = false,
+  canEditTask = () => false,
+  canMoveTask = () => false,
+  canAssignTasks = false,
+  canDeleteTasks = () => false,
 }) {
   const storageKey = `kanban.collapsed-columns.${projectId}`;
   const [collapsedColumns, setCollapsedColumns] = useState(() => loadCollapsedColumns(storageKey));
@@ -112,6 +124,7 @@ export default function KanbanBoard({
   const suppressClick = useRef(false);
   const [draggedId, setDraggedId] = useState(null);
   const [target, setTarget] = useState(null);
+
   useEffect(() => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(collapsedColumns));
@@ -119,41 +132,58 @@ export default function KanbanBoard({
       // Column toggles remain usable when storage is unavailable.
     }
   }, [storageKey, collapsedColumns]);
+
   function endDrag() {
     dragging.current = null;
     setDraggedId(null);
     setTarget(null);
+
     // Ignore any click generated when a pointer drag ends.
     window.setTimeout(() => {
       suppressClick.current = false;
     }, 0);
   }
+
   function startDrag(event, task) {
-    if (busy) {
+    // SPRINT 3 - Prevent unauthorised users from dragging tasks they cannot move.
+    if (busy || !canMoveTask(task)) {
       event.preventDefault();
       return;
     }
+
     dragging.current = task.id;
     suppressClick.current = true;
     setDraggedId(task.id);
+
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('application/x-group10-kanban-task', task.id);
     event.dataTransfer.setData('text/plain', task.title);
   }
+
   function dragOver(event, status) {
     const task = tasks.find((item) => item.id === dragging.current);
-    if (busy || !task) return;
+
+    if (busy || !task || !canMoveTask(task)) {
+      setTarget(null);
+      return;
+    }
+
     event.preventDefault();
     const valid = task.status !== status;
     event.dataTransfer.dropEffect = valid ? 'move' : 'none';
     setTarget(valid ? status : null);
   }
+
   function drop(event, status) {
     event.preventDefault();
     const task = tasks.find((item) => item.id === dragging.current);
     endDrag();
-    if (!busy && task && task.status !== status) onMove(task.id, status);
+
+    if (!busy && task && canMoveTask(task) && task.status !== status) {
+      onMove(task.id, status);
+    }
   }
+
   return (
     <div className="grid w-full min-w-[960px] grid-cols-4 gap-6">
       {STAGES.map((stage) => {
@@ -164,10 +194,14 @@ export default function KanbanBoard({
           <section
             key={stage.id}
             aria-labelledby={`${columnId}-heading`}
-            className={`min-w-0 rounded-lg ${collapsed ? 'min-h-14' : 'min-h-64'} ${target === stage.id ? 'outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent-bg)]' : ''}`}
+            className={`min-w-0 rounded-lg ${collapsed ? 'min-h-14' : 'min-h-64'} ${
+              target === stage.id ? 'outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent-bg)]' : ''
+            }`}
             onDragOver={(event) => dragOver(event, stage.id)}
             onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setTarget(null);
+              if (!event.currentTarget.contains(event.relatedTarget)) {
+                setTarget(null);
+              }
             }}
             onDrop={(event) => drop(event, stage.id)}
           >
@@ -179,12 +213,23 @@ export default function KanbanBoard({
                   aria-controls={`${columnId}-cards`}
                   aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${stage.label}`}
                   title={`${collapsed ? 'Expand' : 'Collapse'} ${stage.label}`}
-                  onClick={() => setCollapsedColumns((current) => collapsed
-                    ? current.filter((id) => id !== stage.id)
-                    : [...current, stage.id])}
+                  onClick={() =>
+                    setCollapsedColumns((current) =>
+                      collapsed ? current.filter((id) => id !== stage.id) : [...current, stage.id],
+                    )
+                  }
                   className={columnButtonClass}
                 >
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={collapsed ? '-rotate-90' : undefined}>
+                  <svg
+                    aria-hidden="true"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className={collapsed ? '-rotate-90' : undefined}
+                  >
                     <path d="m6 9 6 6 6-6" />
                   </svg>
                 </button>
@@ -194,38 +239,44 @@ export default function KanbanBoard({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {(showWipLimits || collapsed) && (
-                  <span
-                    className="font-mono text-xs text-[var(--text)]"
-                  >
+                  <span className="font-mono text-xs text-[var(--text)]">
                     {columnTasks.length}
                     <span className="sr-only"> tasks</span>
                   </span>
                 )}
-                {!collapsed && <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onCreate(stage.id)}
-                  aria-label={`Add task to ${stage.label}`}
-                  title={`Add task to ${stage.label}`}
-                  className={columnButtonClass}
-                >
-                  <svg
-                    aria-hidden="true"
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
+                {!collapsed && canCreateTasks && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (!busy && canCreateTasks) {
+                        onCreate(stage.id);
+                      }
+                    }}
+                    aria-label={`Add task to ${stage.label}`}
+                    title={`Add task to ${stage.label}`}
+                    className={columnButtonClass}
                   >
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                </button>}
+                    <svg
+                      aria-hidden="true"
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    >
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                )}
               </div>
             </header>
             {collapsed && columnTasks.some(({ id }) => id === feedback?.taskId) && (
-              <p role={feedback.error ? 'alert' : 'status'} className="text-xs text-[var(--text)]">{feedback.message}</p>
+              <p role={feedback.error ? 'alert' : 'status'} className="text-xs text-[var(--text)]">
+                {feedback.message}
+              </p>
             )}
             <div id={`${columnId}-cards`} hidden={collapsed}>
               {!columnTasks.length ? (
@@ -249,6 +300,10 @@ export default function KanbanBoard({
                         dragging={draggedId === task.id}
                         onDragStart={(event) => startDrag(event, task)}
                         onDragEnd={endDrag}
+                        canEdit={canEditTask(task)}
+                        canMove={canMoveTask(task)}
+                        canAssign={canAssignTasks}
+                        canDelete={canDeleteTasks(task)}
                       />
                       {feedback?.taskId === task.id && (
                         <div className="mt-2 flex items-center gap-2 px-1 text-xs text-[var(--text)]">

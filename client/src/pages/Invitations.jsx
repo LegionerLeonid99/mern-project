@@ -1,41 +1,57 @@
+// client/src/pages/Invitations.jsx
+// SPRINT 3 - Secure project invitation management.
+//
+// Two tabs:
+//   Received - invitations sent to the signed-in user's email.
+//              They load automatically from the backend, and a
+//              private link can also be pasted to load one.
+//   Sent     - invitations sent from projects the user manages,
+//              with one-click Cancel invite support.
+//
+// Tokens only live in memory (a ref), never in browser storage.
+
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { authHeaders } from '../api/auth'
+import { cancelSentInvitation } from '../api/dashboard'
 import { FolderIcon } from '../components/dashboard/dashboardIcons'
-import {
-  fetchMyInvitations,
-  acceptInvitation,
-  declineInvitation,
-  fetchMySentInvitations,
-  cancelSentInvitation,
-} from '../api/dashboard'
 
-// Cycled per avatar so a stack of initials reads as distinct people,
-// not one repeated accent-green blob.
-const AVATAR_PALETTE = ['#0F766E', '#7C3AED', '#2563EB', '#D97706', '#DB2777']
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '')
 
-// Each project role gets its own badge color instead of every role
-// showing the same brand green.
+const primaryButton =
+  'rounded-lg bg-[#00684A] px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+
+const secondaryButton =
+  'rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+
+const inputStyle =
+  'rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] p-3 text-sm text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
+
 const ROLE_STYLES = {
   developer: { border: 'var(--border-strong)', color: 'var(--text-h)' },
   observer: { border: '#0F766E', color: '#0F766E' },
   'project manager': { border: '#2563EB', color: '#2563EB' },
   owner: { border: '#D97706', color: '#D97706' },
 }
+
 function getRoleStyle(role) {
   return ROLE_STYLES[role] || { border: 'var(--accent-border)', color: 'var(--accent)' }
 }
-function formatRole(role) {
-  return role.replace(/\b\w/g, (c) => c.toUpperCase())
-}
-function initialsOf(name) {
-  const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  return (parts[0][0] + (parts[1]?.[0] || '')).toUpperCase()
+
+function formatDate(value) {
+  if (!value) return 'Not available'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Not available'
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
 }
 
-// "3 days ago" / "just now" from an ISO date string. No backend field for
-// this — it's computed client-side from invitedAt, same as elsewhere
-// (e.g. Activity.jsx's avatarColor hashing) favors small local helpers
-// over a shared util for one-off display formatting.
 function timeAgo(isoDate) {
   if (!isoDate) return 'recently'
   const diffMs = Date.now() - new Date(isoDate).getTime()
@@ -50,123 +66,166 @@ function timeAgo(isoDate) {
   return `${months} month${months === 1 ? '' : 's'} ago`
 }
 
-function AvatarStack({ initials, extra }) {
+function displayRole(role) {
+  if (!role) return 'Not available'
+  if (role.toLowerCase() === 'ui designer') return 'UI Designer'
+  return role.replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+async function invitationRequest(path, options = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: authHeaders({
+      'Content-Type': 'application/json',
+      ...options.headers,
+    }),
+    cache: 'no-store',
+  })
+
+  const result = await response.json().catch(() => null)
+  if (!response.ok || !result?.ok) {
+    throw new Error(result?.error || 'The invitation request failed.')
+  }
+
+  return result.data
+}
+
+function parseInvitationLink(value) {
+  try {
+    const url = new URL(value.trim())
+    const fragment = url.hash.includes('?')
+      ? new URLSearchParams(url.hash.split('?')[1])
+      : new URLSearchParams()
+
+    const projectId = url.searchParams.get('inviteProject') || fragment.get('inviteProject')
+    const token = url.searchParams.get('inviteToken') || fragment.get('inviteToken')
+
+    if (!projectId || !token || !/^[a-f0-9]{24}$/i.test(projectId) || !/^[a-f0-9]{64}$/.test(token)) {
+      return null
+    }
+
+    return { projectId, token }
+  } catch {
+    return null
+  }
+}
+
+function StatusBadge({ status }) {
+  const expired = status === 'expired'
   return (
-    <div className="flex items-center" aria-hidden="true">
-      {initials.map((item, index) => (
-        <span
-          key={item + index}
-          className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--bg)] text-[10px] font-semibold text-white"
-          style={{ marginLeft: index === 0 ? 0 : -8, background: AVATAR_PALETTE[index % AVATAR_PALETTE.length] }}
-        >
-          {item}
-        </span>
-      ))}
-      {extra > 0 && (
-        <span
-          className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--bg)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text)]"
-          style={{ marginLeft: -8 }}
-        >
-          +{extra}
-        </span>
-      )}
-    </div>
+    <span
+      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+        expired ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'
+      }`}
+    >
+      {expired ? 'Expired' : 'Pending'}
+    </span>
   )
 }
 
-function PreviewProjectModal({ invitation, onClose, onAccept, onDecline, busy }) {
-  const dialogRef = useRef(null)
-  const closeButtonRef = useRef(null)
+function PreviewProjectModal({
+  invitation,
+  busy,
+  error,
+  onClose,
+  onAccept,
+  onDecline,
+}) {
+  const closeRef = useRef(null)
 
   useEffect(() => {
     const previousFocus = document.activeElement
-    closeButtonRef.current?.focus()
-    return () => previousFocus?.focus()
-  }, [])
+    closeRef.current?.focus()
 
-  function handleKeyDown(event) {
-    if (event.key === 'Escape') {
-      event.stopPropagation()
-      onClose()
-      return
+    function handleKeyDown(event) {
+      if (event.key === 'Escape' && !busy) {
+        onClose()
+      }
     }
 
-    if (event.key !== 'Tab') return
-
-    const elements = dialogRef.current?.querySelectorAll('button:not(:disabled), a[href]')
-    if (!elements?.length) return
-
-    const first = elements[0]
-    const last = elements[elements.length - 1]
-
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      previousFocus?.focus?.()
     }
-  }
+  }, [busy, onClose])
+
+  const details = [
+    ['Added by', invitation.inviterName || invitation.invitedBy || 'Project team'],
+    ['Their role', displayRole(invitation.inviterRole)],
+    ['Your role if you accept', displayRole(invitation.role)],
+    ['Team size', `${invitation.memberCount ?? invitation.teamSize ?? 0} member(s)`],
+    ['Invited', formatDate(invitation.invitedAt)],
+    ['Expires', formatDate(invitation.expiresAt)],
+  ]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4 py-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <section
-        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="preview-project-title"
-        onKeyDown={handleKeyDown}
-        className="w-full max-w-[420px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6 text-left shadow-xl"
+        aria-labelledby="invitation-preview-title"
+        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 shadow-xl"
       >
-        <div className="flex items-start justify-end">
+        <div className="flex items-center justify-between">
+          <StatusBadge status={invitation.status} />
           <button
-            ref={closeButtonRef}
+            ref={closeRef}
             type="button"
+            disabled={busy}
             onClick={onClose}
             aria-label="Close project preview"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--text)] transition hover:bg-[var(--code-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            className="rounded-md px-3 py-1 text-xl text-[var(--text)] hover:bg-[var(--code-bg)]"
           >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="h-4 w-4">
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
+            ×
           </button>
         </div>
 
-        <h2 id="preview-project-title" className="mt-1 text-[19px] font-semibold text-[var(--text-h)]">
+        <div className="mt-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--accent-bg)] text-[var(--accent)]">
+          <FolderIcon size={25} />
+        </div>
+
+        <h2 id="invitation-preview-title" className="mt-4 text-2xl font-semibold text-[var(--text-h)]">
           {invitation.projectName}
         </h2>
-        {invitation.description && (
-          <p className="mt-2 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
-        )}
 
-        <dl className="mt-4 flex flex-col gap-2 border-t border-[var(--border)] pt-4 text-[13px]">
-          {[
-            ['Invited by', invitation.invitedByName || 'A project owner'],
-            ['Your role if you accept', formatRole(invitation.role)],
-            ['Team size', `${invitation.memberCount} member${invitation.memberCount === 1 ? '' : 's'}`],
-            ['Invited', invitation.invitedAgo],
-          ].map(([label, value]) => (
-            <div key={label} className="flex items-center justify-between gap-3">
-              <dt className="text-[var(--text)]">{label}</dt>
-              <dd className="m-0 font-semibold text-[var(--text-h)]">{value}</dd>
+        <p className="mt-2 text-sm leading-6 text-[var(--text)]">
+          {invitation.projectDescription || invitation.description || 'No project description available.'}
+        </p>
+
+        <dl className="mt-6 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-4">
+          {details.map(([label, value]) => (
+            <div key={label} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <dt className="text-sm text-[var(--text)]">{label}</dt>
+              <dd className="text-right text-sm font-semibold text-[var(--text-h)]">{value}</dd>
             </div>
           ))}
         </dl>
 
-        <div className="mt-6 flex gap-2">
+        {error && (
+          <p role="alert" className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+
+        <p className="mt-4 text-sm text-[var(--text)]">
+          You will only receive the permissions associated with your assigned project role.
+        </p>
+
+        <div className="mt-6 flex flex-wrap gap-3">
           <button
             type="button"
             disabled={busy}
             onClick={() => onAccept(invitation)}
-            className="flex-1 inline-flex h-10 items-center justify-center rounded-md bg-[var(--accent)] px-4 text-[13px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+            className={`${primaryButton} flex-1`}
           >
-            Accept invitation
+            {busy ? 'Please wait...' : 'Accept invitation'}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => onDecline(invitation)}
-            className="flex-1 inline-flex h-10 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+            className={`${secondaryButton} flex-1`}
           >
             Decline
           </button>
@@ -174,8 +233,9 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline, busy })
 
         <button
           type="button"
+          disabled={busy}
           onClick={onClose}
-          className="mt-3 w-full text-center text-[13px] font-medium text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+          className="mt-4 w-full text-center text-sm text-[var(--text)] hover:underline"
         >
           Cancel
         </button>
@@ -184,467 +244,519 @@ function PreviewProjectModal({ invitation, onClose, onAccept, onDecline, busy })
   )
 }
 
-function InvitationCard({ invitation, onAccept, onDecline, onPreview, busy }) {
+function InvitationCard({ invitation, busy, onPreview, onAccept, onDecline }) {
   return (
-    <li className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5">
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-bg)] text-[13px] font-semibold text-[var(--accent)]"
-        >
-          {initialsOf(invitation.projectName)}
-        </span>
+    <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5">
+      <div className="flex items-start gap-4">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-bg)] text-[var(--accent)]">
+          <FolderIcon />
+        </div>
 
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-[15px] font-semibold text-[var(--text-h)]">{invitation.projectName}</p>
-          <p className="mt-1 text-[13px] text-[var(--text)]">
-            Invited by {invitation.invitedByName || 'a project owner'} · {invitation.invitedAgo} ·{' '}
-            {invitation.memberCount} member{invitation.memberCount === 1 ? '' : 's'}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold text-[var(--text-h)]">{invitation.projectName}</h3>
+            <StatusBadge status={invitation.status} />
+          </div>
+
+          <p className="mt-1 break-all text-sm text-[var(--text)]">
+            Invited by {invitation.inviterName || invitation.invitedBy || 'Project team'}
           </p>
-        </div>
 
-        <span
-          className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide uppercase"
-          style={{ borderColor: getRoleStyle(invitation.role).border, color: getRoleStyle(invitation.role).color }}
-        >
-          {formatRole(invitation.role)}
-        </span>
-      </div>
+          <p className="mt-2 text-sm font-medium text-[var(--accent)]">
+            {displayRole(invitation.role)}
+          </p>
 
-      {invitation.description && (
-        <p className="mt-3 text-[13px] leading-5 text-[var(--text)]">{invitation.description}</p>
-      )}
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[var(--text)]">
+            <span>Invited: {formatDate(invitation.invitedAt)}</span>
+            <span>Expires: {formatDate(invitation.expiresAt)}</span>
+          </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <AvatarStack
-            initials={invitation.memberNames.slice(0, 4).map(initialsOf)}
-            extra={Math.max(0, invitation.memberCount - 4)}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onAccept(invitation)}
-            className="inline-flex h-9 items-center justify-center rounded-md bg-[var(--accent)] px-4 text-[13px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
-          >
-            Accept invitation
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onDecline(invitation)}
-            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
-          >
-            Decline
-          </button>
-          <button
-            type="button"
-            onClick={() => onPreview(invitation)}
-            className="ml-1 text-[13px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-          >
-            Preview project
-          </button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAccept(invitation)}
+              className={primaryButton}
+            >
+              Accept invitation
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onDecline(invitation)}
+              className={secondaryButton}
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onPreview(invitation)}
+              className="px-2 text-sm font-medium text-[var(--accent)] hover:underline"
+            >
+              Preview project
+            </button>
+          </div>
         </div>
       </div>
-    </li>
+    </article>
   )
 }
 
 function SentInvitationRow({ invitation, onCancel, busy }) {
+  const roleStyle = getRoleStyle(invitation.role)
   return (
-    <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+    <article className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
       <div className="min-w-0 flex-1">
-        <p className="m-0 text-[14px] font-semibold text-[var(--text-h)]">{invitation.email}</p>
+        <p className="m-0 break-all text-[14px] font-semibold text-[var(--text-h)]">{invitation.email}</p>
         <p className="mt-0.5 text-[12.5px] text-[var(--text)]">
-          {invitation.projectName} · invited {invitation.invitedAgo}
+          {invitation.projectName} · invited {timeAgo(invitation.invitedAt)}
+          {invitation.expiresAt ? ` · expires ${formatDate(invitation.expiresAt)}` : ''}
         </p>
       </div>
 
       <span
-        className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide uppercase"
-        style={{ borderColor: getRoleStyle(invitation.role).border, color: getRoleStyle(invitation.role).color }}
+        className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide"
+        style={{ borderColor: roleStyle.border, color: roleStyle.color }}
       >
-        {formatRole(invitation.role)}
+        {displayRole(invitation.role)}
       </span>
+
+      <StatusBadge status={invitation.status} />
 
       <button
         type="button"
         disabled={busy}
         onClick={() => onCancel(invitation)}
-        className="shrink-0 inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+        className="inline-flex h-9 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
       >
-        Cancel invite
+        {busy ? 'Cancelling...' : 'Cancel invite'}
       </button>
-    </li>
+    </article>
   )
 }
 
 function Invitations() {
   const [received, setReceived] = useState([])
-  const [status, setStatus] = useState('loading') // loading | ready | error
+  const [sent, setSent] = useState([])
+
   const [activeTab, setActiveTab] = useState('received')
   const [search, setSearch] = useState('')
   const [sortOrder, setSortOrder] = useState('newest')
-  const [message, setMessage] = useState('')
+
+  const [invitationLink, setInvitationLink] = useState('')
   const [previewInvitation, setPreviewInvitation] = useState(null)
-  const [busyId, setBusyId] = useState(null)
 
-  const [sent, setSent] = useState([])
-  const [sentStatus, setSentStatus] = useState('loading') // loading | ready | error
-  const [sentBusyEmail, setSentBusyEmail] = useState(null)
+  const [loadingReceived, setLoadingReceived] = useState(true)
+  const [receivedError, setReceivedError] = useState('')
+  const [loadingSent, setLoadingSent] = useState(true)
+  const [sentError, setSentError] = useState('')
 
-  // .then()/.catch() rather than async/await (same style as
-  // MainContent.jsx's checkProjects) so the setState calls happen inside
-  // callbacks, not the effect's own synchronous call stack
-  // (react-hooks/set-state-in-effect).
-  const load = useCallback(() => {
-    fetchMyInvitations()
+  const [loadingPreview, setLoadingPreview] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [sentBusyKey, setSentBusyKey] = useState(null)
+
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  // Private tokens stay in temporary memory only.
+  const invitationTokens = useRef(new Map())
+
+  const loadReceived = useCallback((signal) => {
+    setLoadingReceived(true)
+    setReceivedError('')
+    return invitationRequest('/api/invitations/received', { signal })
       .then((data) => {
-        setReceived(
-          data.map((item) => ({
-            ...item,
-            invitedAgo: timeAgo(item.invitedAt),
-          }))
-        )
-        setStatus('ready')
+        if (!signal?.aborted) {
+          setReceived(Array.isArray(data) ? data : [])
+          invitationTokens.current.clear()
+        }
       })
-      .catch(() => {
-        setStatus('error')
+      .catch((err) => {
+        if (!signal?.aborted) setReceivedError(err.message)
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoadingReceived(false)
+      })
+  }, [])
+
+  const loadSent = useCallback((signal) => {
+    setLoadingSent(true)
+    setSentError('')
+    return invitationRequest('/api/invitations/sent', { signal })
+      .then((data) => {
+        if (!signal?.aborted) {
+          setSent(Array.isArray(data) ? data : [])
+        }
+      })
+      .catch((err) => {
+        if (!signal?.aborted) setSentError(err.message)
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoadingSent(false)
       })
   }, [])
 
   useEffect(() => {
-    load()
-  }, [load])
+    const controller = new AbortController()
+    loadReceived(controller.signal)
+    loadSent(controller.signal)
+    return () => controller.abort()
+  }, [activeTab, loadReceived, loadSent])
 
-  const loadSent = useCallback(() => {
-    fetchMySentInvitations()
-      .then((data) => {
-        setSent(
-          data.map((item) => ({
-            ...item,
-            // Each sent invite's own project + email pair is its stable
-            // key — unlike received invites there's no single project id
-            // per row, since one project can have several pending invites.
-            key: `${item.projectId}:${item.email}`,
-            invitedAgo: timeAgo(item.invitedAt),
-          }))
-        )
-        setSentStatus('ready')
-      })
-      .catch(() => {
-        setSentStatus('error')
-      })
-  }, [])
+  async function handleLoadInvitation(event) {
+    event.preventDefault()
+    if (loadingPreview || busy || loadingReceived) return
 
-  useEffect(() => {
-    loadSent()
-  }, [loadSent])
+    setMessage('')
+    setError('')
 
-  async function handleCancelSent(invitation) {
-    setSentBusyEmail(invitation.key)
+    const parsed = parseInvitationLink(invitationLink)
+    if (!parsed) {
+      setError('Please enter a valid private invitation link.')
+      return
+    }
+
+    setLoadingPreview(true)
     try {
-      await cancelSentInvitation(invitation.projectId, invitation.email)
-      setSent((current) => current.filter((item) => item.key !== invitation.key))
-      setMessage(`Cancelled the invitation to ${invitation.email}.`)
-    } catch (error) {
-      setMessage(error.message || 'Could not cancel that invitation.')
+      const invitation = await invitationRequest(`/api/invitations/${parsed.projectId}/preview`, {
+        method: 'POST',
+        body: JSON.stringify({ token: parsed.token }),
+      })
+
+      invitationTokens.current.set(invitation.projectId, parsed.token)
+      setReceived((current) => [
+        invitation,
+        ...current.filter((item) => item.projectId !== invitation.projectId),
+      ])
+      setInvitationLink('')
+      setPreviewInvitation(invitation)
+    } catch (err) {
+      setError(err.message)
     } finally {
-      setSentBusyEmail(null)
+      setLoadingPreview(false)
     }
   }
 
   async function handleAccept(invitation) {
-    setBusyId(invitation.id)
+    if (busy || loadingPreview) return
+    setError('')
+    setMessage('')
+
+    const token = invitationTokens.current.get(invitation.projectId)
+    setBusy(true)
+
     try {
-      await acceptInvitation(invitation.id)
-      setReceived((current) => current.filter((item) => item.id !== invitation.id))
-      setMessage(`You joined ${invitation.projectName}.`)
+      const data = await invitationRequest(`/api/projects/${invitation.projectId}/accept-invitation`, {
+        method: 'POST',
+        body: JSON.stringify(token ? { token } : { source: 'inbox' }),
+      })
+
+      invitationTokens.current.delete(invitation.projectId)
+      setReceived((current) => current.filter((item) => item.projectId !== invitation.projectId))
       setPreviewInvitation(null)
+
+      localStorage.setItem('activeProjectId', data.projectId || invitation.projectId)
+      localStorage.setItem('activeProjectName', data.projectName || invitation.projectName)
+
       window.dispatchEvent(new Event('projectschange'))
-    } catch (error) {
-      setMessage(error.message || 'Could not accept that invitation.')
+      window.dispatchEvent(new Event('activeprojectchange'))
+
+      setMessage(
+        `You successfully joined ${invitation.projectName} as ${displayRole(data.role || invitation.role)}.`,
+      )
+    } catch (err) {
+      setError(err.message)
     } finally {
-      setBusyId(null)
+      setBusy(false)
     }
   }
 
   async function handleDecline(invitation) {
-    setBusyId(invitation.id)
+    if (busy || loadingPreview) return
+    setError('')
+    setMessage('')
+
+    const token = invitationTokens.current.get(invitation.projectId)
+    setBusy(true)
+
     try {
-      await declineInvitation(invitation.id)
-      setReceived((current) => current.filter((item) => item.id !== invitation.id))
-      setMessage(`Declined the invitation to ${invitation.projectName}.`)
+      await invitationRequest(`/api/invitations/${invitation.projectId}/decline`, {
+        method: 'POST',
+        body: JSON.stringify(token ? { token } : { source: 'inbox' }),
+      })
+
+      invitationTokens.current.delete(invitation.projectId)
+      setReceived((current) => current.filter((item) => item.projectId !== invitation.projectId))
       setPreviewInvitation(null)
-    } catch (error) {
-      setMessage(error.message || 'Could not decline that invitation.')
+      setMessage(`You declined the invitation to ${invitation.projectName}.`)
+    } catch (err) {
+      setError(err.message)
     } finally {
-      setBusyId(null)
+      setBusy(false)
     }
   }
 
-  async function handleAcceptAll() {
-    const toAccept = received
-    for (const invitation of toAccept) {
-      // Sequential on purpose: each accept mutates `received`, so running
-      // them concurrently could race on that state update.
-      await handleAccept(invitation)
+  async function handleCancelSent(invitation) {
+    const key = invitation.id || `${invitation.projectId}:${invitation.email}`
+    setSentBusyKey(key)
+    setError('')
+    setMessage('')
+    try {
+      await cancelSentInvitation(invitation.projectId, invitation.email)
+      setSent((current) =>
+        current.filter(
+          (item) => (item.id || `${item.projectId}:${item.email}`) !== key,
+        ),
+      )
+      setMessage(`Cancelled the invitation to ${invitation.email}.`)
+    } catch (err) {
+      setError(err.message || 'Could not cancel that invitation.')
+    } finally {
+      setSentBusyKey(null)
     }
-    setMessage(`Accepted all ${toAccept.length} invitations.`)
   }
 
-  const search_ = search.trim().toLowerCase()
-  const visibleReceived = received
-    .filter((invitation) => invitation.projectName.toLowerCase().includes(search_))
-    .sort((a, b) =>
-      sortOrder === 'newest'
-        ? new Date(b.invitedAt) - new Date(a.invitedAt)
-        : new Date(a.invitedAt) - new Date(b.invitedAt)
-    )
+  const pendingSent = sent.filter((item) => item.status === 'pending').length
+  const expiredSent = sent.filter((item) => item.status === 'expired').length
+  const currentInvitations = activeTab === 'received' ? received : sent
+  const searchTerm = search.trim().toLowerCase()
 
-  const visibleSent = sent
-    .filter(
-      (invitation) =>
-        invitation.projectName.toLowerCase().includes(search_) ||
-        invitation.email.toLowerCase().includes(search_)
+  const visibleInvitations = currentInvitations
+    .filter((invitation) =>
+      [invitation.projectName, invitation.email, invitation.role].some((value) =>
+        String(value || '').toLowerCase().includes(searchTerm),
+      ),
     )
-    .sort((a, b) =>
-      sortOrder === 'newest'
-        ? new Date(b.invitedAt) - new Date(a.invitedAt)
-        : new Date(a.invitedAt) - new Date(b.invitedAt)
-    )
+    .sort((a, b) => {
+      const first = new Date(a.invitedAt || 0).getTime()
+      const second = new Date(b.invitedAt || 0).getTime()
+      return sortOrder === 'newest' ? second - first : first - second
+    })
 
   return (
-    <div className="w-full py-8" style={{ padding: '32px clamp(20px, 4vw, 56px) 40px' }}>
-      <a
-        href="#home"
-        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-      >
-        <span aria-hidden="true">←</span> Back to dashboard
-      </a>
-
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-[26px] font-semibold leading-8 tracking-tight text-[var(--text-h)]">
-            Invitations
-          </h1>
-          <p className="mt-1.5 text-sm whitespace-nowrap text-[var(--text)]">
-            Someone has to say yes before you're added to a project — review what you're being asked to join below.
-          </p>
-        </div>
-
-        {activeTab === 'received' && received.length > 0 && (
-          <button
-            type="button"
-            onClick={handleAcceptAll}
-            className="inline-flex h-9 shrink-0 items-center justify-center rounded-md border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 text-[13px] font-semibold text-[var(--accent)] transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-          >
-            Accept all ({received.length})
-          </button>
-        )}
-      </div>
+    <main className="mx-auto w-full max-w-6xl px-6 py-8 md:px-8">
+      <p className="text-sm font-medium text-[var(--text)]">Invitations</p>
+      <h1 className="mt-3 text-3xl font-semibold text-[var(--text-h)]">Invitations</h1>
+      <p className="mt-2 text-[var(--text)]">
+        Someone has to say yes before you're added to a project — review what you're being asked to
+        join below.
+      </p>
 
       {message && (
         <div
           role="status"
-          className="mt-5 flex items-center justify-between gap-3 rounded-md border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-2.5 text-[13px] text-[var(--text-h)]"
+          className="mt-5 rounded-lg border border-green-300 bg-green-50 p-4 text-sm text-green-800"
         >
-          <p className="m-0">{message}</p>
-          <button
-            type="button"
-            onClick={() => setMessage('')}
-            aria-label="Dismiss message"
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text)] hover:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-          >
-            <span aria-hidden="true">✕</span>
-          </button>
+          <p>{message}</p>
+          {message.startsWith('You successfully joined') && (
+            <button
+              type="button"
+              onClick={() => {
+                window.location.hash = '#members'
+              }}
+              className="mt-2 font-semibold underline"
+            >
+              View project members
+            </button>
+          )}
         </div>
       )}
 
-      <div role="tablist" aria-label="Invitations" className="mt-6 flex gap-6 border-b border-[var(--border)]">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'received'}
-          onClick={() => setActiveTab('received')}
-          className={`-mb-px border-b-2 pb-2.5 text-[14px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-            activeTab === 'received'
-              ? 'border-[var(--accent)] text-[var(--text-h)]'
-              : 'border-transparent text-[var(--text)] hover:text-[var(--text-h)]'
-          }`}
-        >
-          Received ({received.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'sent'}
-          onClick={() => setActiveTab('sent')}
-          className={`-mb-px border-b-2 pb-2.5 text-[14px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-            activeTab === 'sent'
-              ? 'border-[var(--accent)] text-[var(--text-h)]'
-              : 'border-transparent text-[var(--text)] hover:text-[var(--text-h)]'
-          }`}
-        >
-          Sent ({sent.length})
-        </button>
+      {error && !previewInvitation && (
+        <div role="alert" className="mt-5 rounded-lg border border-red-300 p-4 text-sm text-red-600">
+          {error}
+        </div>
+      )}
+
+      <div role="tablist" aria-label="Invitation type" className="mt-6 flex gap-6 border-b border-[var(--border)]">
+        {[
+          { key: 'received', label: `Received (${received.length})` },
+          { key: 'sent', label: `Sent (${sent.length})` },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.key}
+            disabled={busy || loadingPreview}
+            onClick={() => {
+              setActiveTab(tab.key)
+              setSearch('')
+              setError('')
+              setMessage('')
+            }}
+            className={`border-b-2 pb-3 text-sm font-semibold ${
+              activeTab === tab.key
+                ? 'border-[var(--accent)] text-[var(--text-h)]'
+                : 'border-transparent text-[var(--text)]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_260px]">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-              <div className="relative flex-1 min-w-[220px]">
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text)]"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-4-4" />
-                </svg>
-                <label htmlFor="invitations-search" className="sr-only">
-                  Search invitations by project name
-                </label>
-                <input
-                  id="invitations-search"
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search invitations by project name…"
-                  className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] pr-3 pl-9 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                />
-              </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0">
+          {activeTab === 'received' && (
+            <form
+              onSubmit={handleLoadInvitation}
+              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6"
+            >
+              <h2 className="text-2xl font-semibold text-[var(--text-h)]">Have an invitation link?</h2>
+              <p className="mt-2 text-sm leading-6 text-[var(--text)]">
+                Paste the private invitation link shared by your project owner or manager. Make sure
+                you are signed in with the invited email address.
+              </p>
 
-              <label htmlFor="invitations-sort" className="sr-only">
-                Sort invitations
+              <label htmlFor="invitation-link" className="mt-6 block text-sm font-semibold text-[var(--text-h)]">
+                Invitation link
               </label>
-              <select
-                id="invitations-sort"
-                value={sortOrder}
-                onChange={(event) => setSortOrder(event.target.value)}
-                className="h-10 shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-[13px] text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-              </select>
-            </div>
 
-          {activeTab === 'received' ? (
-            status === 'loading' ? (
-              <div role="status" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
-                <p className="text-[15px] font-medium text-[var(--text-h)]">Loading invitations…</p>
-              </div>
-            ) : status === 'error' ? (
-              <div role="alert" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
-                <p className="text-[15px] font-medium text-[var(--text-h)]">Could not load invitations</p>
-                <p className="text-sm text-[var(--text)]">Check that the backend is running, then try again.</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatus('loading')
-                    load()
-                  }}
-                  className="mt-2 inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                >
-                  Retry
-                </button>
-              </div>
-            ) : visibleReceived.length === 0 ? (
-              <div className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
-                <p className="text-[15px] font-medium text-[var(--text-h)]">No pending invitations</p>
-                <p className="text-sm text-[var(--text)]">
-                  You're all caught up — new invitations will show up here.
-                </p>
-              </div>
-            ) : (
-              <ul className="mt-6 flex flex-col gap-3">
-                {visibleReceived.map((invitation) => (
-                  <InvitationCard
-                    key={invitation.id}
-                    invitation={invitation}
-                    onAccept={handleAccept}
-                    onDecline={handleDecline}
-                    onPreview={setPreviewInvitation}
-                    busy={busyId === invitation.id}
-                  />
-                ))}
-              </ul>
-            )
-          ) : sentStatus === 'loading' ? (
-            <div role="status" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
-              <p className="text-[15px] font-medium text-[var(--text-h)]">Loading sent invitations…</p>
-            </div>
-          ) : sentStatus === 'error' ? (
-            <div role="alert" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
-              <p className="text-[15px] font-medium text-[var(--text-h)]">Could not load sent invitations</p>
-              <p className="text-sm text-[var(--text)]">Check that the backend is running, then try again.</p>
+              <textarea
+                id="invitation-link"
+                value={invitationLink}
+                onChange={(event) => setInvitationLink(event.target.value)}
+                disabled={loadingPreview || busy || loadingReceived}
+                placeholder="Paste your private invitation link here..."
+                autoComplete="off"
+                spellCheck={false}
+                rows={4}
+                className={`${inputStyle} mt-3 w-full resize-y`}
+              />
+
               <button
-                type="button"
-                onClick={() => {
-                  setSentStatus('loading')
-                  loadSent()
-                }}
-                className="mt-2 inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                type="submit"
+                disabled={loadingPreview || loadingReceived || busy || !invitationLink.trim()}
+                className={`${primaryButton} mt-4`}
               >
-                Retry
+                {loadingPreview ? 'Loading invitation...' : 'Load invitation'}
               </button>
+
+              <p className="mt-3 text-xs text-[var(--text)]">
+                Invitation links are private, single-use and expire after seven days.
+              </p>
+            </form>
+          )}
+
+          <div className="mt-6 flex flex-wrap gap-3">
+            <input
+              type="search"
+              aria-label="Search invitations"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search invitations..."
+              className={`${inputStyle} min-w-0 flex-1`}
+            />
+
+            <select
+              aria-label="Sort invitations"
+              value={sortOrder}
+              onChange={(event) => setSortOrder(event.target.value)}
+              className={inputStyle}
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </div>
+
+          {(activeTab === 'received' ? loadingReceived : loadingSent) ? (
+            <p className="mt-6 text-sm text-[var(--text)]">Loading invitations...</p>
+          ) : (activeTab === 'received' ? receivedError : sentError) ? (
+            <div role="alert" className="mt-6 rounded-lg border border-red-300 p-4 text-sm text-red-600">
+              {activeTab === 'received' ? receivedError : sentError}
             </div>
-          ) : visibleSent.length === 0 ? (
-            <div className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
-              <p className="text-[15px] font-medium text-[var(--text-h)]">No sent invitations</p>
-              <p className="text-sm text-[var(--text)]">
-                Invitations you send to collaborators from a project's Members page will show up here.
+          ) : visibleInvitations.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-12 text-center">
+              <p className="font-medium text-[var(--text-h)]">
+                {searchTerm
+                  ? 'No matching invitations'
+                  : activeTab === 'received'
+                    ? 'No received invitations'
+                    : 'No sent invitations'}
+              </p>
+              <p className="mt-2 text-sm text-[var(--text)]">
+                {searchTerm
+                  ? 'Try a different search.'
+                  : activeTab === 'received'
+                    ? 'Pending invitations for your account will appear here automatically.'
+                    : 'Invitations sent from projects you are authorised to manage will appear here.'}
               </p>
             </div>
-          ) : (
-            <ul className="mt-6 flex flex-col gap-3">
-              {visibleSent.map((invitation) => (
-                <SentInvitationRow
-                  key={invitation.key}
+          ) : activeTab === 'received' ? (
+            <div className="mt-6 flex flex-col gap-3">
+              {visibleInvitations.map((invitation) => (
+                <InvitationCard
+                  key={invitation.id}
                   invitation={invitation}
-                  onCancel={handleCancelSent}
-                  busy={sentBusyEmail === invitation.key}
+                  busy={busy || loadingPreview}
+                  onPreview={(item) => {
+                    setError('')
+                    setPreviewInvitation(item)
+                  }}
+                  onAccept={handleAccept}
+                  onDecline={handleDecline}
                 />
               ))}
-            </ul>
+            </div>
+          ) : (
+            <div className="mt-6 flex flex-col gap-3">
+              {visibleInvitations.map((invitation) => {
+                const key = invitation.id || `${invitation.projectId}:${invitation.email}`
+                return (
+                  <SentInvitationRow
+                    key={key}
+                    invitation={invitation}
+                    onCancel={handleCancelSent}
+                    busy={sentBusyKey === key}
+                  />
+                )
+              })}
+            </div>
           )}
         </div>
 
         <aside aria-label="Invitations summary" className="flex flex-col gap-4">
           <div
             className="rounded-xl p-5 text-white"
-            style={{ background: 'linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%)' }}
+            style={{
+              background: 'linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%)',
+            }}
           >
             <span
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
+              className="flex h-10 w-10 items-center justify-center rounded-lg"
               style={{ background: 'rgba(0,237,100,0.18)' }}
             >
-              <FolderIcon size={17} color="#fff" strokeWidth={2} />
+              <FolderIcon />
             </span>
-            <p className="mt-2 text-[15px] font-semibold">Your invitations</p>
-            <p className="mt-1.5 text-[13px] leading-5 opacity-80">
-              Joining a project gives you access to its tasks, files, and team conversations.
+
+            <h2 className="mt-3 text-base font-semibold">Your invitations</h2>
+            <p className="mt-2 text-sm leading-6 opacity-80">
+              Joining a project gives you access to its workspace according to your assigned role.
             </p>
-            <div className="mt-4 flex items-center justify-between border-t border-white/15 pt-3 text-[13px]">
-              <span className="opacity-80">Pending invitations</span>
-              <span className="font-semibold">{received.length}</span>
+
+            <div className="mt-5 space-y-4 border-t border-white/20 pt-4 text-sm">
+              <div className="flex justify-between gap-2">
+                <span className="opacity-80">Received invitations</span>
+                <strong>{received.length}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="opacity-80">Pending sent invitations</span>
+                <strong>{loadingSent || sentError ? '—' : pendingSent}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="opacity-80">Expired sent invitations</span>
+                <strong>{loadingSent || sentError ? '—' : expiredSent}</strong>
+              </div>
             </div>
           </div>
 
           <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-bg)] p-5">
-            <p className="text-[14px] font-semibold text-[var(--text-h)]">You're in control</p>
-            <p className="mt-1.5 text-[13px] leading-5 text-[var(--text)]">
-              Nobody is added to a project without accepting an invite first — project owners won't be notified
-              until you accept or decline.
+            <h2 className="text-sm font-semibold text-[var(--text-h)]">You're in control</h2>
+            <p className="mt-2 text-sm leading-6 text-[var(--text)]">
+              Nobody is added to a project without accepting an invitation first. Review the project
+              and assigned role before joining.
             </p>
           </div>
         </aside>
@@ -653,13 +765,19 @@ function Invitations() {
       {previewInvitation && (
         <PreviewProjectModal
           invitation={previewInvitation}
-          onClose={() => setPreviewInvitation(null)}
+          busy={busy}
+          error={error}
+          onClose={() => {
+            if (!busy) {
+              setPreviewInvitation(null)
+              setError('')
+            }
+          }}
           onAccept={handleAccept}
           onDecline={handleDecline}
-          busy={busyId === previewInvitation.id}
         />
       )}
-    </div>
+    </main>
   )
 }
 

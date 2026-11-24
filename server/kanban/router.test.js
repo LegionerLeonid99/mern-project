@@ -152,17 +152,19 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const app = express();
   app.use(express.json());
   const viewer = { _id: 'viewer-id', name: 'Calendar Viewer', email: 'viewer@example.com' };
-  const member = { userId: viewer._id, name: viewer.name, email: viewer.email };
-  const otherMember = { userId: 'other-id', name: 'Another Member', email: 'other@example.com' };
+  const member = { userId: viewer._id, name: viewer.name, email: viewer.email, role: 'owner' };
+  const otherMember = { userId: 'other-id', name: 'Another Member', email: 'other@example.com', role: 'owner' };
+  const [alpha, beta, outside] = ['a'.repeat(24), 'b'.repeat(24), 'c'.repeat(24)];
   const projects = [
-    { _id: 'a'.repeat(24), name: 'Alpha', members: [member, otherMember] },
-    { _id: 'b'.repeat(24), name: 'Beta', members: [member] },
-    { _id: 'c'.repeat(24), name: 'Outside', members: [otherMember] },
+    { _id: alpha, name: 'Alpha', members: [member, otherMember] },
+    { _id: beta, name: 'Beta', members: [member] },
+    { _id: outside, name: 'Outside', members: [otherMember] },
   ];
   const visibleProjects = ({ $or }) => projects.filter(({ members }) => members.some((item) =>
     $or.some((clause) => item.userId === clause['members.userId'] || item.email === clause['members.email']),
   ));
   const Project = {
+    findById: async (id) => projects.find((item) => item._id === String(id)) || null,
     find: (query) => ({ sort: () => ({ lean: async () => visibleProjects(query) }) }),
     findOne: (query) => ({ lean: async () => visibleProjects(query).find((item) => item._id === query._id) }),
   };
@@ -184,8 +186,9 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
       }),
   );
   const base = `http://127.0.0.1:${server.address().port}/api/projects`;
-  async function request(project, path, method = 'GET', body, authenticated = false) {
-    const response = await fetch(`${base}/${project}${path}`, {
+  async function request(project, path, method = 'GET', body, authenticated = true) {
+    const projectKey = project === 'a' ? alpha : project === 'b' ? beta : project;
+    const response = await fetch(`${base}/${projectKey}${path}`, {
       method,
       headers: {
         ...(authenticated && { Authorization: `Bearer ${authenticated === true ? 'calendar-test' : authenticated}` }),
@@ -209,7 +212,7 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   });
   assert.equal(created.status, 201);
   const task = created.data;
-  assert.equal(task.projectId, 'a');
+  assert.equal(task.projectId, alpha);
   assert.equal(task.priority, null);
   assert.equal((await request('a', '/tasks', 'POST', { title: 'Invalid priority', priority: 'urgent' })).status, 400);
   assert.equal((await request('a', `/tasks/${task._id}`, 'PATCH', { priority: 3 })).status, 400);
@@ -297,7 +300,7 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     title: 'Release',
     description: '',
     targetDate: null,
-    projectId: 'a',
+    projectId: alpha,
     status: 'incomplete',
     taskIds: [],
     linkedTasks: [],
@@ -357,18 +360,19 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.deepEqual((await request('a', '/milestones')).data.map((goal) => goal.linkedTasks), [[], []]);
   assert.deepEqual((await request('a', '/tasks')).data, []);
   assert.equal((await request('a', `/tasks/${task._id}`, 'DELETE')).status, 404);
-  const [alpha, beta, outside] = projects.map(({ _id }) => _id);
-  async function createAssignedTask(project, title, assigneeUserId, fields = {}) {
-    return (await request(project, '/tasks', 'POST', { title, assigneeUserId, ...fields })).data;
+  async function createAssignedTask(project, title, assigneeUserId, fields = {}, auth = true) {
+    return (await request(project, '/tasks', 'POST', { title, assigneeUserId, ...fields }, auth)).data;
   }
   const first = await createAssignedTask(alpha, 'My Alpha task', viewer.email);
   const second = await createAssignedTask(beta, 'My Beta task', viewer._id);
   const legacy = await createAssignedTask(beta, 'My legacy task', viewer.name);
   const other = await createAssignedTask(alpha, 'Someone else’s task', otherMember.email);
-  const privateTask = await createAssignedTask(outside, 'Outside project', viewer.email);
+  const privateTask = await createAssignedTask(outside, 'Outside project', otherMember.email, {}, 'teammate-test');
   await createAssignedTask(alpha, 'Archived task', viewer.email, { archived: true });
   const calendar = (authenticated) => request('personal-calendar', '/assigned-tasks', 'GET', undefined, authenticated);
   assert.equal((await calendar(false)).status, 401);
+  assert.equal((await request(alpha, '/tasks', 'GET', undefined, false)).status, 401);
+  assert.equal((await request(outside, '/tasks', 'GET', undefined, true)).status, 403);
   const schedule = await calendar(true);
   assert.equal(schedule.status, 200);
   assert.deepEqual(schedule.data.projects.map(({ id }) => id), [alpha, beta]);
@@ -385,7 +389,7 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const commentsPath = `/tasks/${first._id}/comments`;
   const anotherTaskPath = `/tasks/${other._id}/comments`;
   const outsiderPath = `/tasks/${privateTask._id}/comments`;
-  assert.equal((await request(alpha, commentsPath)).status, 401);
+  assert.equal((await request(alpha, commentsPath, 'GET', undefined, false)).status, 401);
   assert.equal((await request(outside, outsiderPath, 'GET', undefined, true)).status, 404);
   assert.equal((await request(outside, outsiderPath, 'POST', { text: 'No access' }, true)).status, 404);
   assert.equal((await request(beta, commentsPath, 'GET', undefined, true)).status, 404);
