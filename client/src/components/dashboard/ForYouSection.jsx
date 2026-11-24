@@ -1,7 +1,15 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import TaskRow from './TaskRow';
 import { CheckListIcon, MessageIcon, ClockIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
+import { authHeaders, getSession } from '../../api/auth';
+
+// Same base URL rules as StatCardsRow.jsx / api/tasks.js.
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '');
 
 // Icon-chip background colours, matching the wireframe's rgba values
 // exactly rather than reusing the flat hex tokens — these are
@@ -10,32 +18,80 @@ const GREEN_BG = 'var(--accent-bg)';
 const BLUE_BG = 'rgba(51,79,215,0.1)';
 const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 
+// Caps how many of the signed-in user's open tasks "Assigned to me" shows
+// at once — also doubles as the row-count every tab reserves (see MAX_ROWS
+// below), matching the longest static tab ("Mentions"/"Recently viewed",
+// 3 rows) only loosely; 4 was the original hardcoded row count so the
+// card's height doesn't change now that this tab is real data.
+const MAX_ASSIGNED_ROWS = 4;
+const MAX_ROWS = 4;
+
+function timeAgo(isoDate) {
+  if (!isoDate) return 'recently';
+  const diffMs = Date.now() - new Date(isoDate).getTime();
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`;
+  const months = Math.floor(days / 30);
+  return `${months} month${months === 1 ? '' : 's'} ago`;
+}
+
+// Mirrors TaskWorkspace.jsx's own due-bucket logic (classifyDueStatus isn't
+// exported from there, so this is a small standalone reimplementation
+// rather than importing the whole workspace component). "Urgent" tasks
+// (overdue or due within 7 days) get the green icon highlight, matching
+// the wireframe's own distinction between near and far deadlines.
+function dueStatusFor(dueDate) {
+  if (!dueDate) return { label: 'no due date', color: null, urgent: false };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const due = new Date(`${dueDate}T00:00:00`);
+  const diffDays = Math.round((due - today) / 86400000);
+  if (diffDays < 0) {
+    const days = Math.abs(diffDays);
+    return {
+      label: days === 1 ? 'due yesterday' : `due ${days} days ago`,
+      color: DASHBOARD_COLORS.accentRed,
+      urgent: true,
+    };
+  }
+  if (diffDays === 0) return { label: 'due today', color: DASHBOARD_COLORS.accentRed, urgent: true };
+  if (diffDays === 1) return { label: 'due tomorrow', color: null, urgent: true };
+  if (diffDays <= 7) return { label: `due in ${diffDays} days`, color: null, urgent: true };
+  return {
+    label: `due ${due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`,
+    color: null,
+    urgent: false,
+  };
+}
+
+function initialsFor(name) {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'ME';
+  return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+}
+
 /**
  * "For You Feed" + "Task Row Context" user stories (both MVP).
  *
- * Each row's icon colour signals urgency rather than just row type: in
- * "Assigned to me", the two tasks due soon (yesterday / in 2 days) get
- * the green highlight, while the two with no near deadline (no due
- * date / due Friday) stay neutral grey — matching the wireframe's own
- * distinction, not just decoration.
+ * "Assigned to me" is real data: GET /api/tasks (same endpoint
+ * StatCardsRow.jsx uses) filtered to tasks whose assigneeUserId matches
+ * the signed-in user's email and that aren't done yet, sorted so overdue
+ * and due-soon tasks surface first. "Mentions" and "Recently viewed"
+ * still have no backend (no comments/mentions model, no visit log for
+ * individual tasks) so they stay hardcoded for now.
  *
  * "Recently viewed" is a VISIT log, not a change log — it mixes tasks
  * and projects you've opened, worded "Viewed X ago", never "moved to" /
  * "marked Done" (those describe what someone else did, which belongs to
  * Recent Activity, not to your own browsing history). It also has no
  * avatar chips, since there's no "actor" for a page you looked at.
- *
- * Task data is hardcoded for now; there's no backend route for tasks
- * yet (see AGENTS.md), so this will be replaced with real API data
- * once that exists.
  */
-const TASKS_BY_TAB = {
-  assigned: [
-    { icon: CheckListIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Fix login validation bug', metaLabel: 'Task', metaProject: 'Project Alpha', dueStatus: 'due yesterday', dueStatusColor: DASHBOARD_COLORS.accentRed, timestamp: '2h ago', avatarInitials: 'AM', ariaLabel: "Fix login validation bug, Task in Project Alpha, due yesterday, opens that task" },
-    { icon: CheckListIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Update onboarding wiki', metaLabel: 'Task', metaProject: 'CM6311 Group Project', dueStatus: 'due in 2 days', timestamp: '1 day ago', avatarInitials: 'AM', ariaLabel: 'Update onboarding wiki, Task in CM6311 Group Project, due in 2 days, opens that task' },
-    { icon: CheckListIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Write API documentation', metaLabel: 'Task', metaProject: 'Portfolio Site', dueStatus: 'no due date', timestamp: '3 days ago', avatarInitials: 'AM', ariaLabel: 'Write API documentation, Task in Portfolio Site, no due date, opens that task' },
-    { icon: CheckListIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Review mobile navigation', metaLabel: 'Task', metaProject: 'Marketing Site Revamp', dueStatus: 'due Friday', timestamp: '4 days ago', avatarInitials: 'AM', ariaLabel: 'Review mobile navigation, Task in Marketing Site Revamp, due Friday, opens that task' },
-  ],
+const STATIC_TASKS_BY_TAB = {
   mentions: [
     { icon: MessageIcon, iconBg: BLUE_BG, iconColor: DASHBOARD_COLORS.accentBluePurpleMention, title: 'Darwin commented on "Design dashboard wireframes"', metaLabel: 'Comment', metaProject: 'CM6311 Group Project', timestamp: '3h ago', avatarInitials: 'DA', ariaLabel: "Darwin commented on Design dashboard wireframes, opens the task's comment thread" },
     { icon: MessageIcon, iconBg: BLUE_BG, iconColor: DASHBOARD_COLORS.accentBluePurpleMention, title: 'Chidi mentioned you in "Kanban drag and drop"', metaLabel: 'Mention', metaProject: 'CM6311 Group Project', timestamp: 'yesterday', avatarInitials: 'CH', ariaLabel: 'Chidi mentioned you in Kanban drag and drop, opens that task' },
@@ -54,21 +110,79 @@ const TABS = [
   { key: 'updated', label: 'Recently viewed' },
 ];
 
-// The tallest tab (currently "Assigned to me", 4 rows) sets how many row
-// slots every tab reserves, so switching tabs never changes this card's
-// height — see the filler rows below instead of a guessed pixel minHeight,
-// which drifted out of sync with the real row height and let the card (and
-// the sidebar stretched next to it) visibly resize/jump between tabs.
-const MAX_ROWS = Math.max(...Object.values(TASKS_BY_TAB).map((list) => list.length));
-
 export default function ForYouSection() {
   // Tab state lives here, not in a parent and not in Context, because
   // nothing outside this section needs to know which tab is active —
   // matches the team's decision to skip Context API since plain
   // useState already covers this app's needs.
   const [activeTab, setActiveTab] = useState('assigned');
-  const tasks = TASKS_BY_TAB[activeTab];
-  const fillerCount = MAX_ROWS - tasks.length;
+  const [assignedStatus, setAssignedStatus] = useState('loading'); // loading | ready | error
+  const [assignedTasks, setAssignedTasks] = useState([]);
+
+  const loadAssigned = useCallback(() => {
+    fetch(`${API_BASE}/api/tasks`, { headers: authHeaders() })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!json.ok) throw new Error(json.error || 'Failed to load tasks');
+        const email = getSession()?.user?.email || 'demo@example.com';
+        const avatarInitials = initialsFor(getSession()?.user?.name);
+        const mine = (json.data?.tasks || [])
+          .filter((t) => t.assigneeUserId === email && t.status !== 'done')
+          .map((t) => ({ ...t, due: dueStatusFor(t.dueDate) }))
+          .sort((a, b) => {
+            if (a.due.urgent !== b.due.urgent) return a.due.urgent ? -1 : 1;
+            if (!a.dueDate) return b.dueDate ? 1 : 0;
+            if (!b.dueDate) return -1;
+            return a.dueDate.localeCompare(b.dueDate);
+          })
+          .slice(0, MAX_ASSIGNED_ROWS)
+          .map((t) => ({
+            icon: CheckListIcon,
+            iconBg: t.due.urgent ? GREEN_BG : NEUTRAL_BG,
+            iconColor: t.due.urgent ? DASHBOARD_COLORS.accentGreen : DASHBOARD_COLORS.textMuted,
+            title: t.title,
+            metaLabel: 'Task',
+            metaProject: t.projectName,
+            dueStatus: t.due.label,
+            dueStatusColor: t.due.color,
+            timestamp: timeAgo(t.updatedAt || t.createdAt),
+            avatarInitials,
+            ariaLabel: `${t.title}, Task in ${t.projectName}, ${t.due.label}, opens that task`,
+          }));
+        setAssignedTasks(mine);
+        setAssignedStatus('ready');
+      })
+      .catch(() => setAssignedStatus('error'));
+  }, []);
+
+  useEffect(() => {
+    loadAssigned();
+    window.addEventListener('taskschange', loadAssigned);
+    window.addEventListener('projectschange', loadAssigned);
+    return () => {
+      window.removeEventListener('taskschange', loadAssigned);
+      window.removeEventListener('projectschange', loadAssigned);
+    };
+  }, [loadAssigned]);
+
+  const tasks = activeTab === 'assigned' ? assignedTasks : STATIC_TASKS_BY_TAB[activeTab];
+
+  // Always exactly MAX_ROWS slots, whatever is being shown — a loading
+  // message, an error, an empty state, or real rows — so the card never
+  // changes height (and so never shifts the layout around it) when the
+  // tab or the "Assigned to me" fetch's status changes. Each slot below
+  // renders at the same padding/height as a real TaskRow.
+  let slots;
+  if (activeTab === 'assigned' && assignedStatus === 'loading') {
+    slots = [{ type: 'message', text: 'Loading your tasks…' }];
+  } else if (activeTab === 'assigned' && assignedStatus === 'error') {
+    slots = [{ type: 'message', text: "Couldn't load your tasks.", retry: true }];
+  } else if (tasks.length === 0) {
+    slots = [{ type: 'message', text: 'Nothing assigned to you right now.' }];
+  } else {
+    slots = tasks.map((task) => ({ type: 'task', task }));
+  }
+  while (slots.length < MAX_ROWS) slots.push({ type: 'filler' });
 
   return (
     <section aria-label="For you" style={{ background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 8px' }}>
@@ -100,36 +214,72 @@ export default function ForYouSection() {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column' }}>
-        {tasks.map((task, index) => (
-          // task.icon is a component reference (e.g. CheckListIcon), not
-          // an element — wrapping it so TaskRow can call it with its own
-          // size/color without every entry above needing JSX syntax.
-          <TaskRow
-            key={task.title}
-            {...task}
-            icon={({ size, color }) => <task.icon size={size} color={color} />}
-            showBorder={index !== MAX_ROWS - 1}
-          />
-        ))}
-        {/* Empty, unfocusable slots that reproduce a real row's exact
-            padding/border so the shorter tabs ("Mentions", "Recently
-            viewed") take up the same height as the longest one instead
-            of shrinking the card around them. */}
-        {Array.from({ length: fillerCount }).map((_, i) => (
-          <div
-            key={`filler-${i}`}
-            aria-hidden="true"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 16,
-              padding: '14px 8px',
-              borderBottom: tasks.length + i !== MAX_ROWS - 1 ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none',
-            }}
-          >
-            <span style={{ width: 34, height: 34, flex: 'none' }} />
-          </div>
-        ))}
+        {slots.map((slot, index) => {
+          const showBorder = index !== MAX_ROWS - 1;
+          if (slot.type === 'task') {
+            const { task } = slot;
+            return (
+              // task.icon is a component reference (e.g. CheckListIcon),
+              // not an element — wrapping it so TaskRow can call it with
+              // its own size/color without every entry above needing JSX
+              // syntax.
+              <TaskRow
+                key={task.title}
+                {...task}
+                icon={({ size, color }) => <task.icon size={size} color={color} />}
+                showBorder={showBorder}
+              />
+            );
+          }
+          if (slot.type === 'message') {
+            // Mirrors TaskRow's own markup exactly — same icon-spacer size,
+            // same two stacked <p> elements at the same font sizes/margins
+            // (title line + meta line) — rather than a single shorter line,
+            // which rendered visibly shorter than a real task row and was
+            // why the card's height (and position) still shifted between
+            // load states even after fillerCount was fixed to match row
+            // counts: the row count matched, but this one row's own height
+            // didn't.
+            return (
+              <div
+                key="status-slot"
+                role={assignedStatus === 'error' ? 'alert' : 'status'}
+                style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none' }}
+              >
+                <span style={{ width: 34, height: 34, flex: 'none' }} aria-hidden="true" />
+                <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+                  <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary }}>{slot.text}</p>
+                  <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+                    {slot.retry ? (
+                      <button
+                        type="button"
+                        onClick={loadAssigned}
+                        style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                      >
+                        Try again
+                      </button>
+                    ) : (
+                      ' '
+                    )}
+                  </p>
+                </div>
+              </div>
+            );
+          }
+          // Empty, unfocusable slot that reproduces a real row's exact
+          // padding/border so every tab and every load state takes up the
+          // same height instead of the card resizing (and visibly
+          // shifting position) as its content changes.
+          return (
+            <div
+              key={`filler-${index}`}
+              aria-hidden="true"
+              style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none' }}
+            >
+              <span style={{ width: 34, height: 34, flex: 'none' }} />
+            </div>
+          );
+        })}
       </div>
     </section>
   );
