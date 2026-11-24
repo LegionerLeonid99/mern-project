@@ -107,18 +107,30 @@ export default function StatCardsRow() {
     : liveStats
       ? `${liveStats.doneCount} completed across ${liveStats.projectCount} ${liveStats.projectCount === 1 ? 'project' : 'projects'}`
       : 'Across 3 projects';
-  const dueWeekVal = liveStats ? liveStats.dueWeekCount : 2;
-  const dueWeekSub = liveStats
-    ? liveStats.dueWeekCount > 0
+  // Same scoping fix as "My tasks" above: these used to count due/overdue
+  // tasks across every project the account is a member of, not just tasks
+  // assigned to this account. my-tasks already returns both splits, so no
+  // new endpoint is needed here — just reading from myTaskStats instead.
+  const dueWeekVal = myTaskStats ? myTaskStats.dueThisWeek : liveStats ? liveStats.dueWeekCount : 2;
+  const dueWeekSub = myTaskStats
+    ? myTaskStats.dueThisWeek > 0
       ? 'Scheduled in the next 7 days'
       : 'No upcoming deadlines this week'
-    : '1 task due by 3:00 PM today';
-  const overdueVal = liveStats ? liveStats.overdueCount : 1;
-  const overdueSub = liveStats
-    ? liveStats.overdueCount > 0
+    : liveStats
+      ? liveStats.dueWeekCount > 0
+        ? 'Scheduled in the next 7 days'
+        : 'No upcoming deadlines this week'
+      : '1 task due by 3:00 PM today';
+  const overdueVal = myTaskStats ? myTaskStats.overdue : liveStats ? liveStats.overdueCount : 1;
+  const overdueSub = myTaskStats
+    ? myTaskStats.overdue > 0
       ? 'Past due date'
       : 'All tasks on schedule'
-    : 'From Project Alpha';
+    : liveStats
+      ? liveStats.overdueCount > 0
+        ? 'Past due date'
+        : 'All tasks on schedule'
+      : 'From Project Alpha';
   const projectsVal = liveStats ? liveStats.projectCount : 4;
   const projectsSub = liveStats
     ? `Active: ${liveStats.firstProjectName}`
@@ -144,16 +156,16 @@ export default function StatCardsRow() {
         subtitle={myTasksSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=soon"
         ariaLabel={`Open tasks due this week, ${dueWeekVal} tasks`}
         icon={<ClockIcon size={12} />}
-        pillLabel={liveStats ? 'Next 7 days' : 'Next due tomorrow'}
+        pillLabel={myTaskStats || liveStats ? 'Next 7 days' : 'Next due tomorrow'}
         label="Due this week"
         value={dueWeekVal}
         subtitle={dueWeekSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=overdue"
         ariaLabel={`Open overdue tasks, ${overdueVal} tasks`}
         icon={<WarningIcon size={12} />}
         pillLabel={overdueVal > 0 ? 'Needs attention' : 'On track'}
