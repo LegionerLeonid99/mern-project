@@ -535,7 +535,7 @@ function Invitations() {
     })
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-6 py-8 md:px-8">
+    <main className="layout-container mx-auto w-full max-w-6xl px-6 py-8 md:px-8">
       <p className="text-sm font-medium text-[var(--text)]">Invitations</p>
       <h1 className="mt-3 text-3xl font-semibold text-[var(--text-h)]">Invitations</h1>
       <p className="mt-2 text-[var(--text)]">

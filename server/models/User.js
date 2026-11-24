@@ -65,7 +65,18 @@ const userSchema = new mongoose.Schema(
     githubId: { type: String, unique: true, sparse: true },
 
     // Updated on every successful sign-in (shown on "Recent logins" later).
+    // Updated on every successful sign-in (shown in browser-local recent logins & profile).
     lastLoginAt: { type: Date, default: null },
+
+    /**
+     * Single-browser active session lock. Kept out of normal queries and toPublic()
+     * so other browsers cannot log in while an active session exists.
+     */
+    activeSessionId: { type: String, default: null, select: false },
+    activeSessionBrowserHash: { type: String, default: null, select: false },
+    activeSessionExpiresAt: { type: Date, default: null, select: false },
+    activeSessionBootId: { type: String, default: null, select: false },
+    activeSessionRemembered: { type: Boolean, default: false, select: false },
 
     /**
      * Password-reset token (SHA-256 hash of the single-use random token) and

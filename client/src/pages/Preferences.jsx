@@ -22,8 +22,9 @@
 
 import { useEffect, useId, useState } from "react";
 import {
-    fetchRecentUsers,
+    getRecentLogins,
     getSavedAccounts,
+    removeRecentLogin,
     removeSavedAccount,
     verifyAndSwitchAccount,
 } from "../api/auth";
@@ -318,16 +319,24 @@ function Preferences() {
     const [profile, updateProfile] = useUserProfile();
     const [statusMessage, setStatusMessage] = useState("");
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
-    const [recentUsers, setRecentUsers] = useState([]);
+    const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(5));
     const [switchingEmail, setSwitchingEmail] = useState("");
     const headingId = useId();
     const landingSelectId = useId();
     const mobileTextSelectId = useId();
 
     useEffect(() => {
-        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const syncSaved = () => {
+            setSavedAccounts(getSavedAccounts());
+            setRecentUsers(getRecentLogins(5));
+        };
         const onStorage = (event) => {
-            if (!event.key || event.key === "g10.session" || event.key === "g10.savedAccounts") {
+            if (
+                !event.key ||
+                event.key === "g10.session" ||
+                event.key === "g10.savedAccounts" ||
+                event.key === "g10.recentLogins"
+            ) {
                 syncSaved();
             }
         };
@@ -337,14 +346,6 @@ function Preferences() {
             window.removeEventListener("sessionchange", syncSaved);
             window.removeEventListener("storage", onStorage);
         };
-    }, []);
-
-    useEffect(() => {
-        const controller = new AbortController();
-        fetchRecentUsers({ limit: 5, signal: controller.signal })
-            .then((users) => setRecentUsers(users))
-            .catch(() => {});
-        return () => controller.abort();
     }, []);
 
     const applyUpdate = (partial, announcement) => {
@@ -522,7 +523,7 @@ function Preferences() {
                         <div>
                             <h3 className="!m-0 !text-sm !font-semibold text-[var(--text-h)]">Switch user</h3>
                             <p className="mt-0.5 text-xs text-[var(--text)]">
-                                Swap between signed-in accounts on this browser or sign in as another workspace member.
+                                Swap between signed-in accounts on this browser or sign in with another account.
                             </p>
                         </div>
                         <a
@@ -593,7 +594,7 @@ function Preferences() {
                     {otherRecentUsers.length > 0 && (
                         <div className="mt-4 space-y-2">
                             <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
-                                Other workspace users
+                                Recent on this browser
                             </p>
                             <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
                                 {otherRecentUsers.map((u) => (
@@ -617,12 +618,24 @@ function Preferences() {
                                                 </p>
                                             </div>
                                         </div>
-                                        <a
-                                            href={`#login?email=${encodeURIComponent(u.email)}`}
-                                            className={`inline-flex min-h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-3 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
-                                        >
-                                            Sign in
-                                        </a>
+                                        <div className="flex shrink-0 items-center gap-1.5">
+                                            <a
+                                                href={`#login?email=${encodeURIComponent(u.email)}`}
+                                                className={`inline-flex min-h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-3 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                                            >
+                                                Sign in
+                                            </a>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    removeRecentLogin(u.email);
+                                                    setStatusMessage(`Removed ${u.name} from recent logins on this browser.`);
+                                                }}
+                                                className={`min-h-8 rounded-md border border-[var(--border-strong)] px-2.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
                                     </li>
                                 ))}
                             </ul>

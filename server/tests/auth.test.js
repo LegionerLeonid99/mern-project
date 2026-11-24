@@ -35,6 +35,18 @@ const assert = require('node:assert/strict');
 const User = require('../models/User');
 const { signToken, verifyToken } = require('../middleware/auth');
 const {
+  signToken,
+  verifyToken,
+  BOOT_ID,
+  hashBrowserId,
+  readBrowserId,
+  isUserSessionActive,
+  canBrowserStartSession,
+  bindUserSession,
+  clearUserSession,
+  validateActiveSessionForRequest,
+} = require('../middleware/auth');
+const {
   getOAuthConfig,
   createState,
   consumeState,
@@ -349,4 +361,96 @@ test('fetchProviderProfile: parses Cardiff GitLab and GitHub responses', async (
     name: 'octodev',
     email: 'primary@cardiff.ac.uk',
   });
+});
+
+// --- Single-browser exclusive active session tests ---
+
+test('toPublic: never includes activeSession lock fields', () => {
+  const user = makeUser({
+    activeSessionId: 'sid-123',
+    activeSessionBrowserHash: 'hash-abc',
+    activeSessionExpiresAt: new Date(Date.now() + 60_000),
+    activeSessionBootId: BOOT_ID,
+    activeSessionRemembered: true,
+  });
+  const pub = user.toPublic();
+  assert.equal(pub.activeSessionId, undefined);
+  assert.equal(pub.activeSessionBrowserHash, undefined);
+  assert.equal(pub.activeSessionExpiresAt, undefined);
+  assert.equal(pub.activeSessionBootId, undefined);
+  assert.equal(pub.activeSessionRemembered, undefined);
+});
+
+test('session lock: blocks a different browser, allows same browser, unlocks after clearUserSession', () => {
+  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
+  const browserA = 'browser-a-uuid';
+  const browserB = 'browser-b-uuid';
+
+  assert.equal(canBrowserStartSession(user, browserA), true);
+  assert.equal(canBrowserStartSession(user, browserB), true);
+
+  const { token } = bindUserSession(user, { remember: true, browserId: browserA });
+  assert.ok(token);
+  assert.equal(isUserSessionActive(user), true);
+  assert.equal(canBrowserStartSession(user, browserA), true);
+  assert.equal(canBrowserStartSession(user, browserB), false);
+  assert.equal(canBrowserStartSession(user, ''), false);
+
+  clearUserSession(user);
+  assert.equal(isUserSessionActive(user), false);
+  assert.equal(canBrowserStartSession(user, browserB), true);
+});
+
+test('session lock: expired or non-remembered pre-restart session does not block another browser; remembered survives restart', () => {
+  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
+  const browserA = 'browser-a-uuid';
+  const browserB = 'browser-b-uuid';
+
+  // Non-remembered session from an earlier boot does not block after restart.
+  bindUserSession(user, { remember: false, browserId: browserA, bootId: 'old-boot-id' });
+  assert.equal(isUserSessionActive(user, { bootId: BOOT_ID }), false);
+  assert.equal(canBrowserStartSession(user, browserB, { bootId: BOOT_ID }), true);
+
+  // Remembered session survives restart and keeps blocking browser B until expired.
+  const now = new Date('2026-11-24T12:00:00.000Z');
+  bindUserSession(user, { remember: true, browserId: browserA, now, bootId: 'old-boot-id' });
+  assert.equal(isUserSessionActive(user, { now, bootId: BOOT_ID }), true);
+  assert.equal(canBrowserStartSession(user, browserB, { now, bootId: BOOT_ID }), false);
+
+  // After expiry, browser B is allowed again.
+  const afterExpiry = new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000);
+  assert.equal(isUserSessionActive(user, { now: afterExpiry, bootId: BOOT_ID }), false);
+  assert.equal(canBrowserStartSession(user, browserB, { now: afterExpiry, bootId: BOOT_ID }), true);
+});
+
+test('validateActiveSessionForRequest: enforces sid and X-Browser-Id, rejects copied JWT or logged-out session', () => {
+  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
+  const browserA = 'browser-a-uuid';
+  const browserB = 'browser-b-uuid';
+
+  const { token } = bindUserSession(user, { remember: true, browserId: browserA });
+  const payload = verifyToken(token);
+  assert.ok(payload);
+  assert.equal(payload.bh, hashBrowserId(browserA));
+
+  // Matching browser header succeeds.
+  const reqA = { headers: { 'x-browser-id': browserA } };
+  assert.equal(readBrowserId(reqA), browserA);
+  assert.equal(validateActiveSessionForRequest(user, payload, reqA), true);
+
+  // Copied JWT used from another browser or without X-Browser-Id is rejected.
+  assert.equal(validateActiveSessionForRequest(user, payload, { headers: { 'x-browser-id': browserB } }), false);
+  assert.equal(validateActiveSessionForRequest(user, payload, { headers: {} }), false);
+
+  // After logout (clearUserSession), even browser A's token is rejected.
+  clearUserSession(user);
+  assert.equal(validateActiveSessionForRequest(user, payload, reqA), false);
+
+  // Non-browser scripts (no browserId) get no bh claim and validate when sid matches.
+  const { token: scriptToken } = bindUserSession(user, { remember: false, browserId: '' });
+  const scriptPayload = verifyToken(scriptToken);
+  assert.equal(scriptPayload.bh, undefined);
+  assert.equal(validateActiveSessionForRequest(user, scriptPayload, { headers: {} }), true);
+  // A browser cannot log in while the non-browser session is active.
+  assert.equal(canBrowserStartSession(user, browserA), false);
 });

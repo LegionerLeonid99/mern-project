@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     authHeaders,
-    clearSession,
-    fetchRecentUsers,
+    getRecentLogins,
     getSavedAccounts,
     getSession,
     isSessionRemembered,
+    logout,
+    removeRecentLogin,
     removeSavedAccount,
     verifyAndSwitchAccount,
 } from "../api/auth";
+import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import { formatDateTime } from "../utils/formatDate";
-import { isMac, shortcutAria, shortcutLabel } from "../utils/platform";
+import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
 import { initialsFor } from "../utils/assignees";
 import { describeSessionMode } from "../utils/sessionStatus";
@@ -329,9 +331,10 @@ function Header({ page, currentUserRole }) {
     const [sessionMode, setSessionMode] = useState(() =>
         describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
     );
-    const [recentUsers, setRecentUsers] = useState([]);
+    const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(5));
     const [switchingEmail, setSwitchingEmail] = useState("");
     const [switchError, setSwitchError] = useState("");
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
     const inputRef = useRef(null);
     const searchWrapRef = useRef(null);
@@ -446,16 +449,16 @@ function Header({ page, currentUserRole }) {
         // ⌘K/Ctrl+K mirrors the App-level shortcut policy: on mobile layouts
         // (< lg) it only fires when the 'Keyboard shortcuts on mobile'
         // accessibility preference is enabled.
-        const mobileQuery = window.matchMedia("(max-width: 1023.98px)");
+        const desktopQuery = window.matchMedia(DESKTOP_BREAKPOINT_QUERY);
         const shortcutsActive = () =>
-            prefs.allowShortcuts && (!mobileQuery.matches || prefs.mobileShortcuts);
+            prefs.allowShortcuts && (desktopQuery.matches || prefs.mobileShortcuts);
         const onKeyDown = (e) => {
             if (shortcutsActive()) {
                 const hasModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
                 if (hasModifier && !e.altKey && e.key.toLowerCase() === "k") {
                     e.preventDefault();
                     setProfileOpen(false);
-                    if (mobileQuery.matches) {
+                    if (!desktopQuery.matches) {
                         // Below lg the inline input is display:none — open the
                         // full-width mobile search row instead; an effect focuses it.
                         setOpen(false);
@@ -468,6 +471,7 @@ function Header({ page, currentUserRole }) {
                 }
             }
             if (e.key === "Escape") {
+                if (logoutConfirmOpen) return;
                 if (mobileSearchOpen) {
                     // Close the mobile search row, clear the draft query, and
                     // return focus to the toggle that opened it (WCAG focus mgmt).
@@ -517,7 +521,7 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("mousedown", onMouseDown);
         };
-    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen, mobileSearchOpen]);
+    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen, mobileSearchOpen, logoutConfirmOpen]);
 
     // dbProjects comes from the now-scoped GET /api/projects, so an empty
     // array genuinely means this account has no projects to search for yet.
@@ -616,12 +620,18 @@ function Header({ page, currentUserRole }) {
     useEffect(() => {
         const syncSaved = () => {
             setSavedAccounts(getSavedAccounts());
+            setRecentUsers(getRecentLogins(5));
             setSessionMode(
                 describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
             );
         };
         const onStorage = (e) => {
-            if (!e.key || e.key === "g10.session" || e.key === "g10.savedAccounts") {
+            if (
+                !e.key ||
+                e.key === "g10.session" ||
+                e.key === "g10.savedAccounts" ||
+                e.key === "g10.recentLogins"
+            ) {
                 syncSaved();
             }
         };
@@ -632,15 +642,6 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("storage", onStorage);
         };
     }, []);
-
-    useEffect(() => {
-        if (activePanel !== "switch") return undefined;
-        const controller = new AbortController();
-        fetchRecentUsers({ limit: 5, signal: controller.signal })
-            .then((users) => setRecentUsers(users))
-            .catch(() => {});
-        return () => controller.abort();
-    }, [activePanel]);
 
     const navigateFromMenu = (hash) => {
         setProfileOpen(false);
@@ -684,6 +685,7 @@ function Header({ page, currentUserRole }) {
     });
 
     return (
+        <>
         <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
             {/* Hamburger trigger for the mobile sidebar drawer (Menu.jsx).
                 Only shown below lg; at lg+ the persistent rail is visible. */}
@@ -710,11 +712,15 @@ function Header({ page, currentUserRole }) {
                     {mobileNavOpen ? <path d="M18 6 6 18M6 6l12 12" /> : <path d="M3 6h18M3 12h18M3 18h18" />}
                 </svg>
             </button>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-left">
-                <nav aria-label="Breadcrumb">
+            {/* flex-1 + min-w-0 + nowrap: the breadcrumb group absorbs width
+                loss (blurb truncates) so the fixed-size right group never
+                wraps to its own flex line — resizing the window between
+                ~1024–1200px no longer flips the header to two rows. */}
+            <div className="flex min-w-0 flex-1 items-center gap-x-3 gap-y-1 text-left">
+                <nav aria-label="Breadcrumb" className="min-w-0 shrink">
                     <span
                         aria-current="page"
-                        className="truncate text-sm font-semibold text-[var(--text-h)]"
+                        className="block truncate text-sm font-semibold text-[var(--text-h)]"
                     >
                         {meta.crumb}
                     </span>
@@ -722,15 +728,15 @@ function Header({ page, currentUserRole }) {
 
                 <span
                     aria-hidden="true"
-                    className="hidden h-4 w-px bg-[var(--border)] sm:block"
+                    className="hidden h-4 w-px shrink-0 bg-[var(--border)] sm:block"
                 />
 
-                <p className="hidden text-[13px] text-[var(--text)] sm:block">
+                <p className="hidden min-w-0 truncate text-[13px] text-[var(--text)] sm:block">
                     {meta.blurb}
                 </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex shrink-0 flex-wrap items-center gap-4">
                 {/* Workspace search (lg+). Below lg the same search is reachable via
                     the icon toggle beside it, revealing a full-width row under the header. */}
                 <div className="hidden lg:block">
@@ -1126,32 +1132,42 @@ function Header({ page, currentUserRole }) {
                                             {otherRecent.length > 0 && (
                                                 <div className="space-y-1 border-t border-[var(--border)] pt-1.5">
                                                     <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text)]">
-                                                        Other workspace users
+                                                        Recent on this browser
                                                     </p>
                                                     {otherRecent.map((u) => (
-                                                        <button
-                                                            key={u.id || u.email}
-                                                            type="button"
-                                                            onClick={() =>
-                                                                navigateFromMenu(`#login?email=${encodeURIComponent(u.email)}`)
-                                                            }
-                                                            className={`flex min-h-8 w-full items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
-                                                        >
-                                                            <span
-                                                                aria-hidden="true"
-                                                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
+                                                        <div key={u.email} className="flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    navigateFromMenu(`#login?email=${encodeURIComponent(u.email)}`)
+                                                                }
+                                                                className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
                                                             >
-                                                                {getInitials(u.name, u.email)}
-                                                            </span>
-                                                            <span className="min-w-0 flex-1">
-                                                                <span className="block truncate text-xs font-medium text-[var(--text-h)]">
-                                                                    {u.name}
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
+                                                                >
+                                                                    {getInitials(u.name, u.email)}
                                                                 </span>
-                                                                <span className="block truncate text-[10px] text-[var(--text)]">
-                                                                    Sign in as {u.email}
+                                                                <span className="min-w-0 flex-1">
+                                                                    <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                                        {u.name}
+                                                                    </span>
+                                                                    <span className="block truncate text-[10px] text-[var(--text)]">
+                                                                        Sign in as {u.email}
+                                                                    </span>
                                                                 </span>
-                                                            </span>
-                                                        </button>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => removeRecentLogin(u.email)}
+                                                                aria-label={`Remove ${u.name} from recent logins on this browser`}
+                                                                title="Remove from this browser"
+                                                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-xs text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                                            >
+                                                                ×
+                                                            </button>
+                                                        </div>
                                                     ))}
                                                 </div>
                                             )}
@@ -1201,9 +1217,9 @@ function Header({ page, currentUserRole }) {
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
-                                        // End the real session too, not just the view.
-                                        clearSession();
-                                        navigateFromMenu("#login");
+                                        setProfileOpen(false);
+                                        setActivePanel(null);
+                                        setLogoutConfirmOpen(true);
                                     }}
                                     className={menuItemClass}
                                 >
@@ -1253,6 +1269,18 @@ function Header({ page, currentUserRole }) {
                 </div>
             )}
         </header>
+        {logoutConfirmOpen && (
+            <LogoutConfirmDialog
+                user={profile}
+                onConfirm={async () => {
+                    await logout();
+                    setLogoutConfirmOpen(false);
+                    window.location.hash = "#login";
+                }}
+                onClose={() => setLogoutConfirmOpen(false)}
+            />
+        )}
+        </>
     );
 }
 
