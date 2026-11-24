@@ -160,7 +160,13 @@ export default function MainContent() {
               <AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();
-                  window.location.hash = '#tasksitems';
+                  // Same mine=1 scoping StatCardsRow's "My tasks" card uses —
+                  // without it this showed every task in the user's
+                  // projects, not just theirs. TaskWorkspace.jsx now shows
+                  // an "AI context" / "No AI context" badge on every row
+                  // (see mapDbTask's hasContext field), so this list doubles
+                  // as the coverage view this link is meant to be.
+                  window.location.hash = '#tasksitems?mine=1';
                 }}
               />
               <ProjectProgressCard />

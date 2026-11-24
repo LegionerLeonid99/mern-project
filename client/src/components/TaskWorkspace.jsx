@@ -223,6 +223,32 @@ function PriorityBadge({ priority }) {
     );
 }
 
+// Shows whether this task has an AI prompt logged against it (the Kanban
+// task modal's "context" field — see TaskModal.jsx) — both states render
+// (not just "has context") so the list doubles as the AI-context coverage
+// view AIContextPanel's "View all" link sends people to.
+function AIContextBadge({ hasContext }) {
+    if (hasContext) {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[light-dark(#e9d5ff,rgba(192,132,252,0.35))] bg-[light-dark(#faf5ff,rgba(192,132,252,0.14))] px-2 py-0.5 text-[11px] font-medium text-[light-dark(#9333ea,#c084fc)]">
+                <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+                </svg>
+                AI context
+            </span>
+        );
+    }
+    return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--code-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text)]">
+            <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                <path d="M12 8v4M12 16h.01" />
+                <circle cx="12" cy="12" r="9" />
+            </svg>
+            No AI context
+        </span>
+    );
+}
+
 function DueBadge({ task, todayIso, weekEndIso }) {
     if (!task.dueDate) return null;
     const dueStatus = classifyDueStatus(task.dueDate, task.status, todayIso, weekEndIso);
@@ -319,6 +345,10 @@ function mapDbTask(t, todayIso) {
         createdAt: t.createdDate || (t.createdAt ? String(t.createdAt).slice(0, 10) : todayIso),
         updatedAt: t.updatedAt ? String(t.updatedAt).slice(0, 10) : t.createdDate || todayIso,
         stage: STAGE_LABELS[t.status] || "To Do",
+        // Whether this task has the Kanban task modal's "AI context" prompt
+        // logged (see TaskModal.jsx's context/contextTool fields) — shown as
+        // a badge in the row below, for AIContextPanel's "View all" link.
+        hasContext: !!(t.context && String(t.context).trim()),
     };
 }
 
@@ -1429,6 +1459,7 @@ function TaskWorkspace({
                                                 <div className="flex flex-wrap items-center gap-2 pl-11 sm:shrink-0 sm:pl-0">
                                                     <DueBadge task={task} todayIso={todayIso} weekEndIso={weekEndIso} />
                                                     <PriorityBadge priority={task.priority} />
+                                                    {task.isDbTask && <AIContextBadge hasContext={task.hasContext} />}
 
                                                     <button
                                                         type="button"
