@@ -527,7 +527,7 @@ async function seed() {
       await Deliverable.findOneAndUpdate(
         { projectId, type: group.type },
         { $set: { links: group.links } },
-        { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+        { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true }
       );
       deliverableCount += 1;
     }

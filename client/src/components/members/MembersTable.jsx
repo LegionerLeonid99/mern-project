@@ -1,340 +1,458 @@
+// client/src/components/members/MembersTable.jsx
+// SPRINT 3 - Display project members.
+//
+// This component:
+// - Displays members of the selected project.
+// - Shows member initials, names and email addresses.
+// - Allows users to open profiles by clicking member names.
+// - Reuses MemberRoleBadge to display project roles.
+// - Displays joining dates and recent activity.
+// - Displays member actions inside a three-dot dropdown.
+// - Restricts role changes and removal using permissions.
+// - Supports keyboard navigation.
+// - Supports light and dark themes.
+// - Supports smaller screens using horizontal scrolling.
+//
+// API requests and permissions are handled by Members.jsx.
 
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import MemberRoleBadge from './MemberRoleBadge'
 
-const avatarStyles = [
-  'bg-green-100 text-green-800',
-  'bg-blue-100 text-blue-800',
-  'bg-purple-100 text-purple-800',
-  'bg-amber-100 text-amber-800',
-]
-
-// Get the initials for the member avatar
+// Generate initials for the member's avatar.
 function getInitials(name) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
+  if (!name) return '?'
+
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join('') || '?'
+  )
 }
 
-// Member actions dropdown
-function MemberActionsMenu({
-  member,
-  currentUserRole,
+function MembersTable({
+  members = [],
+  canChangeRole,
+  canRemoveMember,
   onViewProfile,
   onChangeRole,
   onRemoveMember,
 }) {
-  const [isOpen, setIsOpen] = useState(false)
+  // SPRINT 3 - Store the currently opened member menu.
+  const [openMenu, setOpenMenu] = useState(null)
   const menuRef = useRef(null)
+  const triggerRef = useRef(null)
 
-  const canManage =
-    currentUserRole === 'Owner' && member.role !== 'Owner'
+  // Close the dropdown and optionally restore keyboard focus.
+  function closeMenu(restoreFocus = false) {
+    setOpenMenu(null)
 
-  // Close the menu when clicking outside or pressing Escape
+    if (restoreFocus) {
+      triggerRef.current?.focus()
+    }
+  }
+
+  // Close the menu when clicking outside or pressing Escape.
   useEffect(() => {
-    if (!isOpen) return
+    if (!openMenu) return
 
     function handleOutsideClick(event) {
-      if (!menuRef.current?.contains(event.target)) {
-        setIsOpen(false)
+      if (
+        !menuRef.current?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      ) {
+        setOpenMenu(null)
       }
     }
 
     function handleEscape(event) {
       if (event.key === 'Escape') {
-        setIsOpen(false)
+        event.preventDefault()
+        setOpenMenu(null)
+        triggerRef.current?.focus()
       }
     }
 
-    document.addEventListener('mousedown', handleOutsideClick)
+    // Close the dropdown when the page position changes.
+    function handlePositionChange() {
+      setOpenMenu(null)
+    }
+
+    document.addEventListener('pointerdown', handleOutsideClick)
     document.addEventListener('keydown', handleEscape)
+    window.addEventListener('resize', handlePositionChange)
+    window.addEventListener('scroll', handlePositionChange, true)
+
+    // Focus the first available action.
+    menuRef.current?.querySelector('button')?.focus()
 
     return () => {
-      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('pointerdown', handleOutsideClick)
       document.removeEventListener('keydown', handleEscape)
+      window.removeEventListener('resize', handlePositionChange)
+      window.removeEventListener('scroll', handlePositionChange, true)
     }
-  }, [isOpen])
+  }, [openMenu])
 
-  // Members without management permission can only view profiles
-  if (!canManage) {
+  // Open or close the selected member's dropdown.
+  function handleToggleMenu(event, member) {
+    const memberKey = member.id || member.email
+
+    if (openMenu?.memberKey === memberKey) {
+      closeMenu(true)
+      return
+    }
+
+    const button = event.currentTarget
+    const rect = button.getBoundingClientRect()
+
+    triggerRef.current = button
+
+    // Position the menu within the visible browser window.
+    const menuWidth = Math.min(190, window.innerWidth - 16)
+
+    const left = Math.max(
+      8,
+      Math.min(
+        rect.right - menuWidth,
+        window.innerWidth - menuWidth - 8
+      )
+    )
+
+    const openAbove =
+      window.innerHeight - rect.bottom < 170 &&
+      rect.top > window.innerHeight - rect.bottom
+
+    setOpenMenu({
+      memberKey,
+      left,
+      width: menuWidth,
+      top: openAbove ? undefined : rect.bottom + 6,
+      bottom: openAbove
+        ? window.innerHeight - rect.top + 6
+        : undefined,
+    })
+  }
+
+  // Close the dropdown before performing a member action.
+  function handleAction(action, member) {
+    closeMenu(true)
+    action?.(member)
+  }
+
+  // Support keyboard navigation between dropdown actions.
+  function handleMenuKeyDown(event) {
+    const buttons = Array.from(
+      menuRef.current?.querySelectorAll('button') || []
+    )
+
+    if (!buttons.length) return
+
+    const currentIndex = buttons.indexOf(document.activeElement)
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      buttons[(currentIndex + 1) % buttons.length]?.focus()
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      buttons[
+        (currentIndex - 1 + buttons.length) % buttons.length
+      ]?.focus()
+    }
+
+    if (event.key === 'Home') {
+      event.preventDefault()
+      buttons[0]?.focus()
+    }
+
+    if (event.key === 'End') {
+      event.preventDefault()
+      buttons[buttons.length - 1]?.focus()
+    }
+
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      closeMenu(true)
+    }
+  }
+
+  // Display a helpful message when no members are found.
+  if (members.length === 0) {
     return (
-      <button
-        type="button"
-        onClick={() => onViewProfile(member)}
-        className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:border-green-700 hover:text-green-700"
-      >
-        View
-      </button>
+      <div className="members-empty-state">
+        <div className="members-empty-icon">
+          <svg
+            width="28"
+            height="28"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21v-2a8 8 0 0 1 16 0v2" />
+          </svg>
+        </div>
+
+        <h3>No members found</h3>
+
+        <p>
+          Try searching for a different name or email address.
+        </p>
+      </div>
     )
   }
 
-  function handleAction(callback) {
-    setIsOpen(false)
-    callback(member)
-  }
-
   return (
-    <div ref={menuRef} className="relative inline-block text-left">
-      <button
-        type="button"
-        aria-label={`Actions for ${member.name}`}
-        aria-expanded={isOpen}
-        aria-haspopup="menu"
-        onClick={() => setIsOpen((previous) => !previous)}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 transition hover:border-green-700 hover:text-green-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700"
+    <div className="members-table-wrapper">
+      <table
+        className="members-table"
+        aria-label="Project members"
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          className="h-4 w-4"
-        >
-          <circle cx="5" cy="12" r="1.8" />
-          <circle cx="12" cy="12" r="1.8" />
-          <circle cx="19" cy="12" r="1.8" />
-        </svg>
-      </button>
+        {/* Table column headings */}
+        <thead>
+          <tr>
+            <th scope="col">Member</th>
+            <th scope="col">Role</th>
+            <th scope="col">Joined</th>
+            <th scope="col">Last active</th>
+            <th scope="col" className="member-actions-heading">
+              Actions
+            </th>
+          </tr>
+        </thead>
 
-      {isOpen && (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-gray-200 bg-white py-1 text-left shadow-lg"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => handleAction(onViewProfile)}
-            className="block w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-green-50"
-          >
-            View profile
-          </button>
+        {/* Display each project member */}
+        <tbody>
+          {members.map((member) => {
+            const memberKey = member.id || member.email
 
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => handleAction(onChangeRole)}
-            className="block w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-green-50"
-          >
-            Change role
-          </button>
+            // SPRINT 3 - Check role-based permissions.
+            const allowRoleChange =
+              typeof canChangeRole === 'function'
+                ? canChangeRole(member)
+                : Boolean(canChangeRole)
 
-          <div className="my-1 border-t border-gray-100" />
+            const allowRemoval =
+              typeof canRemoveMember === 'function'
+                ? canRemoveMember(member)
+                : Boolean(canRemoveMember)
 
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => handleAction(onRemoveMember)}
-            className="block w-full px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50"
-          >
-            Remove member
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
+            const isMenuOpen =
+              openMenu?.memberKey === memberKey
 
-// Show the member's last activity
-function ActivityIndicator({ activity }) {
-  const isToday = activity === 'Today'
-  const isYesterday = activity === 'Yesterday'
+            return (
+              <tr key={memberKey}>
 
-  const dotColor = isToday
-    ? 'bg-green-600'
-    : isYesterday
-      ? 'bg-amber-400'
-      : 'bg-gray-300'
+                {/* Member avatar and personal information */}
+                <td>
+                  <div className="member-identity">
 
-  const label =
-    isToday || isYesterday ? activity : 'No activity yet'
-
-  return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-gray-600">
-      <span
-        aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`}
-      />
-      {label}
-    </span>
-  )
-}
-
-// Members table
-function MembersTable({
-  members,
-  currentUserRole,
-  onViewProfile,
-  onChangeRole,
-  onRemoveMember,
-}) {
-  return (
-    // The outer border is handled by Members.css
-    <div className="bg-white">
-      {/* Desktop table */}
-      <div className="hidden md:block">
-        <table className="w-full table-fixed border-collapse text-left">
-          <colgroup>
-            <col className="w-[35%]" />
-            <col className="w-[15%]" />
-            <col className="w-[17%]" />
-            <col className="w-[23%]" />
-            <col className="w-[10%]" />
-          </colgroup>
-
-          <thead className="bg-white">
-            <tr>
-              <th scope="col" className="px-5 py-3">
-                Member
-              </th>
-
-              <th scope="col" className="px-4 py-3">
-                Role
-              </th>
-
-              <th scope="col" className="px-4 py-3">
-                Joined
-              </th>
-
-              <th scope="col" className="px-4 py-3">
-                Last activity
-              </th>
-
-              <th scope="col" className="px-4 py-3 text-right">
-                Actions
-              </th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {members.map((member, index) => (
-              <tr key={member.id}>
-                {/* Member details */}
-                <td className="px-5 py-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                        avatarStyles[index % avatarStyles.length]
-                      }`}
+                    {/* Display initials inside a circular avatar */}
+                    <div
+                      className="member-avatar"
+                      aria-hidden="true"
                     >
                       {getInitials(member.name)}
-                    </span>
+                    </div>
 
-                    <div className="min-w-0">
+                    <div className="member-information">
+
+                      {/* SPRINT 3 - Open the profile by clicking the name */}
                       <button
                         type="button"
-                        onClick={() => onViewProfile(member)}
-                        aria-label={`View ${member.name}'s profile`}
-                        className="member-name-link block max-w-full truncate"
+                        className="member-name member-name-link"
+                        onClick={() => onViewProfile?.(member)}
+                        title={`View ${member.name || 'member'}'s profile`}
                       >
-                        {member.name}
+                        {member.name || 'Unknown member'}
                       </button>
 
-                      <p className="!m-0 mt-0.5 truncate text-xs text-gray-500">
+                      {/* Member email address */}
+                      <span className="member-email">
                         {member.email}
-                      </p>
+                      </span>
                     </div>
                   </div>
                 </td>
 
-                {/* Member role */}
-                <td className="px-4 py-3">
+                {/* Reusable project role badge */}
+                <td>
                   <MemberRoleBadge role={member.role} />
                 </td>
 
-                {/* Joined date */}
-                <td className="px-4 py-3 text-sm text-gray-600">
-                  {member.joined}
+                {/* Date the member joined the project */}
+                <td>
+                  <span className="member-date">
+                    {member.joined || 'Not available'}
+                  </span>
                 </td>
 
-                {/* Last activity */}
-                <td className="px-4 py-3">
-                  <ActivityIndicator activity={member.activity} />
+                {/* Display the member's latest activity */}
+                <td>
+                  <span className="member-activity">
+                    {member.activity || 'Not available'}
+                  </span>
                 </td>
 
-                {/* Member actions */}
-                <td className="px-4 py-3 text-right">
-                  <MemberActionsMenu
-                    member={member}
-                    currentUserRole={currentUserRole}
-                    onViewProfile={onViewProfile}
-                    onChangeRole={onChangeRole}
-                    onRemoveMember={onRemoveMember}
-                  />
+                {/* SPRINT 3 - Member management dropdown */}
+                <td>
+                  <div className="member-actions">
+
+                    {/* Three-dot menu button */}
+                    <button
+                      type="button"
+                      className="member-menu-trigger"
+                      aria-label={`Actions for ${member.name || 'member'}`}
+                      aria-haspopup="menu"
+                      aria-expanded={isMenuOpen}
+                      title="Member actions"
+                      onClick={(event) =>
+                        handleToggleMenu(event, member)
+                      }
+                    >
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="5" r="1.8" />
+                        <circle cx="12" cy="12" r="1.8" />
+                        <circle cx="12" cy="19" r="1.8" />
+                      </svg>
+                    </button>
+
+                    {/* Render outside the table to prevent clipping */}
+                    {isMenuOpen &&
+                      createPortal(
+                        <div
+                          ref={menuRef}
+                          role="menu"
+                          aria-label={`Actions for ${member.name || 'member'}`}
+                          className="member-actions-dropdown"
+                          onKeyDown={handleMenuKeyDown}
+                          style={{
+                            position: 'fixed',
+                            left: openMenu.left,
+                            top: openMenu.top,
+                            bottom: openMenu.bottom,
+                            width: openMenu.width,
+                          }}
+                        >
+
+                          {/* Open the member's individual profile */}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="member-dropdown-item"
+                            onClick={() =>
+                              handleAction(onViewProfile, member)
+                            }
+                          >
+                            <svg
+                              width="17"
+                              height="17"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="8" r="4" />
+                              <path d="M4 21v-2a8 8 0 0 1 16 0v2" />
+                            </svg>
+
+                            View profile
+                          </button>
+
+                          {/* Only show role editing when permitted */}
+                          {allowRoleChange && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="member-dropdown-item"
+                              onClick={() =>
+                                handleAction(onChangeRole, member)
+                              }
+                            >
+                              <svg
+                                width="17"
+                                height="17"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
+                                <path d="m9 12 2 2 4-4" />
+                              </svg>
+
+                              Change role
+                            </button>
+                          )}
+
+                          {/* Only show removal when permitted */}
+                          {allowRemoval && (
+                            <>
+                              <div
+                                className="member-dropdown-divider"
+                                role="separator"
+                              />
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="member-dropdown-item member-dropdown-remove"
+                                onClick={() =>
+                                  handleAction(onRemoveMember, member)
+                                }
+                              >
+                                <svg
+                                  width="17"
+                                  height="17"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.7"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M3 6h18" />
+                                  <path d="M8 6V4h8v2" />
+                                  <path d="m19 6-1 14H6L5 6" />
+                                  <path d="M10 10v6M14 10v6" />
+                                </svg>
+
+                                Remove member
+                              </button>
+                            </>
+                          )}
+                        </div>,
+                        document.body
+                      )}
+                  </div>
                 </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Mobile member cards */}
-      <div className="divide-y divide-gray-100 md:hidden">
-        {members.map((member, index) => (
-          <div key={member.id} className="p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                    avatarStyles[index % avatarStyles.length]
-                  }`}
-                >
-                  {getInitials(member.name)}
-                </span>
-
-                <div className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => onViewProfile(member)}
-                    aria-label={`View ${member.name}'s profile`}
-                    className="member-name-link block max-w-full truncate"
-                  >
-                    {member.name}
-                  </button>
-
-                  <p className="!m-0 truncate text-xs text-gray-500">
-                    {member.email}
-                  </p>
-                </div>
-              </div>
-
-              <MemberActionsMenu
-                member={member}
-                currentUserRole={currentUserRole}
-                onViewProfile={onViewProfile}
-                onChangeRole={onChangeRole}
-                onRemoveMember={onRemoveMember}
-              />
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <MemberRoleBadge role={member.role} />
-
-              <span className="text-xs text-gray-500">
-                Joined {member.joined}
-              </span>
-
-              <ActivityIndicator activity={member.activity} />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Empty search results */}
-      {members.length === 0 && (
-        <p className="!m-0 px-5 py-10 text-center text-sm text-gray-500">
-          No members found.
-        </p>
-      )}
-
-      {/* Member count */}
-      <div className="border-t border-gray-100 px-5 py-3 text-xs text-gray-500">
-        Showing {members.length}{' '}
-        {members.length === 1 ? 'member' : 'members'}
-      </div>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }

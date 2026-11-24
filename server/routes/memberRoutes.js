@@ -1,17 +1,29 @@
-
 const express = require('express');
-const mongoose = require('mongoose');
-const Project = require('../models/Project');
 const { Task } = require('../kanban/models');
+
+// SPRINT 3 - Authentication and Role-Based Access Control.
+const { requireAuth } = require('../middleware/auth');
+const { requireProjectMember } = require('../middleware/projectAccess');
+const {
+  requirePermission,
+  getPermissions,
+} = require('../middleware/projectPermissions');
+
+// SPRINT 3 - Project model for atomic invitation updates.
+const Project = require('../models/Project');
+
+// SPRINT 3 - Secure invitation token utilities.
+const {
+  createInvitationToken,
+  isInvitationExpired,
+} = require('../utils/invitationTokens');
 
 const router = express.Router({ mergeParams: true });
 
-// TEMPORARY: Match the demo user in projectRoutes.js.
-// Replace this when your team's real login is connected.
-const CURRENT_USER = { email: 'demo@example.com' };
-
+// SPRINT 3 - Supported roles for invitations and role changes.
+// Owner is protected and cannot be assigned here.
+// Legacy admin is excluded from new role assignments.
 const ROLES = [
-  'admin',
   'member',
   'developer',
   'observer',
@@ -21,6 +33,18 @@ const ROLES = [
   'ui designer',
   'tester',
   'project manager',
+];
+
+// SPRINT 3 - Roles that a Project Manager can invite or remove.
+const MANAGEABLE_ROLES = [
+  'member',
+  'developer',
+  'observer',
+  'designer',
+  'senior developer',
+  'junior developer',
+  'ui designer',
+  'tester',
 ];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -52,237 +76,495 @@ function formatMember(member) {
   };
 }
 
-// Load the requested project and check demo-user membership.
-router.use(async (req, res, next) => {
-  try {
-    const { projectId } = req.params;
+// SPRINT 3 - Protect every Members endpoint.
+// The user must be authenticated and belong to the requested project.
+// Replaces the temporary demo-user membership checks.
+router.use(requireAuth);
+router.use(requireProjectMember);
 
-    if (!mongoose.isValidObjectId(projectId)) {
-      return sendError(res, 400, 'Invalid project ID.');
-    }
-
-    const project = await Project.findById(projectId);
-
-    if (!project) {
-      return sendError(res, 404, 'Project not found.');
-    }
-
-    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
-    const currentMember =
-      getMember(project, actorEmail) ||
-      (req.user ? null : getMember(project, CURRENT_USER.email));
-
-    if (!currentMember && req.method !== 'GET') {
-      return sendError(res, 403, 'You are not a member of this project.');
-    }
-
-    req.project = project;
-    req.currentMember = currentMember || { email: actorEmail, role: 'observer' };
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
-
-function requireOwner(req, res, next) {
-  if (req.currentMember.role !== 'owner') {
-    return sendError(res, 403, 'Only the project owner can manage members.');
+// SPRINT 3 - Check whether the current member can manage a target role.
+// Owners can manage non-owner roles.
+// Project Managers can only manage permitted contributor roles.
+function canManageRole(currentMember, targetRole) {
+  if (targetRole === 'owner') {
+    return false;
   }
 
-  next();
+  if (currentMember.role === 'owner') {
+    return true;
+  }
+
+  if (currentMember.role === 'project manager') {
+    return MANAGEABLE_ROLES.includes(targetRole);
+  }
+
+  return false;
 }
 
 // GET /api/projects/:projectId/members
-router.get('/', (req, res) => {
+// SPRINT 3 - Require permission to view project members.
+router.get('/', requirePermission('view_members'), (req, res) => {
   res.json({
     ok: true,
     data: req.project.members.map(formatMember),
+
+    // SPRINT 3 - Return the authenticated member's role and permissions.
+    // The frontend can use these to display permitted actions.
+    meta: {
+      currentMember: formatMember(req.currentMember),
+      permissions: getPermissions(req.currentMember.role),
+    },
   });
 });
 
 // POST /api/projects/:projectId/members/invite
 // Records an invitation. It does not send an email.
-router.post('/invite', requireOwner, async (req, res, next) => {
-  try {
-    const email = normaliseEmail(req.body.email);
-    const role = String(req.body.role || 'member').trim().toLowerCase();
+// SPRINT 3 - Owners and permitted Project Managers can invite members.
+// SPRINT 3 - Generate secure, expiring invitation tokens.
+router.post(
+  '/invite',
+  requirePermission('invite_members'),
+  async (req, res, next) => {
+    try {
+      const email = normaliseEmail(req.body.email);
+      const role = String(req.body.role || 'member')
+        .trim()
+        .toLowerCase();
 
-    if (!EMAIL_PATTERN.test(email)) {
-      return sendError(res, 400, 'Please enter a valid email address.');
-    }
+      if (!EMAIL_PATTERN.test(email)) {
+        return sendError(
+          res,
+          400,
+          'Please enter a valid email address.'
+        );
+      }
 
-    if (!ROLES.includes(role)) {
-      return sendError(res, 400, 'Please select a valid role.');
-    }
+      if (!ROLES.includes(role)) {
+        return sendError(
+          res,
+          400,
+          'Please select a valid role.'
+        );
+      }
 
-    if (getMember(req.project, email)) {
-      return sendError(res, 409, 'This person is already a project member.');
-    }
+      // SPRINT 3 - Prevent users from inviting roles above their authority.
+      if (!canManageRole(req.currentMember, role)) {
+        return sendError(
+          res,
+          403,
+          'You do not have permission to invite a member with this role.'
+        );
+      }
 
-    if (req.project.invites.includes(email)) {
-      return sendError(res, 409, 'This email has already been invited.');
-    }
+      // SPRINT 3 - Prevent new invitations to archived projects.
+      if (req.project.archived) {
+        return sendError(
+          res,
+          409,
+          'Restore this project before inviting new members.'
+        );
+      }
 
-    req.project.invites.push(email);
-    req.project.inviteDetails.push({
-      email,
-      role,
-      invitedAt: new Date(),
-    });
+      if (getMember(req.project, email)) {
+        return sendError(
+          res,
+          409,
+          'This person is already a project member.'
+        );
+      }
 
-    await req.project.save();
+      // SPRINT 3 - Explicitly retrieve hidden invitation token hashes.
+      // These hashes must never be returned to the frontend.
+      const project = await Project.findById(req.project._id)
+        .select('+inviteDetails.tokenHash')
+        .lean();
 
-    res.status(201).json({
-      ok: true,
-      data: {
+      if (!project) {
+        return sendError(res, 404, 'Project not found.');
+      }
+
+      const existingInvitations = (project.inviteDetails || []).filter(
+        (invitation) => invitation.email === email
+      );
+
+      // SPRINT 3 - Check permission to replace existing invitations.
+      if (
+        existingInvitations.some(
+          (invitation) =>
+            !canManageRole(req.currentMember, invitation.role)
+        )
+      ) {
+        return sendError(
+          res,
+          403,
+          'You do not have permission to replace this invitation.'
+        );
+      }
+
+      // SPRINT 3 - Prevent duplicate active secure invitations.
+      const activeInvitation = existingInvitations.find(
+        (invitation) =>
+          invitation.tokenHash &&
+          !isInvitationExpired(invitation.expiresAt)
+      );
+
+      if (activeInvitation) {
+        return sendError(
+          res,
+          409,
+          'This email already has an active invitation.'
+        );
+      }
+
+      // SPRINT 3 - Identify expired or legacy invitations.
+      const isReissue =
+        (project.invites || []).includes(email) ||
+        existingInvitations.length > 0;
+
+      // SPRINT 3 - Generate a secure invitation token.
+      const { token, tokenHash, expiresAt } =
+        createInvitationToken();
+
+      const actorId = String(req.user._id);
+      const now = new Date();
+
+      const newInvitation = {
         email,
         role,
-        status: 'pending',
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+        invitedAt: now,
+        invitedBy: actorId,
+        tokenHash,
+        expiresAt,
+      };
 
-// GET /api/projects/:projectId/members/:memberId/tasks
-router.get('/:memberId/tasks', async (req, res, next) => {
-  try {
-    const member = getMember(req.project, req.params.memberId);
+      // SPRINT 3 - Recheck membership and role at the time of writing.
+      // Prevent invitations from being saved after permission is removed.
+      const allowedActorRoles =
+        role === 'project manager'
+          ? ['owner']
+          : ['owner', 'project manager'];
 
-    if (!member) {
-      return sendError(res, 404, 'Member not found.');
-    }
+      const query = {
+        _id: project._id,
 
-    const matchers = [member.userId, member.email, member.name]
-      .filter(Boolean)
-      .map((value) => String(value));
+        archived: { $ne: true },
 
-    if (matchers.length === 0) {
-      return res.json({
+        members: {
+          $elemMatch: {
+            userId: actorId,
+            role: { $in: allowedActorRoles },
+          },
+        },
+
+        'members.email': { $ne: email },
+
+        // Prevent concurrent requests from creating multiple
+        // active invitations for the same email address.
+        inviteDetails: {
+          $not: {
+            $elemMatch: {
+              email,
+              tokenHash: {
+                $exists: true,
+                $nin: [null, ''],
+              },
+              expiresAt: { $gt: now },
+            },
+          },
+        },
+      };
+
+      // SPRINT 3 - Project Managers cannot replace invitations
+      // for roles they are not authorised to manage.
+      if (req.currentMember.role === 'project manager') {
+        query.$and = [
+          {
+            inviteDetails: {
+              $not: {
+                $elemMatch: {
+                  email,
+                  role: { $nin: MANAGEABLE_ROLES },
+                },
+              },
+            },
+          },
+        ];
+
+        query.members.$elemMatch.role = 'project manager';
+      } else {
+        query.members.$elemMatch.role = 'owner';
+      }
+
+      // SPRINT 3 - Atomically replace expired or legacy invitations.
+      // Remove previous entries for this email and store one new token.
+      // Other project members and invitations are left unchanged.
+      const updatedProject = await Project.findOneAndUpdate(
+        query,
+        [
+          {
+            $set: {
+              invites: {
+                $setUnion: [
+                  { $ifNull: ['$invites', []] },
+                  { $literal: [email] },
+                ],
+              },
+
+              inviteDetails: {
+                $concatArrays: [
+                  {
+                    $filter: {
+                      input: {
+                        $ifNull: ['$inviteDetails', []],
+                      },
+                      as: 'invitation',
+                      cond: {
+                        $ne: [
+                          '$$invitation.email',
+                          { $literal: email },
+                        ],
+                      },
+                    },
+                  },
+                  { $literal: [newInvitation] },
+                ],
+              },
+            },
+          },
+        ],
+        {
+        returnDocument: 'after',
+          updatePipeline: true,
+        }
+      );
+
+      if (!updatedProject) {
+        return sendError(
+          res,
+          409,
+          'The project or invitation has changed. Refresh and try again.'
+        );
+      }
+
+      // SPRINT 3 - Do not cache responses containing invitation tokens.
+      res.set('Cache-Control', 'no-store');
+
+      // SPRINT 3 - Return the original token only to the authorised
+      // inviter. MongoDB stores only its SHA-256 hash.
+      res.status(201).json({
         ok: true,
-        data: [],
-        meta: {
-          warning: 'This member is not linked to a user ID yet.',
+        data: {
+          email,
+          role,
+          status: 'pending',
+          projectId: String(project._id),
+          token,
+          expiresAt,
+          reissued: isReissue,
         },
       });
+    } catch (error) {
+      next(error);
     }
-
-    const tasks = await Task.find({
-      projectId: String(req.project._id),
-      assigneeUserId: { $in: matchers },
-    }).lean();
-
-    res.json({ ok: true, data: tasks });
-  } catch (error) {
-    next(error);
   }
-});
+);
+
+// GET /api/projects/:projectId/members/:memberId/tasks
+// SPRINT 3 - Protect access to member task information.
+router.get(
+  '/:memberId/tasks',
+  requirePermission('view_members'),
+  requirePermission('view_tasks'),
+  async (req, res, next) => {
+    try {
+      const member = getMember(req.project, req.params.memberId);
+
+      if (!member) {
+        return sendError(res, 404, 'Member not found.');
+      }
+
+      const matchers = [member.userId, member.email, member.name]
+        .filter(Boolean)
+        .map((value) => String(value));
+
+      if (matchers.length === 0) {
+        return res.json({
+          ok: true,
+          data: [],
+          meta: {
+            warning: 'This member is not linked to a user ID yet.',
+          },
+        });
+      }
+
+      const tasks = await Task.find({
+        projectId: String(req.project._id),
+        assigneeUserId: { $in: matchers },
+      }).lean();
+
+      res.json({ ok: true, data: tasks });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 // GET /api/projects/:projectId/members/:memberId
-router.get('/:memberId', (req, res) => {
-  const member = getMember(req.project, req.params.memberId);
-
-  if (!member) {
-    return sendError(res, 404, 'Member not found.');
-  }
-
-  res.json({
-    ok: true,
-    data: formatMember(member),
-  });
-});
-
-// PATCH /api/projects/:projectId/members/:memberId
-router.patch('/:memberId', requireOwner, async (req, res, next) => {
-  try {
+// SPRINT 3 - Protect individual Member Profiles.
+router.get(
+  '/:memberId',
+  requirePermission('view_members'),
+  (req, res) => {
     const member = getMember(req.project, req.params.memberId);
 
     if (!member) {
       return sendError(res, 404, 'Member not found.');
     }
-
-    if (member.role === 'owner') {
-      return sendError(res, 403, 'The project owner role cannot be changed.');
-    }
-
-    const role = String(req.body.role || '').trim().toLowerCase();
-
-    if (!ROLES.includes(role)) {
-      return sendError(res, 400, 'Please select a valid role.');
-    }
-
-    member.role = role;
-
-    await req.project.save();
 
     res.json({
       ok: true,
       data: formatMember(member),
     });
-  } catch (error) {
-    next(error);
   }
-});
+);
+
+// PATCH /api/projects/:projectId/members/:memberId
+// SPRINT 3 - Only members with change_roles permission can change roles.
+// This permission is currently exclusive to the project Owner.
+router.patch(
+  '/:memberId',
+  requirePermission('change_roles'),
+  async (req, res, next) => {
+    try {
+      const member = getMember(req.project, req.params.memberId);
+
+      if (!member) {
+        return sendError(res, 404, 'Member not found.');
+      }
+
+      if (member.role === 'owner') {
+        return sendError(
+          res,
+          403,
+          'The project owner role cannot be changed.'
+        );
+      }
+
+      const role = String(req.body.role || '')
+        .trim()
+        .toLowerCase();
+
+      if (!ROLES.includes(role)) {
+        return sendError(
+          res,
+          400,
+          'Please select a valid role.'
+        );
+      }
+
+      member.role = role;
+
+      await req.project.save();
+
+      res.json({
+        ok: true,
+        data: formatMember(member),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 // DELETE /api/projects/:projectId/members/:memberId
-router.delete('/:memberId', requireOwner, async (req, res, next) => {
-  try {
-    const member = getMember(req.project, req.params.memberId);
+// SPRINT 3 - Require permission to remove project members.
+router.delete(
+  '/:memberId',
+  requirePermission('remove_members'),
+  async (req, res, next) => {
+    try {
+      const member = getMember(req.project, req.params.memberId);
 
-    if (!member) {
-      return sendError(res, 404, 'Member not found.');
-    }
+      if (!member) {
+        return sendError(res, 404, 'Member not found.');
+      }
 
-    if (member.role === 'owner') {
-      return sendError(res, 403, 'The project owner cannot be removed.');
-    }
+      if (member.role === 'owner') {
+        return sendError(
+          res,
+          403,
+          'The project owner cannot be removed.'
+        );
+      }
 
-    const matchers = [member.userId, member.email, member.name]
-      .filter(Boolean)
-      .map((value) => String(value));
+      // SPRINT 3 - Project Managers cannot remove other Project Managers
+      // or members with protected roles.
+      if (!canManageRole(req.currentMember, member.role)) {
+        return sendError(
+          res,
+          403,
+          'You do not have permission to remove a member with this role.'
+        );
+      }
 
-    if (matchers.length === 0) {
-      return sendError(
-        res,
-        409,
-        'Cannot remove this member until their user ID is linked and assigned tasks can be checked.'
+      // SPRINT 3 - Prevent members from removing themselves through
+      // this endpoint. Leaving a project can be handled separately.
+      if (member.email === req.currentMember.email) {
+        return sendError(
+          res,
+          403,
+          'You cannot remove yourself from this project.'
+        );
+      }
+
+      const matchers = [member.userId, member.email, member.name]
+        .filter(Boolean)
+        .map((value) => String(value));
+
+      if (matchers.length === 0) {
+        return sendError(
+          res,
+          409,
+          'Cannot remove this member until their user ID is linked and assigned tasks can be checked.'
+        );
+      }
+
+      const assignedTask = await Task.exists({
+        projectId: String(req.project._id),
+        assigneeUserId: { $in: matchers },
+      });
+
+      if (assignedTask) {
+        return sendError(
+          res,
+          409,
+          'This member has assigned tasks. Reassign their tasks before removing them.'
+        );
+      }
+
+      req.project.members = req.project.members.filter(
+        (item) => item.email !== member.email
       );
+
+      await req.project.save();
+
+      res.json({
+        ok: true,
+        data: {
+          removed: true,
+          email: member.email,
+        },
+      });
+    } catch (error) {
+      next(error);
     }
-
-    const assignedTask = await Task.exists({
-      projectId: String(req.project._id),
-      assigneeUserId: { $in: matchers },
-    });
-
-    if (assignedTask) {
-      return sendError(
-        res,
-        409,
-        'This member has assigned tasks. Reassign their tasks before removing them.'
-      );
-    }
-
-    req.project.members = req.project.members.filter(
-      (item) => item.email !== member.email
-    );
-
-    await req.project.save();
-
-    res.json({
-      ok: true,
-      data: {
-        removed: true,
-        email: member.email,
-      },
-    });
-  } catch (error) {
-    next(error);
   }
-});
+);
 
 // Handle unexpected errors using the team's response format.
 router.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+
   console.error('Members route error:', error);
 
   res.status(500).json({

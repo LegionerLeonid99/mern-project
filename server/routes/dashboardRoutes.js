@@ -7,23 +7,43 @@
 const express = require('express');
 const Project = require('../models/Project');
 
-// TEMPORARY: same demo-user stand-in as projectRoutes.js, until real
-// login exists. assigneeUserId on a Kanban task is a free-text string
-// with no User model behind it yet, so this email is also the
-// placeholder "assignee id" value used to mean "assigned to me".
-const CURRENT_USER = { name: 'Demo User', email: 'demo@example.com' };
+// SPRINT 3 - Authentication and Role-Based Access Control.
+const { requireAuth } = require('../middleware/auth');
+const {
+  hasPermission,
+} = require('../middleware/projectPermissions');
+
+// SPRINT 3 - Removed the temporary demo user.
+// Dashboard statistics now use the authenticated user's ID.
 
 // Dependency injection (same pattern as kanban/router.js) lets this be
 // unit tested without a real database or the Kanban teammate's model
 // having to exist yet.
-function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
+function createDashboardRouter({
+  getTaskModel,
+  findMemberProjects,
+} = {}) {
   const router = express.Router();
 
-  const resolveTaskModel = getTaskModel || (() => require('mongoose').models.KanbanTask);
+  // SPRINT 3 - All dashboard endpoints require authentication.
+  router.use(requireAuth);
+
+  const resolveTaskModel =
+    getTaskModel ||
+    (() => require('mongoose').models.KanbanTask);
+
+  // SPRINT 3 - Find projects using authenticated user IDs
+  // instead of email addresses.
   const resolveProjects =
     findMemberProjects ||
-    ((actorEmail) =>
-      Project.find({ 'members.email': actorEmail, archived: { $ne: true } }, '_id').lean());
+    ((actorId) =>
+      Project.find(
+        {
+          'members.userId': actorId,
+          archived: { $ne: true },
+        },
+        '_id members'
+      ).lean());
 
   // GET /api/dashboard/my-tasks
   // Tasks assigned to the current user, across every project they're a
@@ -31,18 +51,48 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
   // stat card. Also returns due-this-week/overdue splits so those stat
   // cards can be wired up the same way later.
   router.get('/my-tasks', async (req, res) => {
-    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
-    const projects = await resolveProjects(actorEmail);
-    const projectIds = projects.map((project) => String(project._id));
+    // SPRINT 3 - Use the authenticated user's identity.
+    const actorId = String(req.user._id);
+
+    const projects = await resolveProjects(actorId);
+
+    // SPRINT 3 - Verify membership and task viewing permissions.
+    const authorisedProjects = projects.filter((project) => {
+      const currentMember = project.members?.find(
+        (member) =>
+          member.userId &&
+          String(member.userId) === actorId
+      );
+
+      return (
+        currentMember &&
+        hasPermission(currentMember.role, 'view_tasks')
+      );
+    });
+
+    const projectIds = authorisedProjects.map(
+      (project) => String(project._id)
+    );
 
     const Task = resolveTaskModel();
+
     if (!Task || !projectIds.length) {
-      return res.json({ ok: true, data: { total: 0, dueThisWeek: 0, overdue: 0, projectCount: 0 } });
+      return res.json({
+        ok: true,
+        data: {
+          total: 0,
+          dueThisWeek: 0,
+          overdue: 0,
+          projectCount: 0,
+        },
+      });
     }
 
+    // SPRINT 3 - Only retrieve tasks assigned to the authenticated
+    // user within projects they are permitted to access.
     const tasks = await Task.find({
       projectId: { $in: projectIds },
-      assigneeUserId: actorEmail,
+      assigneeUserId: actorId,
       status: { $ne: 'done' },
     })
       .select('projectId dueDate')
@@ -50,24 +100,49 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
+
     const weekFromNow = new Date(startOfToday);
     weekFromNow.setDate(weekFromNow.getDate() + 7);
 
     let dueThisWeek = 0;
     let overdue = 0;
+
     const projectsWithTasks = new Set();
 
     tasks.forEach((task) => {
       projectsWithTasks.add(task.projectId);
+
       if (!task.dueDate) return;
+
       const due = new Date(task.dueDate);
-      if (due < startOfToday) overdue += 1;
-      else if (due <= weekFromNow) dueThisWeek += 1;
+
+      if (due < startOfToday) {
+        overdue += 1;
+      } else if (due <= weekFromNow) {
+        dueThisWeek += 1;
+      }
     });
 
     res.json({
       ok: true,
-      data: { total: tasks.length, dueThisWeek, overdue, projectCount: projectsWithTasks.size },
+      data: {
+        total: tasks.length,
+        dueThisWeek,
+        overdue,
+        projectCount: projectsWithTasks.size,
+      },
+    });
+  });
+
+  // SPRINT 3 - Handle dashboard errors consistently.
+  router.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+
+    console.error('Dashboard route error:', error);
+
+    res.status(500).json({
+      ok: false,
+      error: 'Could not load dashboard statistics.',
     });
   });
 
