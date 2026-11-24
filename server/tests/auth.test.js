@@ -150,6 +150,50 @@ test('token: a bad or tampered token verifies to null', () => {
   assert.equal(verifyToken(token + 'x'), null);
 });
 
+/**
+ * Tokens are bound to the server process that signed them (b = boot id claim).
+ * A restart re-mints the boot id, so tokens signed by the previous process must
+ * verify to null — a fresh server restart starts with no logged-in users.
+ * Simulated here by re-requiring the module with a cleared require cache.
+ */
+test('token: pre-restart tokens are rejected after a simulated server restart', () => {
+  const token = signToken(makeUser()); // signed by the "old" process boot
+  const resolved = require.resolve('../middleware/auth');
+  const cached = require.cache[resolved];
+  delete require.cache[resolved];
+  const fresh = require('../middleware/auth'); // new module instance = new boot id
+  try {
+    assert.equal(fresh.verifyToken(token), null, 'pre-restart token must not verify on the new process');
+    const newToken = fresh.signToken(makeUser());
+    assert.ok(fresh.verifyToken(newToken), 'token signed by the new process must verify');
+    assert.equal(verifyToken(newToken), null, 'old process must reject the new process token');
+  } finally {
+    require.cache[resolved] = cached; // restore the module other tests use
+  }
+});
+
+/**
+ * "Remember for 30 days" tokens (r claim) are the deliberate exception to the
+ * boot binding: they must still verify after a simulated restart, keep the 30d
+ * TTL, and still reject tampering.
+ */
+test('token: remembered ("stay signed in 30 days") tokens survive a simulated restart', () => {
+  const token = signToken(makeUser(), { remember: true }); // signed by the "old" boot
+  assert.equal(verifyToken(token + 'x'), null, 'tampered remembered token must verify to null');
+  const resolved = require.resolve('../middleware/auth');
+  const cached = require.cache[resolved];
+  delete require.cache[resolved];
+  const fresh = require('../middleware/auth');
+  try {
+    const payload = fresh.verifyToken(token);
+    assert.ok(payload, 'remembered token must survive the restart until its 30d TTL');
+    assert.equal(payload.r, true);
+    assert.ok(payload.exp - payload.iat >= 29 * 24 * 3600, 'remembered token keeps the ~30d TTL');
+  } finally {
+    require.cache[resolved] = cached;
+  }
+});
+
 // --- OAuth account validation: passwordHash optional with gitlabId/githubId ---
 
 /**

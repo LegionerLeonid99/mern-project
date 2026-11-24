@@ -228,20 +228,25 @@ async function request(path, { method = 'GET', body, signal } = {}) {
     throw new Error('The server returned an unexpected response.');
   }
   if (!response.ok || envelope.ok === false) {
-    throw new Error(envelope.error || 'The request failed. Please try again.');
+    const err = new Error(envelope.error || 'The request failed. Please try again.');
+    err.status = response.status;
+    throw err;
   }
   // The team envelope is { ok: true, data: {...} } — callers get the inner data.
   return envelope.data;
 }
 
 // POST /api/auth/register -> { user, token }. The new account stays signed in.
-export async function signUp({ name, email, password }) {
-  return request('/register', { method: 'POST', body: { name, email, password } });
+// `remember` mirrors the Signup tick box so the server can mark the JWT as a
+// 30-day remembered session (survives server restarts) or a per-boot one.
+export async function signUp({ name, email, password, remember = true }) {
+  return request('/register', { method: 'POST', body: { name, email, password, remember: Boolean(remember) } });
 }
 
 // POST /api/auth/login -> { user, token }
-export async function signIn({ email, password }) {
-  return request('/login', { method: 'POST', body: { email, password } });
+// `remember` mirrors the "Remember for 30 days" tick box (same tiers as saveSession).
+export async function signIn({ email, password, remember = true }) {
+  return request('/login', { method: 'POST', body: { email, password, remember: Boolean(remember) } });
 }
 
 // GET /api/auth/recent -> public list of recently signed-in accounts
@@ -265,8 +270,14 @@ export async function fetchMe({ signal } = {}) {
     return user;
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    clearSession(); // expired or invalid token — start fresh
-    return null;
+    // Only clear the stored session when the server explicitly rejects the token (401:
+    // expired, tampered, or non-remembered pre-restart token). Network/5xx errors during a
+    // backend restart rethrow so callers keep the locally stored 30-day session intact.
+    if (error.status === 401) {
+      clearSession();
+      return null;
+    }
+    throw error;
   }
 }
 

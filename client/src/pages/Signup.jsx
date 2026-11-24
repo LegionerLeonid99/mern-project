@@ -134,8 +134,8 @@ function Signup() {
     /**
      * Submit handler for the sign-up form.
      * Runs client-side validation first; if errors, sets them and aborts.
-     * Calls `signUp({ name: fullName.trim(), email: email.trim(), password })`.
-     * On success, saves session and redirects to `#home`.
+     * Calls `signUp({ name: fullName.trim(), email: email.trim(), password, remember })`.
+     * On success, saves session and redirects to `#setup`.
      * @param {React.FormEvent} e - Form submit event.
      */
     const submitSignUp = async (e) => {
@@ -149,7 +149,7 @@ function Signup() {
         setBusy(true);
         setStatus("Creating your account…");
         try {
-            const { user, token } = await signUp({ name: fullName.trim(), email: email.trim(), password });
+            const { user, token } = await signUp({ name: fullName.trim(), email: email.trim(), password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
             setStatus(`Welcome, ${user.name}! Opening workspace setup…`);
             window.location.assign("#setup");

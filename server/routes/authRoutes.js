@@ -73,7 +73,7 @@ function mongoError(err) {
  *   Returns public user profile (id, name, email, lastLoginAt, createdAt) and a signed JWT.
  */
 router.post('/register', async (req, res) => {
-  const { name, email, password } = req.body || {};
+  const { name, email, password, remember } = req.body || {};
 
   const problem = User.checkSignupFields({ name, email, password });
   if (problem) throw httpError(400, problem);
@@ -87,7 +87,8 @@ router.post('/register', async (req, res) => {
     throw mongoError(err);
   }
 
-  res.status(201).json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
+  // remember=true from the Signup tick box → token survives server restarts (30d TTL).
+  res.status(201).json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: remember === true }) } });
 });
 
 /**
@@ -107,7 +108,7 @@ router.post('/register', async (req, res) => {
  *   to prevent account enumeration.
  */
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body || {};
+  const { email, password, remember } = req.body || {};
   if (typeof email !== 'string' || typeof password !== 'string' || !password) {
     throw httpError(400, 'Please enter your email and password.');
   }
@@ -121,7 +122,9 @@ router.post('/login', async (req, res) => {
 
   user.lastLoginAt = new Date();
   await user.save();
-  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
+  // remember=true from the "stay signed in for 30 days" tick box → the token is
+  // exempt from the boot-binding check and survives future server restarts.
+  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: remember === true }) } });
 });
 
 /**
@@ -255,7 +258,8 @@ router.post('/reset-password', async (req, res) => {
   user.resetPasswordExpires = null;
   user.lastLoginAt = new Date();
   await user.save();
-  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
+  // The client's resetPassword() always stores this session as remembered (30d).
+  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: true }) } });
 });
 
 /**
@@ -417,7 +421,9 @@ router.get('/:provider/callback', async (req, res) => {
       await user.save();
     }
 
-    const token = signToken(user);
+    // The client's OAuthCallback always exchanges with remember=true (localStorage),
+    // so sign this token as remembered to keep the token/session tiers in sync.
+    const token = signToken(user, { remember: true });
     const exchangeCode = createExchangeCode({ user: user.toPublic(), token });
     res.redirect(buildClientRedirect(config.clientUrl, 'oauth', { code: exchangeCode }));
   } catch (err) {

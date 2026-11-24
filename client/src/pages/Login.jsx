@@ -277,7 +277,7 @@ function Login() {
 
     /**
      * Submit handler for the email/password sign-in form.
-     * Calls `signIn({ email, password })` → receives `{ user, token }`.
+     * Calls `signIn({ email, password, remember })` → receives `{ user, token }`.
      * Saves session via `saveSession({ user, token }, remember)` where `remember`
      * chooses localStorage (30 days) vs sessionStorage (session only).
      * On success, redirects to `#home` via hash routing.
@@ -288,7 +288,7 @@ function Login() {
         setBusy(true);
         setStatus("Signing in…");
         try {
-            const { user, token } = await signIn({ email: email.trim(), password });
+            const { user, token } = await signIn({ email: email.trim(), password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
             setStatus(`Signed in as ${user.name}. Opening home…`);
             window.location.hash = "#home";
