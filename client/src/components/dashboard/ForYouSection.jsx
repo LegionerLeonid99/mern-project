@@ -147,7 +147,11 @@ export default function ForYouSection() {
             dueStatusColor: t.due.color,
             timestamp: timeAgo(t.updatedAt || t.createdAt),
             avatarInitials,
-            ariaLabel: `${t.title}, Task in ${t.projectName}, ${t.due.label}, opens that task`,
+            // taskId + projectId let TaskRow link straight to this task on
+            // the Kanban board instead of the generic #tasksitems page.
+            taskId: t.id,
+            projectId: t.projectId,
+            ariaLabel: `${t.title}, Task in ${t.projectName}, ${t.due.label}, opens that task on the Kanban board`,
           }));
         setAssignedTasks(mine);
         setAssignedStatus('ready');

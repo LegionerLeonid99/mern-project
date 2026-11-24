@@ -46,7 +46,20 @@ function ProjectKanban({ projectId, projectName, members, projects, onSelectProj
         if (!controller.signal.aborted) {
           setBoard(data);
           try {
-            if (sessionStorage.getItem('kanban_pending_new_task') === '1') {
+            // Dashboard widgets (ForYouSection's "Assigned to me" rows,
+            // AIContextPanel's "Most recent" list) link straight to a
+            // specific task rather than just the board — see
+            // utils/taskLinks.js. That util already selects this task's
+            // project before navigating here; this is the other half:
+            // once this project's board has loaded, open that task's
+            // edit modal automatically. Checked before the new-task flag
+            // below since the two are mutually exclusive in practice.
+            const pendingTaskId = sessionStorage.getItem('kanban_pending_open_task');
+            if (pendingTaskId) {
+              sessionStorage.removeItem('kanban_pending_open_task');
+              const match = data.tasks.find((task) => task.id === pendingTaskId);
+              if (match) setEditing({ task: match });
+            } else if (sessionStorage.getItem('kanban_pending_new_task') === '1') {
               sessionStorage.removeItem('kanban_pending_new_task');
               setEditing({ task: null, status: 'todo' });
             }

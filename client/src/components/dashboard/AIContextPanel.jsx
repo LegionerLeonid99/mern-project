@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders, getSession } from '../../api/auth';
+import { openTaskOnBoard } from '../../utils/taskLinks';
 
 // Same base URL rules as StatCardsRow.jsx / ForYouSection.jsx.
 const API_BASE = (
@@ -68,7 +69,15 @@ export default function AIContextPanel({ onViewAllClick }) {
         const recent = [...withContext]
           .sort((a, b) => new Date(b.contextUpdatedAt || 0) - new Date(a.contextUpdatedAt || 0))
           .slice(0, 2)
-          .map((t) => ({ title: t.title, project: t.projectName, loggedAgo: timeAgo(t.contextUpdatedAt) }));
+          .map((t) => ({
+            title: t.title,
+            project: t.projectName,
+            loggedAgo: timeAgo(t.contextUpdatedAt),
+            // Lets each "Most recent" row link straight to this task on
+            // the Kanban board (see utils/taskLinks.js) instead of nowhere.
+            taskId: t.id,
+            projectId: t.projectId,
+          }));
         setActiveTaskCount(withContext.length);
         setTotalTaskCount(mine.length);
         setRecentTasks(recent);
@@ -140,14 +149,23 @@ export default function AIContextPanel({ onViewAllClick }) {
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>No AI context logged yet.</p>
             ) : (
               recentTasks.map((task, index) => (
-                <div key={task.title} style={{ marginTop: index === 0 ? 0 : 10 }}>
+                <a
+                  key={task.title}
+                  href="#kanban"
+                  aria-label={`${task.title}, ${task.project}, logged ${task.loggedAgo}, opens that task on the Kanban board`}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    openTaskOnBoard({ id: task.taskId, projectId: task.projectId, projectName: task.project });
+                  }}
+                  style={{ display: 'block', marginTop: index === 0 ? 0 : 10 }}
+                >
                   <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {task.title}
                   </p>
                   <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
                     {task.project} · logged {task.loggedAgo}
                   </p>
-                </div>
+                </a>
               ))
             )}
           </div>
