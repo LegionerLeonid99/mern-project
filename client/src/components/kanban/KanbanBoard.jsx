@@ -69,7 +69,7 @@ export default function KanbanBoard({
             }}
             onDrop={(event) => drop(event, stage.id)}
           >
-            <header className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
+            <header className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
               <h3 id={`stage-${stage.id}`} className="text-base font-semibold uppercase">
                 {stage.label}
               </h3>
@@ -88,7 +88,7 @@ export default function KanbanBoard({
                   onClick={() => onCreate(stage.id)}
                   aria-label={`Add task to ${stage.label}`}
                   title={`Add task to ${stage.label}`}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50"
                 >
                   <svg
                     aria-hidden="true"

@@ -25,3 +25,8 @@ export async function api(path = '', options = {}) {
   if (!json.ok) throw new Error(json.error);
   return json.data;
 }
+
+// GET /api/projects/onboarding -> { needsSetup, ownProjectCount } for the signed-in user.
+export async function fetchOnboardingStatus({ signal } = {}) {
+  return api('/onboarding', { signal });
+}

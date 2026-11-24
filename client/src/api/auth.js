@@ -10,6 +10,59 @@ const API_BASE = (
 ).replace(/\/$/, '');
 
 const SESSION_KEY = 'g10.session'; // { token, user }
+const SAVED_ACCOUNTS_KEY = 'g10.savedAccounts'; // [{ user, token, remember }]
+const MAX_SAVED_ACCOUNTS = 5;
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function readSavedFrom(store) {
+  try {
+    const raw = store.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedTo(store, list) {
+  try {
+    if (list.length === 0) store.removeItem(SAVED_ACCOUNTS_KEY);
+    else store.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors (private mode, quota)
+  }
+}
+
+// Keep a deduplicated list of signed-in accounts per storage tier so users can
+// swap between active accounts without re-entering passwords, respecting the
+// "Remember for 30 days" preference of each account.
+function upsertSavedAccount(session, remember) {
+  const email = normalizeEmail(session?.user?.email);
+  if (!session?.token || !email) return;
+  const keepOther = (list) => list.filter((entry) => normalizeEmail(entry?.user?.email) !== email);
+  const localOthers = keepOther(readSavedFrom(window.localStorage));
+  const sessionOthers = keepOther(readSavedFrom(window.sessionStorage));
+  const entry = { user: session.user, token: session.token, remember: Boolean(remember) };
+  if (remember) {
+    writeSavedTo(window.localStorage, [entry, ...localOthers].slice(0, MAX_SAVED_ACCOUNTS));
+    writeSavedTo(window.sessionStorage, sessionOthers);
+  } else {
+    writeSavedTo(window.localStorage, localOthers);
+    writeSavedTo(window.sessionStorage, [entry, ...sessionOthers].slice(0, MAX_SAVED_ACCOUNTS));
+  }
+}
+
+function deleteSavedAccountByEmail(email) {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return;
+  const filterOut = (list) => list.filter((entry) => normalizeEmail(entry?.user?.email) !== normalized);
+  writeSavedTo(window.localStorage, filterOut(readSavedFrom(window.localStorage)));
+  writeSavedTo(window.sessionStorage, filterOut(readSavedFrom(window.sessionStorage)));
+}
 
 export function saveSession(session, remember = true) {
   try {
@@ -17,8 +70,13 @@ export function saveSession(session, remember = true) {
     window.sessionStorage.removeItem(SESSION_KEY);
     const store = remember ? window.localStorage : window.sessionStorage;
     store.setItem(SESSION_KEY, JSON.stringify(session));
+    upsertSavedAccount(session, remember);
   } catch {
     // ignore storage errors (private mode, quota)
+  }
+  // Notify reactive listeners (App guard, Header, Menu, Preferences) in the same tab.
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sessionchange', { detail: session }));
   }
 }
 
@@ -31,12 +89,114 @@ export function getSession() {
   }
 }
 
+export function isSessionRemembered() {
+  try {
+    return Boolean(window.localStorage.getItem(SESSION_KEY));
+  } catch {
+    return true;
+  }
+}
+
 export function clearSession() {
+  const currentEmail = getSession()?.user?.email;
   try {
     window.localStorage.removeItem(SESSION_KEY);
     window.sessionStorage.removeItem(SESSION_KEY);
+    if (currentEmail) deleteSavedAccountByEmail(currentEmail);
   } catch {
     // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sessionchange', { detail: null }));
+  }
+}
+
+// Merge saved accounts from sessionStorage and localStorage, deduplicated by email.
+export function getSavedAccounts() {
+  if (typeof window === 'undefined') return [];
+  const merged = [...readSavedFrom(window.sessionStorage), ...readSavedFrom(window.localStorage)];
+  const seen = new Set();
+  const valid = [];
+  for (const entry of merged) {
+    const email = normalizeEmail(entry?.user?.email);
+    if (!entry?.token || !email || seen.has(email)) continue;
+    seen.add(email);
+    valid.push(entry);
+  }
+  return valid;
+}
+
+export function removeSavedAccount(email) {
+  if (typeof window === 'undefined') return;
+  deleteSavedAccountByEmail(email);
+  window.dispatchEvent(new CustomEvent('sessionchange', { detail: getSession() }));
+}
+
+// Swap the active browser session to another saved account and reset project selection
+// so the incoming user does not inherit the previous user's active project context.
+export function switchAccount(email) {
+  const normalized = normalizeEmail(email);
+  const match = getSavedAccounts().find((entry) => normalizeEmail(entry?.user?.email) === normalized);
+  if (!match) return null;
+  saveSession({ user: match.user, token: match.token }, match.remember);
+  try {
+    window.localStorage.removeItem('activeProjectId');
+    window.localStorage.removeItem('activeProjectName');
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('activeprojectchange'));
+    window.dispatchEvent(new Event('projectschange'));
+  }
+  return { user: match.user, token: match.token };
+}
+
+// Switch to a saved account and confirm its JWT against /api/auth/me (refreshing lastLoginAt).
+// Dispatches 'userswitch' lifecycle events ('loading' -> 'phase-in' | 'idle') so App.jsx
+// can show the transition overlay and phase in the incoming user's workspace.
+export async function verifyAndSwitchAccount(email) {
+  const normalized = normalizeEmail(email);
+  const target = getSavedAccounts().find((entry) => normalizeEmail(entry?.user?.email) === normalized);
+  if (!target) return { ok: false, notFound: true, email };
+
+  const targetName = target.user?.name || email;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'loading', email, name: targetName } }));
+  }
+
+  try {
+    const switched = switchAccount(email);
+    if (!switched) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+      }
+      return { ok: false, notFound: true, email };
+    }
+
+    // Hold the transition overlay briefly so the switch feels intentional rather than flickering.
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
+    const [freshUser] = await Promise.all([fetchMe(), minDelay]);
+
+    if (!freshUser) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+      }
+      return { ok: false, expired: true, email };
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('projectschange'));
+      window.dispatchEvent(
+        new CustomEvent('userswitch', { detail: { phase: 'phase-in', email, name: freshUser.name } })
+      );
+    }
+    return { ok: true, user: freshUser };
+  } catch (error) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+    }
+    throw error;
   }
 }
 
@@ -68,20 +228,25 @@ async function request(path, { method = 'GET', body, signal } = {}) {
     throw new Error('The server returned an unexpected response.');
   }
   if (!response.ok || envelope.ok === false) {
-    throw new Error(envelope.error || 'The request failed. Please try again.');
+    const err = new Error(envelope.error || 'The request failed. Please try again.');
+    err.status = response.status;
+    throw err;
   }
   // The team envelope is { ok: true, data: {...} } — callers get the inner data.
   return envelope.data;
 }
 
 // POST /api/auth/register -> { user, token }. The new account stays signed in.
-export async function signUp({ name, email, password }) {
-  return request('/register', { method: 'POST', body: { name, email, password } });
+// `remember` mirrors the Signup tick box so the server can mark the JWT as a
+// 30-day remembered session (survives server restarts) or a per-boot one.
+export async function signUp({ name, email, password, remember = true }) {
+  return request('/register', { method: 'POST', body: { name, email, password, remember: Boolean(remember) } });
 }
 
 // POST /api/auth/login -> { user, token }
-export async function signIn({ email, password }) {
-  return request('/login', { method: 'POST', body: { email, password } });
+// `remember` mirrors the "Remember for 30 days" tick box (same tiers as saveSession).
+export async function signIn({ email, password, remember = true }) {
+  return request('/login', { method: 'POST', body: { email, password, remember: Boolean(remember) } });
 }
 
 // GET /api/auth/recent -> public list of recently signed-in accounts
@@ -96,11 +261,23 @@ export async function fetchMe({ signal } = {}) {
   if (!session?.token) return null;
   try {
     const data = await request('/me', { signal });
-    return data.user || null;
+    const user = data.user || null;
+    if (user) {
+      // Persist the refreshed user (including latest name, email, and lastLoginAt)
+      // in the same storage tier chosen when the user signed in.
+      saveSession({ ...session, user }, isSessionRemembered());
+    }
+    return user;
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    clearSession(); // expired or invalid token — start fresh
-    return null;
+    // Only clear the stored session when the server explicitly rejects the token (401:
+    // expired, tampered, or non-remembered pre-restart token). Network/5xx errors during a
+    // backend restart rethrow so callers keep the locally stored 30-day session intact.
+    if (error.status === 401) {
+      clearSession();
+      return null;
+    }
+    throw error;
   }
 }
 

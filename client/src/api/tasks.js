@@ -87,3 +87,18 @@ export async function saveDeliverable(projectId, type, links) {
     }),
   );
 }
+
+export async function loadMilestones(projectId, signal) {
+  const milestones = await request(projectId, '/milestones', { signal });
+  if (!Array.isArray(milestones)) throw new Error('The server returned invalid milestones.');
+  return milestones;
+}
+
+export function saveMilestone(projectId, id, fields) {
+  const path = id ? `/milestones/${encodeURIComponent(id)}` : '/milestones';
+  return request(projectId, path, { method: id ? 'PUT' : 'POST', body: fields });
+}
+
+export function deleteMilestone(projectId, id) {
+  return request(projectId, `/milestones/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}

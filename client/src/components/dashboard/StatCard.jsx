@@ -24,6 +24,7 @@ export default function StatCard({ icon, label, value, valueColor = DASHBOARD_CO
     <Tag
       {...interactiveProps}
       aria-label={ariaLabel}
+      className="kardex-card-lift"
       style={{ display: 'block', width: '100%', minWidth: 0, textAlign: 'left', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>

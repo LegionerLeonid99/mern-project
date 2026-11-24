@@ -1,3 +1,20 @@
+/**
+ * client/src/pages/Activity.jsx
+ * Purpose: Render the Activity page showing a complete chronological feed of project events
+ * (task moves, comments, membership changes) with tabs to filter by event type and a scope
+ * toggle (Everyone / Just me). Mirrors GitLab's Activity page layout.
+ * Fits in: Hash route `#activity` (reached from Dashboard sidebar "Activity" link).
+ * Renders breadcrumb, header, tab list (All / Task events / Comments / Membership),
+ * scope toggle (Everyone / Just me), and a flat avatar-led list with a continuous timeline
+ * line. Data is hardcoded in ACTIVITY_FEED — no backend activity-log endpoint exists yet.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Laurat Koki on 2026-11-20 (origin branch UserDashboardSprint2-Laurat, commit "Add an Activity page and surface it alongside Invitations in the sidebar")
+ * Contributors: Laurat Koki (2 commits)
+ *   - 2026-11-20 Laurat Koki: Add an Activity page and surface it alongside Invitations in the sidebar
+ *   - 2026-11-20 Laurat Koki: Layout fixed
+ */
+
 import { useState } from 'react'
 
 // Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
@@ -47,6 +64,17 @@ function avatarColor(name) {
   return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length]
 }
 
+/**
+ * ActivityRow — renders a single activity feed row with avatar, actor name,
+ * action text, bolded target (task/comment/project), metadata, and timestamp.
+ * The avatar sits on top of a continuous vertical line drawn by the parent
+ * Activity component (see the <span className="absolute ..."> in Activity).
+ * Props:
+ *   - item: object — single entry from ACTIVITY_FEED with keys:
+ *       actor, initials, action, bold, suffix, meta, timestamp, kind, mine
+ * Accessibility: avatar is aria-hidden (decorative); timestamp is plain text
+ * at row end (GitLab-style).
+ */
 function ActivityRow({ item }) {
   return (
     <li className="relative z-10">
@@ -80,6 +108,18 @@ function ActivityRow({ item }) {
   )
 }
 
+/**
+ * Activity — main page component for the Activity route (#activity).
+ * State:
+ *   - tab: 'all' | 'task' | 'comment' | 'membership' — event-type filter
+ *   - scope: 'everyone' | 'me' — whose events to show (all users or just current user)
+ * Derived:
+ *   - filtered: ACTIVITY_FEED filtered by tab (kind) and scope (mine flag)
+ * Renders: breadcrumb nav (Amira / CM6311 Group 10 / Activity), H1, tab list for
+ * event-type filter, pill toggle for scope filter, and the activity list
+ * (ul with continuous timeline line + ActivityRow items) or empty state.
+ * Layout mirrors GitLab's Activity page: breadcrumb → header → filter tabs → list.
+ */
 function Activity() {
   const [tab, setTab] = useState('all')
   const [scope, setScope] = useState('everyone')

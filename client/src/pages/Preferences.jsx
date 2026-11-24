@@ -1,10 +1,53 @@
-import { useId, useState } from "react";
-import { isMac } from "../utils/platform";
-import { usePreferences } from "../utils/preferences";
+/**
+ * client/src/pages/Preferences.jsx
+ * Preferences page (#preferences) — user-facing settings for theme, contrast, motion,
+ * keyboard shortcuts, confirmations, landing page, layout width, card density, and
+ * Kanban board display toggles. All changes persist via localStorage through
+ * usePreferences() and apply immediately via CSS variables.
+ *
+ * App context:
+ *   - Reached via the sidebar footer link "Preferences" (Menu.jsx) on the #preferences hash route.
+ *   - Renders inside the standard shell (Menu + Header + main + Footer) — not the bare login layout.
+ *   - Global keyboard shortcuts (⌘K/Ctrl+K, N, 1-3, P) remain active unless "Allow keyboard shortcuts"
+ *     is toggled off here; the shortcut reference table in Section 2 reflects the live state.
+ *   - Live Kanban badge preview in Section 1 updates in real time as contrast theme changes.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by c24059454 on 2026-11-17 (origin branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
+ * Contributors:
+ *   - c24059454 (1 commit)
+ */
 
+/* ---- In-file attribution: core preferences page and all sections — added by c24059454, 2026-11-17 ---- */
+
+import { useEffect, useId, useState } from "react";
+import {
+    fetchRecentUsers,
+    getSavedAccounts,
+    removeSavedAccount,
+    verifyAndSwitchAccount,
+} from "../api/auth";
+import { formatDateTime } from "../utils/formatDate";
+import { isMac } from "../utils/platform";
+import { usePreferences, useUserProfile } from "../utils/preferences";
+
+/**
+ * Shared focus ring style for interactive elements — uses the accent CSS variable so
+ * focus visibility works in both light and dark themes without hardcoding colors.
+ * Applied to buttons, links, inputs, and custom controls to satisfy WCAG 2.4.7 (Focus Visible).
+ */
 const focusRing =
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
+/**
+ * Predefined theme options for the Color Mode radio group.
+ * Each option provides a live preview swatch (background, sidebar, accent, border)
+ * using the exact CSS variable values from index.css so the preview matches reality.
+ * - light:  --bg #ffffff, --code-bg #f9fbfa, --accent #00684a, --border #e8edeb
+ * - dark:   --bg #0f0f10, --code-bg #080808, --accent #00ed64, --border #2e2e2e
+ * - system: follows prefers-color-scheme; preview shows a split gradient.
+ * Stored as `prefs.theme` via usePreferences(); applied to <html data-theme="..."> in preferences.js.
+ */
 const THEME_OPTIONS = [
     {
         id: "light",
@@ -35,6 +78,16 @@ const THEME_OPTIONS = [
     },
 ];
 
+/**
+ * Contrast & color-vision presets that map to CSS variable overrides in index.css:
+ * - standard:        MongoDB LeafyGreen palette (default balanced contrast).
+ * - high-contrast:   WCAG AAA-level contrast; pure canvas edges, stronger borders.
+ * - colorblind-safe: Deuteranopia/Protanopia-safe Kanban status tokens
+ *                    (replaces red/green with blue, amber, magenta).
+ * Only the IDs are stored in preferences; the actual CSS variable swaps happen
+ * in index.css via [data-contrast-theme="..."] attribute selectors on <html>.
+ * Stored as `prefs.contrastTheme` via usePreferences().
+ */
 const CONTRAST_OPTIONS = [
     {
         id: "standard",
@@ -54,6 +107,13 @@ const CONTRAST_OPTIONS = [
     },
 ];
 
+/**
+ * Layout width options controlling the max-width of the content container.
+ * - fixed: 1152px centered (max-w-6xl), optimal for reading measures.
+ * - fluid: 100% viewport width (max-w-full), maximizes Kanban column visibility.
+ * The Preferences component applies this via a ternary on the root section's className.
+ * Stored as `prefs.layoutWidth` via usePreferences().
+ */
 const LAYOUT_WIDTH_OPTIONS = [
     {
         id: "fixed",
@@ -67,6 +127,13 @@ const LAYOUT_WIDTH_OPTIONS = [
     },
 ];
 
+/**
+ * Card density options controlling Kanban task card padding.
+ * - comfortable: standard padding, generous spacing between cards.
+ * - compact:   tighter padding, fits more cards per column.
+ * Consumed by KanbanBoard.jsx via usePreferences() to adjust card classNames.
+ * Stored as `prefs.cardDensity` via usePreferences().
+ */
 const DENSITY_OPTIONS = [
     {
         id: "comfortable",
@@ -80,6 +147,13 @@ const DENSITY_OPTIONS = [
     },
 ];
 
+/**
+ * Static reference table of global keyboard shortcuts displayed in Section 2.
+ * The first entry uses platform-aware key notation (⌘K on macOS, Ctrl+K elsewhere) via isMac().
+ * Scope indicates where each shortcut is active; the table is visually dimmed when
+ * `prefs.allowShortcuts` is false but the rows remain for reference.
+ * All shortcuts are registered in App.jsx's useEffect with window.addEventListener('keydown', ...).
+ */
 const SHORTCUTS_LIST = [
     { keys: isMac ? "⌘K" : "Ctrl+K", action: "Open workspace quick search", scope: "Global" },
     { keys: "N", action: "Create new Kanban task (or open Kanban board)", scope: "Global / Board" },
@@ -89,6 +163,17 @@ const SHORTCUTS_LIST = [
     { keys: "P", action: "Open Preferences", scope: "Global" },
 ];
 
+/**
+ * Reusable toggle switch row used throughout Preferences for boolean settings.
+ * Accessibility: <button role="switch"> with aria-checked, aria-describedby linking
+ * to the description paragraph, and an sr-only text label for screen readers.
+ * Visual thumb slides via translate-x; colors use CSS variables for theme support.
+ * @param {string} id - Unique ID for the switch and its description (aria-describedby).
+ * @param {string} label - Primary label shown next to the switch.
+ * @param {string} description - Help text linked via aria-describedby.
+ * @param {boolean} checked - Current on/off state.
+ * @param {function} onToggle - Called with the new boolean value when clicked.
+ */
 function SwitchRow({ id, label, description, checked, onToggle }) {
     return (
         <div className="flex items-start justify-between gap-4 py-3.5 first:pt-0 last:pb-0">
@@ -127,21 +212,186 @@ function SwitchRow({ id, label, description, checked, onToggle }) {
     );
 }
 
+function getInitials(name, email) {
+    const parts = String(name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return String(email || "U").slice(0, 2).toUpperCase();
+}
+
+/**
+ * Editable display-name and handle form keyed by the active profile identity so
+ * switching accounts or editing from Header resets draft inputs cleanly without effects.
+ */
+function AccountProfileForm({ profile, onSave }) {
+    const [nameDraft, setNameDraft] = useState(profile.name);
+    const [handleDraft, setHandleDraft] = useState(profile.handle);
+    const [error, setError] = useState("");
+    const nameInputId = useId();
+    const handleInputId = useId();
+    const errorId = useId();
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        const trimmedName = nameDraft.trim();
+        if (trimmedName.length < 2) {
+            setError("Display name must be at least 2 characters.");
+            return;
+        }
+        setError("");
+        onSave({
+            name: trimmedName,
+            handle: handleDraft.trim().replace(/^@/, ""),
+        });
+    };
+
+    return (
+        <form onSubmit={handleSubmit} className="mt-5 border-t border-[var(--border)] pt-5" noValidate>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <label htmlFor={nameInputId} className="mb-1.5 block text-xs font-semibold text-[var(--text-h)]">
+                        Display name
+                    </label>
+                    <input
+                        id={nameInputId}
+                        type="text"
+                        value={nameDraft}
+                        onChange={(e) => {
+                            setNameDraft(e.target.value);
+                            if (error) setError("");
+                        }}
+                        maxLength={60}
+                        aria-invalid={error ? "true" : undefined}
+                        aria-describedby={error ? errorId : undefined}
+                        className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] ${focusRing}`}
+                    />
+                    {error && (
+                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[#b42318]">
+                            {error}
+                        </p>
+                    )}
+                </div>
+                <div>
+                    <label htmlFor={handleInputId} className="mb-1.5 block text-xs font-semibold text-[var(--text-h)]">
+                        Handle
+                    </label>
+                    <input
+                        id={handleInputId}
+                        type="text"
+                        value={handleDraft}
+                        onChange={(e) => setHandleDraft(e.target.value)}
+                        maxLength={40}
+                        className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] ${focusRing}`}
+                    />
+                </div>
+            </div>
+            <div className="mt-4 flex justify-end">
+                <button
+                    type="submit"
+                    className={`min-h-9 rounded-md bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 ${focusRing}`}
+                >
+                    Save profile
+                </button>
+            </div>
+        </form>
+    );
+}
+
+/**
+ * Preferences page component — the #preferences hash route settings screen.
+ * Consumes usePreferences() for reactive access to all stored settings (localStorage-backed).
+ * State:
+ *   - prefs: current preferences object (all keys from DEFAULT_PREFERENCES).
+ *   - updatePrefs(partial): merges partial changes, persists to localStorage, applies to DOM,
+ *     dispatches 'preferenceschange' event for cross-tab sync.
+ *   - resetPrefs(): restores all keys to DEFAULT_PREFERENCES.
+ *   - statusMessage: transient toast shown after any change; announced via aria-live="polite".
+ *   - headingId, landingSelectId: useId() for stable aria-labelledby / htmlFor associations.
+ * Layout: single <section className="layout-container"> whose max-width is controlled by
+ * prefs.layoutWidth ('fixed' → max-w-6xl, 'fluid' → max-w-full). Card sections inside.
+ */
 function Preferences() {
     const [prefs, updatePrefs, resetPrefs] = usePreferences();
+    const [profile, updateProfile] = useUserProfile();
     const [statusMessage, setStatusMessage] = useState("");
+    const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
+    const [recentUsers, setRecentUsers] = useState([]);
+    const [switchingEmail, setSwitchingEmail] = useState("");
     const headingId = useId();
     const landingSelectId = useId();
+    const mobileTextSelectId = useId();
+
+    useEffect(() => {
+        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const onStorage = (event) => {
+            if (!event.key || event.key === "g10.session" || event.key === "g10.savedAccounts") {
+                syncSaved();
+            }
+        };
+        window.addEventListener("sessionchange", syncSaved);
+        window.addEventListener("storage", onStorage);
+        return () => {
+            window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("storage", onStorage);
+        };
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetchRecentUsers({ limit: 5, signal: controller.signal })
+            .then((users) => setRecentUsers(users))
+            .catch(() => {});
+        return () => controller.abort();
+    }, []);
 
     const applyUpdate = (partial, announcement) => {
+        // Merge partial preference changes, persist to localStorage, apply CSS variables to <html>,
+        // dispatch 'preferenceschange' for cross-tab sync, then show a polite status toast.
         updatePrefs(partial);
         setStatusMessage(announcement);
     };
 
     const handleReset = () => {
+        // Reset all preferences to DEFAULT_PREFERENCES, persist, apply to DOM, and notify.
         resetPrefs();
         setStatusMessage("Preferences reset to workspace defaults.");
     };
+
+    const handleProfileSave = (partial) => {
+        updateProfile(partial);
+        setStatusMessage("Profile details updated.");
+    };
+
+    const handleSwitchSaved = async (targetEmail, targetName) => {
+        setSwitchingEmail(targetEmail);
+        try {
+            const result = await verifyAndSwitchAccount(targetEmail);
+            setSwitchingEmail("");
+            if (result.ok) {
+                setStatusMessage(`Switched to ${result.user?.name || targetName}.`);
+            } else {
+                window.location.assign(`#login?email=${encodeURIComponent(targetEmail)}`);
+            }
+        } catch {
+            setSwitchingEmail("");
+            setStatusMessage("Could not switch accounts right now.");
+        }
+    };
+
+    const currentEmail = (profile.email || "").trim().toLowerCase();
+    const otherSavedAccounts = savedAccounts.filter(
+        (acct) => (acct.user?.email || "").trim().toLowerCase() !== currentEmail
+    );
+    const savedEmailsSet = new Set(
+        savedAccounts.map((acct) => (acct.user?.email || "").trim().toLowerCase())
+    );
+    const otherRecentUsers = recentUsers.filter((u) => {
+        const emailLower = (u.email || "").trim().toLowerCase();
+        return emailLower && emailLower !== currentEmail && !savedEmailsSet.has(emailLower);
+    });
 
     return (
         <section
@@ -150,10 +400,11 @@ function Preferences() {
                 prefs.layoutWidth === "fluid" ? "max-w-full" : "max-w-6xl"
             }`}
         >
-            {/* Header & Breadcrumb */}
+            {/* ---- Section: Header & Breadcrumb ---- */}
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-5">
                 <div className="space-y-1.5">
                     <nav aria-label="Preferences breadcrumb">
+                        {/* Breadcrumb trail: Workspace (link) / Preferences (current page, aria-current) */}
                         <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
                             <li>
                                 <a
@@ -182,6 +433,7 @@ function Preferences() {
                     </p>
                 </div>
 
+                {/* Reset button: restores all preferences to DEFAULT_PREFERENCES via handleReset */}
                 <button
                     type="button"
                     onClick={handleReset}
@@ -192,10 +444,11 @@ function Preferences() {
             </div>
 
             {statusMessage && (
+                // Status toast: announced via aria-live="polite" for screen readers; dismissible
                 <div
                     role="status"
                     aria-live="polite"
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-2.5 text-xs font-medium text-[var(--accent)]"
+                    className="kardex-toast-in flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-2.5 text-xs font-medium text-[var(--accent)]"
                 >
                     <span>{statusMessage}</span>
                     <button
@@ -209,7 +462,176 @@ function Preferences() {
                 </div>
             )}
 
-            {/* Section 1: Accessibility & Contrast Themes */}
+            {/* ---- Section 0: Account & Profile ---- */}
+            <section
+                aria-labelledby="pref-account-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 border-b border-[var(--border)] pb-4">
+                    <h2 id="pref-account-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                        Account &amp; Profile
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text)]">
+                        Signed-in account details, recent login timestamp, and personal workspace display settings.
+                    </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4">
+                    <span
+                        aria-hidden="true"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-sm font-bold text-[var(--accent)]"
+                    >
+                        {getInitials(profile.name, profile.email)}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <p className="truncate text-sm font-semibold text-[var(--text-h)]">{profile.name}</p>
+                            <span className="truncate text-xs text-[var(--text)]">@{profile.handle}</span>
+                        </div>
+                        {profile.email && (
+                            <p className="truncate text-xs text-[var(--text)]">{profile.email}</p>
+                        )}
+                        <p className="text-xs text-[var(--text)]">
+                            Last login:{" "}
+                            {profile.lastLoginAt ? (
+                                <time dateTime={profile.lastLoginAt} className="font-medium tabular-nums text-[var(--text-h)]">
+                                    {formatDateTime(profile.lastLoginAt)}
+                                </time>
+                            ) : (
+                                <span>Not recorded</span>
+                            )}
+                        </p>
+                    </div>
+                    {(profile.statusEmoji || profile.statusText) && (
+                        <p className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs text-[var(--text-h)]">
+                            {profile.statusEmoji && <span aria-hidden="true">{profile.statusEmoji}</span>}
+                            <span className="truncate">{profile.statusText}</span>
+                        </p>
+                    )}
+                </div>
+
+                <AccountProfileForm
+                    key={`${profile.email}:${profile.name}:${profile.handle}`}
+                    profile={profile}
+                    onSave={handleProfileSave}
+                />
+
+                {/* Switch user sub-block: one-click swap for saved sessions + sign-in links for other accounts */}
+                <div className="mt-5 border-t border-[var(--border)] pt-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 className="!m-0 !text-sm !font-semibold text-[var(--text-h)]">Switch user</h3>
+                            <p className="mt-0.5 text-xs text-[var(--text)]">
+                                Swap between signed-in accounts on this browser or sign in as another workspace member.
+                            </p>
+                        </div>
+                        <a
+                            href="#login"
+                            className={`inline-flex min-h-9 items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                        >
+                            Add another account
+                        </a>
+                    </div>
+
+                    {otherSavedAccounts.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                Saved on this browser
+                            </p>
+                            <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+                                {otherSavedAccounts.map((acct) => {
+                                    const acctEmail = acct.user.email;
+                                    const isBusy = switchingEmail === acctEmail;
+                                    return (
+                                        <li
+                                            key={acctEmail}
+                                            className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
+                                        >
+                                            <div className="flex min-w-0 items-center gap-2.5">
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-bold text-[var(--accent)]"
+                                                >
+                                                    {getInitials(acct.user.name, acctEmail)}
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-xs font-semibold text-[var(--text-h)]">
+                                                        {acct.user.name}
+                                                    </p>
+                                                    <p className="truncate text-[11px] text-[var(--text)]">
+                                                        {acctEmail}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="flex shrink-0 items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    disabled={Boolean(switchingEmail)}
+                                                    onClick={() => handleSwitchSaved(acctEmail, acct.user.name)}
+                                                    className={`min-h-8 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+                                                >
+                                                    {isBusy ? "Swapping…" : "Swap"}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        removeSavedAccount(acctEmail);
+                                                        setStatusMessage(`Removed ${acct.user.name} from saved accounts.`);
+                                                    }}
+                                                    className={`min-h-8 rounded-md border border-[var(--border-strong)] px-2.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                                >
+                                                    Remove
+                                                </button>
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    )}
+
+                    {otherRecentUsers.length > 0 && (
+                        <div className="mt-4 space-y-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                Other workspace users
+                            </p>
+                            <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+                                {otherRecentUsers.map((u) => (
+                                    <li
+                                        key={u.id || u.email}
+                                        className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
+                                    >
+                                        <div className="flex min-w-0 items-center gap-2.5">
+                                            <span
+                                                aria-hidden="true"
+                                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-xs font-semibold text-[var(--text-h)]"
+                                            >
+                                                {getInitials(u.name, u.email)}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="truncate text-xs font-semibold text-[var(--text-h)]">
+                                                    {u.name}
+                                                </p>
+                                                <p className="truncate text-[11px] text-[var(--text)]">
+                                                    {u.email}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <a
+                                            href={`#login?email=${encodeURIComponent(u.email)}`}
+                                            className={`inline-flex min-h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-3 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                                        >
+                                            Sign in
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                </div>
+            </section>
+
+            {/* ---- Section 1: Accessibility & Contrast Themes ---- */}
             <section
                 aria-labelledby="pref-accessibility-heading"
                 className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
@@ -225,6 +647,7 @@ function Preferences() {
 
                 {/* Color Mode */}
                 <fieldset className="m-0 border-0 p-0">
+                    {/* Radio group: name="pref-theme" ensures single selection; each option is a label wrapping a hidden input + preview swatch */}
                     <legend className="mb-3 text-sm font-semibold text-[var(--text-h)]">Color Mode</legend>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         {THEME_OPTIONS.map((option) => {
@@ -290,6 +713,7 @@ function Preferences() {
 
                 {/* Contrast & Color Vision Preset */}
                 <fieldset className="mt-6 border-t border-[var(--border)] pt-5">
+                    {/* Radio group: name="pref-contrast"; live Kanban badge preview below updates in real time via CSS variables */}
                     <legend className="mb-3 pt-5 text-sm font-semibold text-[var(--text-h)]">
                         Contrast &amp; Color Vision Preset
                     </legend>
@@ -365,6 +789,7 @@ function Preferences() {
 
                 {/* Reduce Motion */}
                 <div className="mt-6 border-t border-[var(--border)] pt-4">
+                    {/* Toggle stored as prefs.reduceMotion; applies data-reduce-motion="true" to <html> for CSS animation guards */}
                     <SwitchRow
                         id="pref-reduce-motion"
                         label="Reduce motion"
@@ -378,9 +803,29 @@ function Preferences() {
                         }
                     />
                 </div>
+
+                {/* Page Transitions */}
+                <div className="mt-4 border-t border-[var(--border)] pt-4">
+                    {/* Toggle stored as prefs.pageTransitions; applies data-page-transitions to <html>,
+                        which disables the kardex-page-in-* enter keyframes in index.css when off. The
+                        Reduce motion setting and the OS prefers-reduced-motion media query also suppress
+                        these animations regardless of this switch. */}
+                    <SwitchRow
+                        id="pref-page-transitions"
+                        label="Page transition animations"
+                        description="Play a short directional slide-and-fade when switching between workspace pages. Turn off for instant page swaps; CSS-only, so it never adds load time."
+                        checked={prefs.pageTransitions}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { pageTransitions: val },
+                                val ? "Page transitions enabled." : "Page transitions disabled."
+                            )
+                        }
+                    />
+                </div>
             </section>
 
-            {/* Section 2: Behaviour & Keyboard Shortcuts */}
+            {/* ---- Section 2: Behaviour & Keyboard Shortcuts ---- */}
             <section
                 aria-labelledby="pref-behaviour-heading"
                 className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
@@ -398,7 +843,7 @@ function Preferences() {
                     <SwitchRow
                         id="pref-allow-shortcuts"
                         label="Allow keyboard shortcuts"
-                        description="Enable global shortcuts for workspace search, quick route jumping, and creating Kanban tasks."
+                        description="Enable global shortcuts for workspace search, quick route jumping, and creating Kanban tasks. Mobile (< 1024px) behaviour is configured separately in Mobile & Touch Layout below."
                         checked={prefs.allowShortcuts}
                         onToggle={(val) =>
                             applyUpdate(
@@ -410,7 +855,8 @@ function Preferences() {
 
                     {/* Shortcuts Reference Table */}
                     <div className="py-4">
-                        <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                        {/* Table rows dimmed via opacity-60 when allowShortcuts=false; headings remain visible for reference */}
+                        <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg)]">
                             <table className="w-full border-collapse text-left text-xs">
                                 <thead>
                                     <tr className="border-b border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)]">
@@ -485,6 +931,7 @@ function Preferences() {
                                 Choose which workspace view opens when you visit the app without a route hash.
                             </p>
                         </div>
+                        {/* Select stored as prefs.defaultLandingPage; read by App.jsx on initial route resolution */}
                         <select
                             id={landingSelectId}
                             value={prefs.defaultLandingPage}
@@ -505,7 +952,7 @@ function Preferences() {
                 </div>
             </section>
 
-            {/* Section 3: Layout Width & Kanban Board Display */}
+            {/* ---- Section 3: Layout Width & Kanban Board Display ---- */}
             <section
                 aria-labelledby="pref-layout-heading"
                 className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
@@ -521,6 +968,7 @@ function Preferences() {
 
                 {/* Layout Width */}
                 <fieldset className="m-0 border-0 p-0">
+                    {/* Radio group: name="pref-layout-width"; selection controls root section max-width className (max-w-6xl vs max-w-full) */}
                     <legend className="mb-3 text-sm font-semibold text-[var(--text-h)]">
                         Workspace &amp; Board Layout Width
                     </legend>
@@ -583,6 +1031,7 @@ function Preferences() {
 
                 {/* Kanban Card Density */}
                 <fieldset className="mt-6 border-t border-[var(--border)] pt-5">
+                    {/* Radio group: name="pref-card-density"; consumed by KanbanBoard.jsx via usePreferences() */}
                     <legend className="mb-3 pt-5 text-sm font-semibold text-[var(--text-h)]">
                         Kanban Card Density
                     </legend>
@@ -630,6 +1079,7 @@ function Preferences() {
 
                 {/* Board Component Visibility Toggles */}
                 <div className="mt-6 divide-y divide-[var(--border)] border-t border-[var(--border)] pt-4">
+                    {/* Toggle stored as prefs.showDeliverablesBanner; read by KanbanBoard.jsx */}
                     <SwitchRow
                         id="pref-deliverables-banner"
                         label="Show Deliverables & Anchor Links banner above Kanban columns"
@@ -642,6 +1092,7 @@ function Preferences() {
                             )
                         }
                     />
+                    {/* Toggle stored as prefs.showWipLimits; read by KanbanBoard.jsx column headers */}
                     <SwitchRow
                         id="pref-wip-limits"
                         label="Show column task counts & WIP badges"
@@ -654,6 +1105,7 @@ function Preferences() {
                             )
                         }
                     />
+                    {/* Toggle stored as prefs.showDeadlineBadges; read by KanbanTaskCard.jsx */}
                     <SwitchRow
                         id="pref-deadline-badges"
                         label="Highlight overdue and upcoming deadlines on task cards"
@@ -666,6 +1118,81 @@ function Preferences() {
                             )
                         }
                     />
+                </div>
+            </section>
+
+            {/* ---- Section 4: Mobile & Touch Layout ----
+                All three settings only apply below the lg (1024px) breakpoint:
+                mobileShortcuts gates the keydown guards in App.jsx/Header.jsx,
+                largeTapTargets + mobileTextScale drive the < 1024px media-query
+                rules in index.css via data attributes on <html>. */}
+            <section
+                aria-labelledby="pref-mobile-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 border-b border-[var(--border)] pb-4">
+                    <h2 id="pref-mobile-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                        Mobile &amp; Touch Layout
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text)]">
+                        Accessibility options for narrow (&lt; 1024px) mobile layouts — they never change the desktop workspace.
+                    </p>
+                </div>
+
+                <div className="divide-y divide-[var(--border)]">
+                    <SwitchRow
+                        id="pref-mobile-shortcuts"
+                        label="Keyboard shortcuts on mobile"
+                        description="Off by default so phones and touch devices ignore the keyboard shortcuts. Turn on for phones and tablets with a physical keyboard; desktop always follows the main shortcuts setting above."
+                        checked={prefs.mobileShortcuts}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { mobileShortcuts: val },
+                                val
+                                    ? "Keyboard shortcuts enabled on mobile layouts."
+                                    : "Keyboard shortcuts disabled on mobile layouts."
+                            )
+                        }
+                    />
+                    <SwitchRow
+                        id="pref-large-tap-targets"
+                        label="Extra-large tap targets"
+                        description="Raise the minimum tap area of buttons, menus, and form fields to 44px on mobile (WCAG 2.5.5 AAA target size). Checkboxes and radios scale to 28px."
+                        checked={prefs.largeTapTargets}
+                        onToggle={(val) =>
+                            applyUpdate(
+                                { largeTapTargets: val },
+                                val
+                                    ? "Extra-large tap targets enabled on mobile."
+                                    : "Extra-large tap targets disabled on mobile."
+                            )
+                        }
+                    />
+                    {/* Mobile text scale stored as prefs.mobileTextScale; applied via html font-size below lg */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 pt-4">
+                        <div className="min-w-0 flex-1">
+                            <label
+                                htmlFor={mobileTextSelectId}
+                                className="block text-sm font-semibold text-[var(--text-h)]"
+                            >
+                                Mobile text size
+                            </label>
+                            <p className="mt-0.5 text-xs text-[var(--text)]">
+                                Enlarge the base text size for mobile layouts — scales the whole mobile interface by about 10%.
+                            </p>
+                        </div>
+                        <select
+                            id={mobileTextSelectId}
+                            value={prefs.mobileTextScale}
+                            onChange={(e) =>
+                                applyUpdate({ mobileTextScale: e.target.value }, "Mobile text size updated.")
+                            }
+                            className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--text-h)] ${focusRing}`}
+                        >
+                            <option value="default">Standard</option>
+                            <option value="large">Large (+10%)</option>
+                        </select>
+                    </div>
                 </div>
             </section>
         </section>

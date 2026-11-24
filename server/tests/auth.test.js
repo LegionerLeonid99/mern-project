@@ -1,6 +1,34 @@
+/**
+ * server/tests/auth.test.js
+ * Purpose: Unit tests for the User model validation, password hashing, JWT tokens,
+ * and OAuth helpers. Runs without a database (in-memory User instances).
+ *
+ * Where it fits:
+ *   Validates the auth layer in isolation:
+ *   - User.checkSignupFields: name/email/password rules
+ *   - setPassword/checkPassword: bcrypt round-trip
+ *   - toPublic: never leaks passwordHash
+ *   - email normalization (lowercase + trim)
+ *   - signToken/verifyToken: JWT payload integrity, tamper detection
+ *   - OAuth account validation (passwordHash optional with gitlabId/githubId)
+ *   - getOAuthConfig: GitLab defaults to git.cardiff.ac.uk
+ *   - State/exchange codes: single-use, provider-scoped, TTL
+ *   - buildAuthorizeUrl: correct query params
+ *   - normalizeOAuthName: fallback logic
+ *   - fetchProviderProfile: parses GitLab/GitHub mock responses
+ *
+ * Run with: node --test tests/auth.test.js (inside the server folder)
+ *
+ * Authorship (from git history across all team branches):
+ *   Created by c24059454 on 2026-11-17 (origin branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
+ *   Contributors: c24059454 (2 commits)
+ *     - 2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
+ *     - 2026-11-19 c24059454: feat: add OAuth authentication support for GitHub and Cardiff GitLab
+ */
 // server/tests/auth.test.js
 // Unit tests for the User model rules and the token helpers. They need no database.
 // Run with: npm test (inside the server folder)
+// Created by c24059454 on 2026-11-17 (branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -22,26 +50,46 @@ function makeUser(fields) {
   return new User({ name: 'Test User', email: 'test@example.com', passwordHash: 'x', ...fields });
 }
 
+// --- User.checkSignupFields tests ---
+
+/**
+ * Valid signup with normal name, email, and password ≥ 8 chars should pass (empty error string).
+ */
 test('checkSignupFields: accepts a normal sign-up', () => {
   const problem = User.checkSignupFields({ name: 'Rhys Meredith', email: 'rhys@cardiff.ac.uk', password: 'supersecret1' });
   assert.equal(problem, '');
 });
 
+/**
+ * Name must be at least 2 characters — single letter should fail with name-related error.
+ */
 test('checkSignupFields: rejects a one-letter name', () => {
   const problem = User.checkSignupFields({ name: 'R', email: 'rhys@cardiff.ac.uk', password: 'supersecret1' });
   assert.match(problem, /name/i);
 });
 
+/**
+ * Email must contain @ and a domain — missing @ should fail with email-related error.
+ */
 test('checkSignupFields: rejects a missing @ in the email', () => {
   const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff', password: 'supersecret1' });
   assert.match(problem, /email/i);
 });
 
+/**
+ * Password must be at least 8 characters — 6 chars should fail with password-related error.
+ */
 test('checkSignupFields: rejects a short password', () => {
   const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff.ac.uk', password: 'abc123' });
   assert.match(problem, /password/i);
 });
 
+// --- setPassword + checkPassword round-trip ---
+
+/**
+ * setPassword hashes with bcrypt; checkPassword verifies correctly.
+ * Confirms: hash is not plain text, right password passes, wrong password fails.
+ */
 test('setPassword + checkPassword: right password passes, wrong password fails', async () => {
   const user = makeUser();
   await user.setPassword('supersecret1');
@@ -50,6 +98,12 @@ test('setPassword + checkPassword: right password passes, wrong password fails',
   assert.equal(await user.checkPassword('wrongpassword'), false);
 });
 
+// --- toPublic never leaks passwordHash ---
+
+/**
+ * toPublic() must never include passwordHash in the returned object.
+ * Verifies the public shape only contains id, name, email, lastLoginAt, createdAt.
+ */
 test('toPublic: never includes the password hash', () => {
   const user = makeUser({ passwordHash: 'hashed-value' });
   const publicUser = user.toPublic();
@@ -58,12 +112,24 @@ test('toPublic: never includes the password hash', () => {
   assert.equal(publicUser.name, 'Test User');
 });
 
+// --- Email normalization (lowercase + trim) via schema setter ---
+
+/**
+ * Email setter lowercases and trims before saving.
+ * Uses Mongoose's built-in lowercase: true + trim: true on the email field.
+ */
 test('email is lowercased and trimmed before saving', () => {
   const user = makeUser({ email: '  MixedCase@Cardiff.AC.UK ' });
   user.$validateSync && user.$validateSync();
   assert.equal(user.email, 'mixedcase@cardiff.ac.uk');
 });
 
+// --- JWT signToken/verifyToken round-trip and tamper detection ---
+
+/**
+ * signToken + verifyToken round-trip preserves the user id (sub) and email.
+ * Token payload is { sub: userId, email } with 30d expiry.
+ */
 test('token: signToken + verifyToken round-trip keeps the user id', () => {
   const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
   const token = signToken(user);
@@ -73,6 +139,10 @@ test('token: signToken + verifyToken round-trip keeps the user id', () => {
   assert.equal(payload.email, 'test@example.com');
 });
 
+/**
+ * Invalid, empty, or tampered tokens must verify to null (not throw).
+ * Tampering: appending a character to a valid token breaks the signature.
+ */
 test('token: a bad or tampered token verifies to null', () => {
   assert.equal(verifyToken('not-a-jwt'), null);
   assert.equal(verifyToken(''), null);
@@ -80,6 +150,57 @@ test('token: a bad or tampered token verifies to null', () => {
   assert.equal(verifyToken(token + 'x'), null);
 });
 
+/**
+ * Tokens are bound to the server process that signed them (b = boot id claim).
+ * A restart re-mints the boot id, so tokens signed by the previous process must
+ * verify to null — a fresh server restart starts with no logged-in users.
+ * Simulated here by re-requiring the module with a cleared require cache.
+ */
+test('token: pre-restart tokens are rejected after a simulated server restart', () => {
+  const token = signToken(makeUser()); // signed by the "old" process boot
+  const resolved = require.resolve('../middleware/auth');
+  const cached = require.cache[resolved];
+  delete require.cache[resolved];
+  const fresh = require('../middleware/auth'); // new module instance = new boot id
+  try {
+    assert.equal(fresh.verifyToken(token), null, 'pre-restart token must not verify on the new process');
+    const newToken = fresh.signToken(makeUser());
+    assert.ok(fresh.verifyToken(newToken), 'token signed by the new process must verify');
+    assert.equal(verifyToken(newToken), null, 'old process must reject the new process token');
+  } finally {
+    require.cache[resolved] = cached; // restore the module other tests use
+  }
+});
+
+/**
+ * "Remember for 30 days" tokens (r claim) are the deliberate exception to the
+ * boot binding: they must still verify after a simulated restart, keep the 30d
+ * TTL, and still reject tampering.
+ */
+test('token: remembered ("stay signed in 30 days") tokens survive a simulated restart', () => {
+  const token = signToken(makeUser(), { remember: true }); // signed by the "old" boot
+  assert.equal(verifyToken(token + 'x'), null, 'tampered remembered token must verify to null');
+  const resolved = require.resolve('../middleware/auth');
+  const cached = require.cache[resolved];
+  delete require.cache[resolved];
+  const fresh = require('../middleware/auth');
+  try {
+    const payload = fresh.verifyToken(token);
+    assert.ok(payload, 'remembered token must survive the restart until its 30d TTL');
+    assert.equal(payload.r, true);
+    assert.ok(payload.exp - payload.iat >= 29 * 24 * 3600, 'remembered token keeps the ~30d TTL');
+  } finally {
+    require.cache[resolved] = cached;
+  }
+});
+
+// --- OAuth account validation: passwordHash optional with gitlabId/githubId ---
+
+/**
+ * OAuth accounts (with gitlabId or githubId) are valid without passwordHash.
+ * Account with neither passwordHash nor OAuth IDs must fail validation.
+ * checkPassword on OAuth account (no passwordHash) returns false.
+ */
 test('oauth User validation: allows OAuth account without passwordHash and rejects empty account', async () => {
   const oauthUser = new User({
     name: 'Cardiff Student',
@@ -93,6 +214,12 @@ test('oauth User validation: allows OAuth account without passwordHash and rejec
   await assert.rejects(() => missingAuthUser.validate());
 });
 
+// --- getOAuthConfig: GitLab defaults to Cardiff GitLab ---
+
+/**
+ * getOAuthConfig('gitlab') defaults baseUrl to https://git.cardiff.ac.uk when
+ * GITLAB_BASE_URL is not set. Verifies derived URLs (authorize, token, user) and label.
+ */
 test('oauth config: defaults GitLab provider to git.cardiff.ac.uk', () => {
   const prevUrl = process.env.GITLAB_BASE_URL;
   delete process.env.GITLAB_BASE_URL;
@@ -110,23 +237,37 @@ test('oauth config: defaults GitLab provider to git.cardiff.ac.uk', () => {
   }
 });
 
+// --- State & exchange codes: single-use, provider-scoped ---
+
+/**
+ * createState/consumeState: state tokens are single-use (burned on consume),
+ * provider-scoped (wrong provider rejects), and carry returnTo ('login' or 'signup').
+ * createExchangeCode/consumeExchangeCode: exchange codes are single-use with 2-min TTL.
+ */
 test('oauth state & exchange codes: single-use and provider-scoped', () => {
   const state = createState('gitlab', 'signup');
   assert.equal(consumeState(state, 'github'), null); // wrong provider rejects & burns state
-  assert.equal(consumeState(state, 'gitlab'), null);
+  assert.equal(consumeState(state, 'gitlab'), null); // already consumed
 
   const validState = createState('gitlab', 'signup');
   assert.deepEqual(consumeState(validState, 'gitlab'), { provider: 'gitlab', returnTo: 'signup' });
-  assert.equal(consumeState(validState, 'gitlab'), null);
+  assert.equal(consumeState(validState, 'gitlab'), null); // single-use
 
   const code = createExchangeCode({ user: { id: '1', email: 'a@cardiff.ac.uk' }, token: 'jwt' });
   assert.deepEqual(consumeExchangeCode(code), {
     user: { id: '1', email: 'a@cardiff.ac.uk' },
     token: 'jwt',
   });
-  assert.equal(consumeExchangeCode(code), null);
+  assert.equal(consumeExchangeCode(code), null); // single-use
 });
 
+// --- buildAuthorizeUrl & normalizeOAuthName ---
+
+/**
+ * buildAuthorizeUrl: constructs correct OAuth authorize URL with all required params
+ * (client_id, redirect_uri, response_type=code, scope, state).
+ * normalizeOAuthName: falls back from raw name → email local-part → 'user'.
+ */
 test('oauth buildAuthorizeUrl & normalizeOAuthName', () => {
   const url = buildAuthorizeUrl(
     {
@@ -148,6 +289,14 @@ test('oauth buildAuthorizeUrl & normalizeOAuthName', () => {
   assert.equal(normalizeOAuthName('A', 'x@cardiff.ac.uk'), 'x user');
 });
 
+// --- fetchProviderProfile: parses Cardiff GitLab and GitHub mock responses ---
+
+/**
+ * fetchProviderProfile: end-to-end test with mocked fetch for both providers.
+ * GitLab: token exchange → /api/v4/user → extracts email from email/commit_email/public_email.
+ * GitHub: token exchange → /user → if no email, fetches /user/emails and picks primary+verified.
+ * Verifies returned { providerId, name, email } shape.
+ */
 test('fetchProviderProfile: parses Cardiff GitLab and GitHub responses', async () => {
   const gitlabConfig = {
     provider: 'gitlab',

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 import { authHeaders, clearSession, fetchMe, getSession } from "../api/auth";
@@ -114,6 +114,15 @@ const logOutIcon = (
     </svg>
 );
 
+// Lucide-style "archive" box icon for the Archived projects nav item.
+const archivedIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <rect width="20" height="5" x="2" y="3" rx="1" />
+        <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+        <path d="M10 12h4" />
+    </svg>
+);
+
 const FALLBACK_PROJECTS = [
     { id: "project-a", name: "Project A", badge: "A" },
     { id: "project-b", name: "Project B", badge: "B" },
@@ -127,19 +136,25 @@ const dashboardNavItems = [
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
     { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    // Workspace-level: archived projects live outside any selected project.
+    { id: "archived", hash: "#archived", label: "Archived", icon: archivedIcon },
 ];
 
 const projectNavItems = [
     { id: "home", hash: "#kanban", label: "Home", icon: homeIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
-    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    // Per-project calendar page: the Kanban route's Calendar tab (KanbanPage
+    // readView() honours ?view= on #kanban), not the workspace-wide Tasks Due list.
+    { id: "calendar", hash: "#kanban?view=calendar", label: "Calendar", icon: calendarIcon },
 ];
 
 const HASH_TO_ACTIVE = {
     "": "home",
     home: "home",
+    setup: "home",
     projects: "projects",
-    archived: "projects",
+    // Own sidebar entry (aria-current on "Archived"), not on "Projects".
+    archived: "archived",
     kanban: "kanban",
     tasksitems: "tasksitems",
     tasksdone: "tasksdone",
@@ -152,7 +167,16 @@ const HASH_TO_ACTIVE = {
 
 function getHashKey() {
     if (typeof window === "undefined") return "";
-    return window.location.hash.slice(1).toLowerCase();
+    // Strip ?key=value params (e.g. #kanban?view=calendar) so route matching still works.
+    return window.location.hash.slice(1).split("?")[0].toLowerCase();
+}
+
+// Kanban view tab carried in the hash query (#kanban?view=calendar), or null.
+// Must stay in sync with KanbanPage's readView/selectView URL scheme.
+function getHashView() {
+    if (typeof window === "undefined") return null;
+    const [, query] = window.location.hash.slice(1).split("?");
+    return new URLSearchParams(query || "").get("view");
 }
 
 // "Rhys Meredith" -> "RM" (for the small avatar in the sidebar footer)
@@ -167,13 +191,22 @@ function getInitials(name) {
 }
 
 function Menu() {
-    const [active, setActive] = useState(() => HASH_TO_ACTIVE[getHashKey()] || "home");
+    // Sidebar highlight/tab state derived from the URL, incl. the Kanban view
+    // param (#kanban?view=calendar → "Calendar" entry/tab instead of "Kanban Board").
+    const [active, setActive] = useState(() => {
+        const key = getHashKey();
+        if (key === "kanban" && getHashView() === "calendar") return "calendar";
+        return HASH_TO_ACTIVE[key] || "home";
+    });
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
     const [allProjects, setAllProjects] = useState(FALLBACK_PROJECTS);
+    const [apiConnected, setApiConnected] = useState(false);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
-    const [projectTab, setProjectTab] = useState("home");
+    const [projectTab, setProjectTab] = useState(() =>
+        getHashKey() === "kanban" && getHashView() === "calendar" ? "calendar" : "home",
+    );
     const [prefs, updatePrefs] = usePreferences();
     const [session, setSession] = useState(getSession); // signed-in user, or null
 
@@ -187,7 +220,8 @@ function Menu() {
                 signal,
             });
             const json = await response.json();
-            if (response.ok && json.ok && Array.isArray(json.data) && json.data.length > 0) {
+            if (response.ok && json.ok && Array.isArray(json.data)) {
+                setApiConnected(true);
                 setAllProjects(
                     json.data.map((p) => ({
                         id: p.id,
@@ -197,8 +231,6 @@ function Menu() {
                         createdAt: p.createdAt,
                     }))
                 );
-            } else if (response.ok && json.ok && Array.isArray(json.data) && json.data.length === 0) {
-                setAllProjects(FALLBACK_PROJECTS);
             }
         } catch (err) {
             if (err.name !== "AbortError") {
@@ -220,53 +252,76 @@ function Menu() {
         const onVisitsRefresh = () => setVisitMap(getProjectVisitMap());
         const onHashChange = () => {
             const key = getHashKey();
-            const mapped = HASH_TO_ACTIVE[key];
-            if (mapped) {
-                setActive(mapped);
-            }
-            if (
-                key === "projects" ||
-                key === "archived" ||
-                key === "" ||
-                key === "home" ||
-                key === "preferences" ||
-                key === "invitations" ||
-                key === "activity"
-            ) {
-                setSelectedProject(null);
-            } else if (key === "kanban") {
-                setProjectTab("home");
-            } else if (key === "members") {
-                setProjectTab("members");
-            } else if (key === "tasksdue") {
-                setProjectTab("calendar");
+            if (key === "kanban") {
+                // Kanban route: highlight/tab follows the ?view= tab param.
+                const onCalendar = getHashView() === "calendar";
+                setActive(onCalendar ? "calendar" : "kanban");
+                setProjectTab(onCalendar ? "calendar" : "home");
+            } else {
+                const mapped = HASH_TO_ACTIVE[key];
+                if (mapped) {
+                    setActive(mapped);
+                }
+                if (
+                    key === "projects" ||
+                    key === "archived" ||
+                    key === "" ||
+                    key === "home" ||
+                    key === "setup" ||
+                    key === "preferences" ||
+                    key === "invitations" ||
+                    key === "activity"
+                ) {
+                    setSelectedProject(null);
+                } else if (key === "members") {
+                    setProjectTab("members");
+                } else if (key === "tasksdue") {
+                    setProjectTab("calendar");
+                }
             }
             loadSidebarProjects();
         };
         window.addEventListener("hashchange", onHashChange);
         window.addEventListener("projectschange", onProjectsRefresh);
+        window.addEventListener("sessionchange", onProjectsRefresh);
         window.addEventListener("projectvisitschange", onVisitsRefresh);
         window.addEventListener("activeprojectchange", onVisitsRefresh);
         return () => {
             window.removeEventListener("hashchange", onHashChange);
             window.removeEventListener("projectschange", onProjectsRefresh);
+            window.removeEventListener("sessionchange", onProjectsRefresh);
             window.removeEventListener("projectvisitschange", onVisitsRefresh);
             window.removeEventListener("activeprojectchange", onVisitsRefresh);
         };
     }, [loadSidebarProjects]);
 
     // On load, check a saved token against GET /api/auth/me. This refreshes the
-    // shown user and signs the browser out automatically when the token expired.
+    // shown user (including lastLoginAt) and signs the browser out automatically when expired.
     useEffect(() => {
-        if (!getSession()?.token) return undefined;
-        const controller = new AbortController();
-        fetchMe({ signal: controller.signal })
-            .then((user) => {
-                if (!user) setSession(null);
-                else setSession((s) => (s ? { ...s, user } : s));
-            })
-            .catch(() => {}); // offline: keep the locally stored user
-        return () => controller.abort();
+        const syncSession = () => setSession(getSession());
+        const onStorage = (event) => {
+            if (!event.key || event.key === "g10.session") {
+                syncSession();
+            }
+        };
+        window.addEventListener("sessionchange", syncSession);
+        window.addEventListener("storage", onStorage);
+
+        let controller;
+        if (getSession()?.token) {
+            controller = new AbortController();
+            fetchMe({ signal: controller.signal })
+                .then((user) => {
+                    if (!user) setSession(null);
+                    else setSession(getSession());
+                })
+                .catch(() => {}); // offline: keep the locally stored user
+        }
+        return () => {
+            controller?.abort();
+            window.removeEventListener("sessionchange", syncSession);
+            window.removeEventListener("storage", onStorage);
+        };
     }, []);
 
     const navigateDashboard = (id, hash) => {
@@ -275,12 +330,14 @@ function Menu() {
         window.location.hash = hash;
     };
 
+    // Switches sidebar to project mode and lands on the project's calendar page
+    // (Kanban route Calendar tab); every project has one, so no per-project check needed.
     const selectProject = (project) => {
         recordProjectVisit(project.id, project.name);
         setSelectedProject(project);
-        setProjectTab("home");
-        setActive("kanban");
-        window.location.assign("#kanban");
+        setProjectTab("calendar");
+        setActive("calendar");
+        window.location.assign("#kanban?view=calendar");
     };
 
     const navigateProjectItem = (item) => {
@@ -299,9 +356,95 @@ function Menu() {
         updatePrefs({ theme: nextTheme });
     };
 
+    // --- Mobile slide-over drawer (below the lg breakpoint) ---------------
+    // Below 1024px the sidebar is hidden and opens as a modal drawer instead
+    // of the persistent rail. Header.jsx owns the hamburger trigger; the two
+    // components stay decoupled via custom window events.
+    const [isWide, setIsWide] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+    const [mobileOpen, setMobileOpen] = useState(false);
+    const drawerRef = useRef(null);
+    const drawerCloseRef = useRef(null);
+    const drawerMode = !isWide;
+    // The icon rail only exists on desktop; the mobile drawer always renders expanded.
+    const effectiveCollapsed = isWide && collapsed;
+
+    const closeMobileDrawer = useCallback(({ restoreFocus = true } = {}) => {
+        setMobileOpen(false);
+        if (restoreFocus) {
+            // Return focus to the hamburger that opened the drawer (WCAG 2.4.3).
+            requestAnimationFrame(() => document.getElementById("mobile-nav-trigger")?.focus());
+        }
+    }, []);
+
+    useEffect(() => {
+        const mql = window.matchMedia("(min-width: 1024px)");
+        const sync = () => {
+            setIsWide(mql.matches);
+            // Growing past lg removes the drawer; the sticky rail takes over.
+            if (mql.matches) setMobileOpen(false);
+        };
+        sync();
+        mql.addEventListener("change", sync);
+        return () => mql.removeEventListener("change", sync);
+    }, []);
+
+    useEffect(() => {
+        const onToggle = () => setMobileOpen((open) => !open);
+        window.addEventListener("cm6311:mobilenavtoggle", onToggle);
+        return () => window.removeEventListener("cm6311:mobilenavtoggle", onToggle);
+    }, []);
+
+    // Publish open state so the Header trigger keeps aria-expanded in sync.
+    useEffect(() => {
+        window.dispatchEvent(new CustomEvent("cm6311:mobilenavchange", { detail: { open: mobileOpen } }));
+    }, [mobileOpen]);
+
+    // Hash navigation (search results, links elsewhere) dismisses the drawer.
+    useEffect(() => {
+        const close = () => setMobileOpen(false);
+        window.addEventListener("hashchange", close);
+        return () => window.removeEventListener("hashchange", close);
+    }, []);
+
+    // While the drawer is open: lock body scroll, Escape closes, focus moves in.
+    useEffect(() => {
+        if (!mobileOpen) return undefined;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        const onKey = (event) => {
+            if (event.key === "Escape") closeMobileDrawer();
+        };
+        window.addEventListener("keydown", onKey);
+        requestAnimationFrame(() => drawerCloseRef.current?.focus());
+        return () => {
+            document.body.style.overflow = previousOverflow;
+            window.removeEventListener("keydown", onKey);
+        };
+    }, [mobileOpen, closeMobileDrawer]);
+
+    // Keyboard focus trap while the drawer is open: Tab cycles inside the panel.
+    const onDrawerKeyDown = (event) => {
+        if (!drawerMode || !mobileOpen || event.key !== "Tab") return;
+        const nodes = drawerRef.current?.querySelectorAll(
+            'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        );
+        if (!nodes || nodes.length === 0) return;
+        const focusable = Array.from(nodes).filter((node) => node.offsetParent !== null);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    };
+
     const rowClass = (isActive) =>
         `flex min-h-9 w-full items-center text-sm font-[450] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
-            collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
+            effectiveCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
         } ${
             isActive
                 ? "bg-[var(--accent-bg)] text-[var(--accent)]"
@@ -309,52 +452,88 @@ function Menu() {
         }`;
 
     return (
-        <aside
-            aria-label="Sidebar"
-            className={`sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left transition-[width] duration-200 ${
-                collapsed ? "w-14" : "w-64"
-            }`}
-        >
-            <div className={collapsed ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3" : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"}>
+        <>
+            {/* Semi-transparent backdrop behind the mobile drawer. */}
+            {drawerMode && mobileOpen && (
+                <div className="kardex-backdrop fixed inset-0 z-40 bg-black/45" onClick={() => closeMobileDrawer()} aria-hidden="true" />
+            )}
+            <aside
+                ref={drawerRef}
+                aria-label="Sidebar"
+                {...(drawerMode ? { role: "dialog", "aria-modal": "true" } : {})}
+                onKeyDown={onDrawerKeyDown}
+                onClick={(event) => {
+                    // A link/button press inside the drawer means the user navigated — dismiss it.
+                    if (drawerMode && mobileOpen && event.target.closest("a, button")) {
+                        closeMobileDrawer({ restoreFocus: false });
+                    }
+                }}
+                className={
+                    drawerMode
+                        ? mobileOpen
+                            ? "kardex-drawer fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
+                            : "hidden"
+                        : `sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left transition-[width] duration-200 ${
+                              effectiveCollapsed ? "w-14" : "w-64"
+                          }`
+                }
+            >
+            <div className={effectiveCollapsed ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3" : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"}>
                 <a
                     href="#home"
                     onClick={() => {
                         setSelectedProject(null);
                         setActive("home");
                     }}
-                    aria-label={collapsed ? "KARDEX Home" : undefined}
-                    title={collapsed ? "KARDEX" : undefined}
+                    aria-label={effectiveCollapsed ? "KARDEX Home" : undefined}
+                    title={effectiveCollapsed ? "KARDEX" : undefined}
                     className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                        collapsed ? "w-full justify-center" : "min-w-0 flex-1"
+                        effectiveCollapsed ? "w-full justify-center" : "min-w-0 flex-1"
                     }`}
                 >
                     <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                    {!collapsed && (
+                    {!effectiveCollapsed && (
                         <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                     )}
                 </a>
-                <button
-                    type="button"
-                    onClick={() => setCollapsed((c) => !c)}
-                    aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                    aria-expanded={!collapsed}
-                    title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                    className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                        collapsed ? "w-full" : "w-9"
-                    }`}
-                >
-                    {collapsed ? (
+                {drawerMode ? (
+                    /* Mobile drawer: collapsing is meaningless here, show a close button instead. */
+                    <button
+                        type="button"
+                        ref={drawerCloseRef}
+                        onClick={() => closeMobileDrawer()}
+                        aria-label="Close navigation menu"
+                        title="Close navigation menu"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
                         <svg {...iconProps} aria-hidden="true">
-                            <rect x="3" y="3" width="18" height="18" rx="2" />
-                            <path d="M9 3v18M12 9l3 3-3 3" />
+                            <path d="M18 6 6 18M6 6l12 12" />
                         </svg>
-                    ) : (
-                        <svg {...iconProps} aria-hidden="true">
-                            <rect x="3" y="3" width="18" height="18" rx="2" />
-                            <path d="M9 3v18M14 9l-3 3 3 3" />
-                        </svg>
-                    )}
-                </button>
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={() => setCollapsed((c) => !c)}
+                        aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                        aria-expanded={!effectiveCollapsed}
+                        title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                        className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                            effectiveCollapsed ? "w-full" : "w-9"
+                        }`}
+                    >
+                        {effectiveCollapsed ? (
+                            <svg {...iconProps} aria-hidden="true">
+                                <rect x="3" y="3" width="18" height="18" rx="2" />
+                                <path d="M9 3v18M12 9l3 3-3 3" />
+                            </svg>
+                        ) : (
+                            <svg {...iconProps} aria-hidden="true">
+                                <rect x="3" y="3" width="18" height="18" rx="2" />
+                                <path d="M9 3v18M14 9l-3 3 3 3" />
+                            </svg>
+                        )}
+                    </button>
+                )}
             </div>
 
             <div className="border-t border-[var(--border)]" />
@@ -364,7 +543,7 @@ function Menu() {
                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2"
             >
                 {selectedProject ? (
-                    collapsed ? (
+                    effectiveCollapsed ? (
                         <div>
                             <button
                                 type="button"
@@ -432,7 +611,7 @@ function Menu() {
                             ))}
                         </div>
                     )
-                ) : collapsed ? (
+                ) : effectiveCollapsed ? (
                     <div>
                         <button
                             type="button"
@@ -531,18 +710,28 @@ function Menu() {
                             </div>
 
                             {projectsOpen && (
-                                <div className="py-0.5">
-                                    {projectsList.map((project) => (
+                                <div className="kardex-panel-in py-0.5">
+                                    {apiConnected && projectsList.length === 0 ? (
                                         <button
-                                            key={project.id}
                                             type="button"
-                                            onClick={() => selectProject(project)}
-                                            className="flex min-h-9 w-full items-center gap-2.5 py-2 pr-3 pl-9 text-left text-sm font-[450] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                            onClick={() => navigateDashboard("home", "#setup")}
+                                            className="flex min-h-9 w-full items-center gap-2 py-2 pr-3 pl-9 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                         >
-                                            {projectBoardIcon}
-                                            <span className="truncate">{project.name}</span>
+                                            <span>+ Create first project</span>
                                         </button>
-                                    ))}
+                                    ) : (
+                                        projectsList.map((project) => (
+                                            <button
+                                                key={project.id}
+                                                type="button"
+                                                onClick={() => selectProject(project)}
+                                                className="flex min-h-9 w-full items-center gap-2.5 py-2 pr-3 pl-9 text-left text-sm font-[450] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                            >
+                                                {projectBoardIcon}
+                                                <span className="truncate">{project.name}</span>
+                                            </button>
+                                        ))
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -567,7 +756,7 @@ function Menu() {
                 {session?.user ? (
                     <>
                         <div
-                            className={`flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--text-h)] ${collapsed ? "justify-center" : ""}`}
+                            className={`flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--text-h)] ${effectiveCollapsed ? "justify-center" : ""}`}
                             title={`${session.user.name} (${session.user.email})`}
                         >
                             <span
@@ -576,7 +765,7 @@ function Menu() {
                             >
                                 {getInitials(session.user.name)}
                             </span>
-                            {collapsed ? <span className="sr-only">{session.user.name}</span> : (
+                            {effectiveCollapsed ? <span className="sr-only">{session.user.name}</span> : (
                                 <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>
                             )}
                         </div>
@@ -587,23 +776,23 @@ function Menu() {
                                 setSession(null);
                                 window.location.hash = "#login";
                             }}
-                            title={collapsed ? "Log out" : undefined}
-                            aria-label={collapsed ? "Log out" : undefined}
+                            title={effectiveCollapsed ? "Log out" : undefined}
+                            aria-label={effectiveCollapsed ? "Log out" : undefined}
                             className={rowClass(false)}
                         >
                             {logOutIcon}
-                            {collapsed ? <span className="sr-only">Log out</span> : "Log out"}
+                            {effectiveCollapsed ? <span className="sr-only">Log out</span> : "Log out"}
                         </button>
                     </>
                 ) : (
                     <a
                         href="#login"
-                        title={collapsed ? "Sign in" : undefined}
-                        aria-label={collapsed ? "Sign in" : undefined}
+                        title={effectiveCollapsed ? "Sign in" : undefined}
+                        aria-label={effectiveCollapsed ? "Sign in" : undefined}
                         className={rowClass(false)}
                     >
                         {logInIcon}
-                        {collapsed ? <span className="sr-only">Sign in</span> : "Sign in"}
+                        {effectiveCollapsed ? <span className="sr-only">Sign in</span> : "Sign in"}
                     </a>
                 )}
                 <a
@@ -612,19 +801,19 @@ function Menu() {
                         setSelectedProject(null);
                         setActive("preferences");
                     }}
-                    title={collapsed ? "Preferences" : undefined}
-                    aria-label={collapsed ? "Preferences" : undefined}
+                    title={effectiveCollapsed ? "Preferences" : undefined}
+                    aria-label={effectiveCollapsed ? "Preferences" : undefined}
                     aria-current={active === "preferences" ? "page" : undefined}
                     className={rowClass(active === "preferences")}
                 >
                     {preferencesIcon}
-                    {collapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
+                    {effectiveCollapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
                 </a>
                 <button
                     type="button"
                     onClick={toggleTheme}
-                    title={collapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                    aria-label={collapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                    title={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                    aria-label={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
                     className={rowClass(false)}
                 >
                     {effectiveTheme === "dark" ? (
@@ -637,7 +826,7 @@ function Menu() {
                             <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
                         </svg>
                     )}
-                    {collapsed ? (
+                    {effectiveCollapsed ? (
                         <span className="sr-only">{effectiveTheme === "dark" ? "Light theme" : "Dark theme"}</span>
                     ) : effectiveTheme === "dark" ? (
                         "Light theme"
@@ -647,6 +836,7 @@ function Menu() {
                 </button>
             </div>
         </aside>
+        </>
     );
 }
 

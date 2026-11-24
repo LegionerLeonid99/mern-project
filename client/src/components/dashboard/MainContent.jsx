@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import WelcomeStrip from './WelcomeStrip';
 import InvitationsBar from './InvitationsBar';
 import StatCardsRow from './StatCardsRow';
@@ -7,7 +7,9 @@ import AIContextPanel from './AIContextPanel';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
-import { getSessionIdentity } from '../../utils/preferences';
+import NewUserSetupCard from '../NewUserSetupCard';
+import { fetchOnboardingStatus } from '../../api/projects';
+import { useUserProfile } from '../../utils/preferences';
 
 /**
  * Renders the full #home dashboard body inside App.jsx's own <main>
@@ -27,10 +29,40 @@ import { getSessionIdentity } from '../../utils/preferences';
  * "Active projects" stat card.
  */
 export default function MainContent() {
-  // Greet the signed-in account (or the locally saved profile name).
-  const identity = getSessionIdentity();
-  const greetingName = (identity?.name || 'there').trim().split(/\s+/)[0];
+  // Reactively greet the signed-in account so user swaps update the banner live.
+  const [profile] = useUserProfile();
+  const displayName = profile?.name && profile.name !== 'Guest' ? profile.name : 'there';
+  const greetingName = displayName.trim().split(/\s+/)[0];
   const [invitationsDismissed, setInvitationsDismissed] = useState(false);
+  const [onboarding, setOnboarding] = useState(null);
+  const [setupDismissed, setSetupDismissed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const checkOnboarding = (signal, resetDismiss = false) => {
+      fetchOnboardingStatus({ signal })
+        .then((data) => {
+          if (!signal?.aborted) {
+            setOnboarding(data);
+            if (resetDismiss) setSetupDismissed(false);
+          }
+        })
+        .catch(() => {
+          if (!signal?.aborted) setOnboarding(null);
+        });
+    };
+
+    checkOnboarding(controller.signal);
+    const onProjectsRefresh = () => checkOnboarding();
+    const onSessionRefresh = () => checkOnboarding(undefined, true);
+    window.addEventListener('projectschange', onProjectsRefresh);
+    window.addEventListener('sessionchange', onSessionRefresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener('projectschange', onProjectsRefresh);
+      window.removeEventListener('sessionchange', onSessionRefresh);
+    };
+  }, []);
 
   return (
     <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
@@ -50,11 +82,20 @@ export default function MainContent() {
       </WelcomeStrip>
 
       <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', display: 'flex', flexDirection: 'column', gap: 24 }}>
+        {onboarding?.needsSetup && !setupDismissed && (
+          <NewUserSetupCard
+            compact
+            onCreated={() => setOnboarding({ needsSetup: false, ownProjectCount: 1 })}
+            onSkip={() => setSetupDismissed(true)}
+          />
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
           <StatCardsRow />
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, alignItems: 'stretch' }}>
-            <div style={{ gridColumn: 'span 3', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {/* Responsive grid: stacked single column on mobile, 3+1 split at lg
+              (lg matches StatCardsRow's 4-column breakpoint so card edges align). */}
+          <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-4">
+            <div className="flex min-w-0 flex-col gap-6 lg:col-span-3">
               <ForYouSection />
               <RecentActivity
                 onSeeAllClick={(e) => {
@@ -64,7 +105,7 @@ export default function MainContent() {
               />
             </div>
 
-            <div style={{ gridColumn: 'span 1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
+            <div className="flex min-w-0 flex-col gap-6 lg:col-span-1">
               <AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();

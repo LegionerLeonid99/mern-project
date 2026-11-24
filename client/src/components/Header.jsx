@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { authHeaders, clearSession, getSession } from "../api/auth";
+import {
+    authHeaders,
+    clearSession,
+    fetchRecentUsers,
+    getSavedAccounts,
+    getSession,
+    isSessionRemembered,
+    removeSavedAccount,
+    verifyAndSwitchAccount,
+} from "../api/auth";
+import { formatDateTime } from "../utils/formatDate";
 import { isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
+import { initialsFor } from "../utils/assignees";
+import { describeSessionMode } from "../utils/sessionStatus";
 import { recordProjectVisit } from "../utils/recentProjects";
 
 const API_BASE = (
@@ -12,11 +24,13 @@ const API_BASE = (
 
 // Context header for the content column (right of the sidebar).
 // Not a primary navigation bar: primary navigation lives in Menu.jsx. This bar
-// shows where the user is, what the page is for, a workspace search box (⌘K / Ctrl+K),
-// today's date (task scheduling context), and the user profile account menu.
+// shows where the user is, what the page is for, a workspace search box (inline
+// + ⌘K / Ctrl+K on lg+, icon-toggled full-width search row below lg), today's
+// date (task scheduling context), and the user profile account menu.
 
 const pageMeta = {
     home: { crumb: "Home", blurb: "Workspace overview." },
+    setup: { crumb: "Workspace Setup", blurb: "Create your first project to get started." },
     login: { crumb: "Login", blurb: "Sign in to KARDEX." },
     projects: { crumb: "Projects", blurb: "All projects in this workspace." },
     archived: { crumb: "Archived", blurb: "Archived projects you can restore anytime." },
@@ -65,15 +79,201 @@ const menuItemClass =
 const focusRing =
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
+function getInitials(name, email) {
+    const parts = String(name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return String(email || "U").slice(0, 2).toUpperCase();
+}
+
+/**
+ * Presentational workspace search field shared by both responsive Header slots:
+ * the inline top-bar input (lg+) and the togglable full-width row (< lg), so
+ * mobile/tablet users get the same input, results panel, and clear button as
+ * desktop. All state lives in Header; this is module-level (not re-created per
+ * render) so the focused input never remounts while typing.
+ */
+function SearchField({
+    inputId,
+    desktop = false,
+    query,
+    setQuery,
+    open,
+    setOpen,
+    matches,
+    trimmedQuery,
+    allowShortcuts,
+    onSubmit,
+    onNavigate,
+    inputRef,
+    wrapRef,
+}) {
+    return (
+        <div ref={wrapRef} className="relative">
+            <form
+                role="search"
+                aria-label="Workspace search"
+                onSubmit={onSubmit}
+                className="relative"
+            >
+                <label
+                    htmlFor={inputId}
+                    className="sr-only"
+                >
+                    Search tasks, projects, and pages
+                </label>
+
+                <svg
+                    width={16}
+                    height={16}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.7}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--text)]"
+                >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                </svg>
+
+                <input
+                    id={inputId}
+                    ref={inputRef}
+                    type="search"
+                    aria-keyshortcuts={allowShortcuts ? shortcutAria : undefined}
+                    value={query}
+                    onChange={(e) => {
+                        setQuery(e.target.value);
+                        setOpen(true);
+                    }}
+                    onFocus={() => setOpen(true)}
+                    placeholder="Search tasks, projects…"
+                    className={`min-h-9 ${desktop ? "w-48 sm:w-64 md:w-72" : "w-full"} rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] [&::-webkit-search-cancel-button]:hidden ${query || (desktop && allowShortcuts) ? "pr-14" : "pr-3"} ${focusRing}`}
+                />
+
+                {query ? (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setQuery("");
+                            setOpen(false);
+                            inputRef.current?.focus();
+                        }}
+                        aria-label="Clear search"
+                        className={`absolute top-1/2 right-1 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-sm text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                    >
+                        <svg
+                            width={14}
+                            height={14}
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={1.8}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                    </button>
+                ) : (
+                    // The ⌘K hint chip only makes sense on the keyboard-reachable
+                    // desktop input; the mobile row omits it.
+                    desktop &&
+                    allowShortcuts && (
+                        <kbd
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--text)]"
+                        >
+                            {shortcutLabel}
+                        </kbd>
+                    )
+                )}
+            </form>
+
+            {open && trimmedQuery.length > 0 && (
+                <div
+                    role="region"
+                    aria-label="Search results"
+                    className="kardex-popover-in absolute top-full right-0 left-0 z-20 mt-1.5 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--code-bg)] shadow-[var(--shadow)]"
+                >
+                    {matches.length > 0 ? (
+                        <ul className="m-0 list-none p-0">
+                            {matches.map((item) => (
+                                <li
+                                    key={item.id}
+                                    className="border-b border-[var(--border)] last:border-b-0"
+                                >
+                                    <a
+                                        href={item.href}
+                                        onClick={(e) => {
+                                            e.preventDefault();
+                                            onNavigate(item);
+                                        }}
+                                        className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    >
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate text-[13px] font-medium text-[var(--text-h)]">
+                                                {item.label}
+                                            </span>
+
+                                            <span className="block truncate text-[11px] text-[var(--text)]">
+                                                {item.blurb}
+                                            </span>
+                                        </span>
+
+                                        <span className="shrink-0 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text)]">
+                                            {item.category}
+                                        </span>
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p
+                            role="status"
+                            className="px-3 py-2.5 text-left text-xs text-[var(--text)]"
+                        >
+                            No results for “{trimmedQuery}”.
+                        </p>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function Header({ page, currentUserRole }) {
     const [prefs] = usePreferences();
     const [profile, updateProfile] = useUserProfile();
 
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
+    // Below lg the inline search input is hidden; this toggles the full-width
+    // search row revealed by the header search button (see mobileSearchOpen row).
+    const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
     const [dbProjects, setDbProjects] = useState([]);
+    const [projectsApiConnected, setProjectsApiConnected] = useState(false);
     const [isMemberProfile, setIsMemberProfile] = useState(false);
     const [loadedProjectRole, setLoadedProjectRole] = useState("");
+
+    // Mobile sidebar drawer mirror: Menu.jsx owns the drawer, this header owns
+    // the hamburger trigger; they sync through custom window events.
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+    useEffect(() => {
+        const onMobileNavChange = (event) => setMobileNavOpen(Boolean(event?.detail?.open));
+        window.addEventListener("cm6311:mobilenavchange", onMobileNavChange);
+        return () => window.removeEventListener("cm6311:mobilenavchange", onMobileNavChange);
+    }, []);
+
+    const toggleMobileNav = () => window.dispatchEvent(new Event("cm6311:mobilenavtoggle"));
 
     const loadSearchProjects = useCallback(async (signal) => {
         try {
@@ -83,6 +283,7 @@ function Header({ page, currentUserRole }) {
             });
             const json = await response.json();
             if (response.ok && json.ok && Array.isArray(json.data)) {
+                setProjectsApiConnected(true);
                 setDbProjects(
                     json.data.map((p) => ({
                         id: p.id,
@@ -108,21 +309,37 @@ function Header({ page, currentUserRole }) {
         });
         const onRefresh = () => loadSearchProjects();
         window.addEventListener("projectschange", onRefresh);
+        window.addEventListener("sessionchange", onRefresh);
         return () => {
             controller.abort();
             window.removeEventListener("projectschange", onRefresh);
+            window.removeEventListener("sessionchange", onRefresh);
         };
     }, [loadSearchProjects]);
 
     const [profileOpen, setProfileOpen] = useState(false);
-    const [activePanel, setActivePanel] = useState(null); // null | "status" | "edit"
+    const [activePanel, setActivePanel] = useState(null); // null | "status" | "edit" | "switch"
     const [statusDraftEmoji, setStatusDraftEmoji] = useState(profile.statusEmoji || "");
     const [statusDraftText, setStatusDraftText] = useState(profile.statusText || "");
     const [nameDraft, setNameDraft] = useState(profile.name);
     const [handleDraft, setHandleDraft] = useState(profile.handle);
+    const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
+    // Which storage tier holds g10.session: localStorage = 30-day session,
+    // sessionStorage = ends when the tab closes. Label shown in the account menu.
+    const [sessionMode, setSessionMode] = useState(() =>
+        describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
+    );
+    const [recentUsers, setRecentUsers] = useState([]);
+    const [switchingEmail, setSwitchingEmail] = useState("");
+    const [switchError, setSwitchError] = useState("");
 
     const inputRef = useRef(null);
     const searchWrapRef = useRef(null);
+    // Mobile/tablet (< lg) search row refs: the input itself, its outside-click
+    // wrapper, and the toggle button (Escape returns focus there, WCAG 2.4.3).
+    const mobileInputRef = useRef(null);
+    const mobileSearchWrapRef = useRef(null);
+    const mobileSearchBtnRef = useRef(null);
     const profileWrapRef = useRef(null);
     const profileBtnRef = useRef(null);
 
@@ -181,7 +398,11 @@ function Header({ page, currentUserRole }) {
                 const result = await response.json();
                 if (!result.ok || !Array.isArray(result.data)) return;
 
-                const actorEmail = (getSession()?.user?.email || "demo@example.com").toLowerCase();
+                const actorEmail = (getSession()?.user?.email || "").toLowerCase();
+                if (!actorEmail) {
+                    setLoadedProjectRole("");
+                    return;
+                }
                 const signedInMember = result.data.find(
                     (member) => member.email?.toLowerCase() === actorEmail
                 );
@@ -222,18 +443,40 @@ function Header({ page, currentUserRole }) {
             : pageMeta[page] || pageMeta.home;
 
     useEffect(() => {
+        // ⌘K/Ctrl+K mirrors the App-level shortcut policy: on mobile layouts
+        // (< lg) it only fires when the 'Keyboard shortcuts on mobile'
+        // accessibility preference is enabled.
+        const mobileQuery = window.matchMedia("(max-width: 1023.98px)");
+        const shortcutsActive = () =>
+            prefs.allowShortcuts && (!mobileQuery.matches || prefs.mobileShortcuts);
         const onKeyDown = (e) => {
-            if (prefs.allowShortcuts) {
+            if (shortcutsActive()) {
                 const hasModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
                 if (hasModifier && !e.altKey && e.key.toLowerCase() === "k") {
                     e.preventDefault();
-                    inputRef.current?.focus();
-                    setOpen(true);
                     setProfileOpen(false);
+                    if (mobileQuery.matches) {
+                        // Below lg the inline input is display:none — open the
+                        // full-width mobile search row instead; an effect focuses it.
+                        setOpen(false);
+                        setMobileSearchOpen(true);
+                    } else {
+                        inputRef.current?.focus();
+                        setOpen(true);
+                    }
                     return;
                 }
             }
             if (e.key === "Escape") {
+                if (mobileSearchOpen) {
+                    // Close the mobile search row, clear the draft query, and
+                    // return focus to the toggle that opened it (WCAG focus mgmt).
+                    setMobileSearchOpen(false);
+                    setQuery("");
+                    setOpen(false);
+                    mobileSearchBtnRef.current?.focus();
+                    return;
+                }
                 setOpen(false);
                 if (profileOpen) {
                     setProfileOpen(false);
@@ -246,9 +489,20 @@ function Header({ page, currentUserRole }) {
         const onMouseDown = (e) => {
             if (
                 searchWrapRef.current &&
-                !searchWrapRef.current.contains(e.target)
+                !searchWrapRef.current.contains(e.target) &&
+                !mobileSearchWrapRef.current?.contains(e.target)
             ) {
                 setOpen(false);
+            }
+            // Dismiss the mobile search row on outside click; skip the toggle
+            // button so its own click handler stays the single source of truth.
+            if (
+                mobileSearchOpen &&
+                mobileSearchWrapRef.current &&
+                !mobileSearchWrapRef.current.contains(e.target) &&
+                !mobileSearchBtnRef.current?.contains(e.target)
+            ) {
+                setMobileSearchOpen(false);
             }
             if (profileWrapRef.current && !profileWrapRef.current.contains(e.target)) {
                 setProfileOpen(false);
@@ -263,11 +517,11 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("mousedown", onMouseDown);
         };
-    }, [prefs.allowShortcuts, profileOpen]);
+    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen, mobileSearchOpen]);
 
     const searchableItems = [
         ...baseSearchableItems,
-        ...(dbProjects.length > 0 ? dbProjects : fallbackSearchProjects),
+        ...(dbProjects.length > 0 ? dbProjects : (projectsApiConnected ? [] : fallbackSearchProjects)),
     ];
 
     const trimmedQuery = query.trim();
@@ -288,6 +542,9 @@ function Header({ page, currentUserRole }) {
         }
         window.location.hash = item.href;
         setOpen(false);
+        // Navigating also dismisses the mobile search row (WCAG 3.2.x: leaving
+        // the search context should not leave an orphaned open panel).
+        setMobileSearchOpen(false);
     };
 
     const handleSearchSubmit = (e) => {
@@ -297,6 +554,23 @@ function Header({ page, currentUserRole }) {
             navigateToSearchItem(matches[0]);
         }
     };
+
+    // Open/close the mobile (< lg) search row. Closing clears the draft query so
+    // the next open starts fresh; the ⌘K hint and kbd chip are desktop-only.
+    const toggleMobileSearch = () => {
+        const next = !mobileSearchOpen;
+        if (!next) setQuery("");
+        setMobileSearchOpen(next);
+        setOpen(false);
+    };
+
+    // Move focus into the mobile search input as soon as the row opens (pointer
+    // users go straight to typing; keyboard users keep focus context).
+    useEffect(() => {
+        if (mobileSearchOpen) {
+            mobileInputRef.current?.focus();
+        }
+    }, [mobileSearchOpen]);
 
     const toggleProfileMenu = () => {
         setProfileOpen((prev) => {
@@ -340,10 +614,61 @@ function Header({ page, currentUserRole }) {
         setActivePanel(null);
     };
 
+    useEffect(() => {
+        const syncSaved = () => {
+            setSavedAccounts(getSavedAccounts());
+            setSessionMode(
+                describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
+            );
+        };
+        const onStorage = (e) => {
+            if (!e.key || e.key === "g10.session" || e.key === "g10.savedAccounts") {
+                syncSaved();
+            }
+        };
+        window.addEventListener("sessionchange", syncSaved);
+        window.addEventListener("storage", onStorage);
+        return () => {
+            window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("storage", onStorage);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (activePanel !== "switch") return undefined;
+        const controller = new AbortController();
+        fetchRecentUsers({ limit: 5, signal: controller.signal })
+            .then((users) => setRecentUsers(users))
+            .catch(() => {});
+        return () => controller.abort();
+    }, [activePanel]);
+
     const navigateFromMenu = (hash) => {
         setProfileOpen(false);
         setActivePanel(null);
+        setSwitchError("");
         window.location.hash = hash;
+    };
+
+    const handleSwitchSaved = async (targetEmail) => {
+        setSwitchingEmail(targetEmail);
+        setSwitchError("");
+        try {
+            const result = await verifyAndSwitchAccount(targetEmail);
+            setSwitchingEmail("");
+            if (result.ok) {
+                setProfileOpen(false);
+                setActivePanel(null);
+            } else {
+                // Saved JWT expired or missing — send user to #login prefilled for re-auth.
+                setProfileOpen(false);
+                setActivePanel(null);
+                window.location.assign(`#login?email=${encodeURIComponent(targetEmail)}`);
+            }
+        } catch {
+            setSwitchingEmail("");
+            setSwitchError("Could not switch accounts right now.");
+        }
     };
 
     const now = new Date();
@@ -360,7 +685,32 @@ function Header({ page, currentUserRole }) {
     });
 
     return (
-        <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-6 py-2.5 md:px-8">
+        <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
+            {/* Hamburger trigger for the mobile sidebar drawer (Menu.jsx).
+                Only shown below lg; at lg+ the persistent rail is visible. */}
+            <button
+                type="button"
+                id="mobile-nav-trigger"
+                onClick={toggleMobileNav}
+                aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+                aria-expanded={mobileNavOpen}
+                aria-haspopup="dialog"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] lg:hidden"
+            >
+                <svg
+                    width={18}
+                    height={18}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                >
+                    {mobileNavOpen ? <path d="M18 6 6 18M6 6l12 12" /> : <path d="M3 6h18M3 12h18M3 18h18" />}
+                </svg>
+            </button>
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-left">
                 <nav aria-label="Breadcrumb">
                     <span
@@ -382,138 +732,58 @@ function Header({ page, currentUserRole }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-                <div ref={searchWrapRef} className="relative">
-                    <form
-                        role="search"
-                        aria-label="Workspace search"
+                {/* Workspace search (lg+). Below lg the same search is reachable via
+                    the icon toggle beside it, revealing a full-width row under the header. */}
+                <div className="hidden lg:block">
+                    <SearchField
+                        inputId="header-search-input"
+                        desktop
+                        query={query}
+                        setQuery={setQuery}
+                        open={open}
+                        setOpen={setOpen}
+                        matches={matches}
+                        trimmedQuery={trimmedQuery}
+                        allowShortcuts={prefs.allowShortcuts}
                         onSubmit={handleSearchSubmit}
-                        className="relative"
-                    >
-                        <label
-                            htmlFor="header-search-input"
-                            className="sr-only"
-                        >
-                            Search tasks, projects, and pages
-                        </label>
-
-                        <svg
-                            width={16}
-                            height={16}
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth={1.7}
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--text)]"
-                        >
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="m20 20-3.5-3.5" />
-                        </svg>
-
-                        <input
-                            id="header-search-input"
-                            ref={inputRef}
-                            type="search"
-                            aria-keyshortcuts={prefs.allowShortcuts ? shortcutAria : undefined}
-                            value={query}
-                            onChange={(e) => {
-                                setQuery(e.target.value);
-                                setOpen(true);
-                            }}
-                            onFocus={() => setOpen(true)}
-                            placeholder="Search tasks, projects…"
-                            className={`min-h-9 w-48 rounded-sm border border-[var(--border-strong)] bg-[var(--code-bg)] pl-8 text-[13px] text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:bg-[var(--bg)] [&::-webkit-search-cancel-button]:hidden sm:w-64 md:w-72 ${query || prefs.allowShortcuts ? "pr-14" : "pr-3"
-                                } ${focusRing}`}
-                        />
-
-                        {query ? (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setQuery("");
-                                    setOpen(false);
-                                    inputRef.current?.focus();
-                                }}
-                                aria-label="Clear search"
-                                className={`absolute top-1/2 right-1 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-sm text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
-                            >
-                                <svg
-                                    width={14}
-                                    height={14}
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth={1.8}
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                >
-                                    <path d="M18 6 6 18M6 6l12 12" />
-                                </svg>
-                            </button>
-                        ) : (
-                            prefs.allowShortcuts && (
-                                <kbd
-                                    aria-hidden="true"
-                                    className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--text)]"
-                                >
-                                    {shortcutLabel}
-                                </kbd>
-                            )
-                        )}
-                    </form>
-
-                    {open && trimmedQuery.length > 0 && (
-                        <div
-                            role="region"
-                            aria-label="Search results"
-                            className="absolute top-full right-0 left-0 z-20 mt-1.5 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--code-bg)] shadow-[var(--shadow)]"
-                        >
-                            {matches.length > 0 ? (
-                                <ul className="m-0 list-none p-0">
-                                    {matches.map((item) => (
-                                        <li
-                                            key={item.id}
-                                            className="border-b border-[var(--border)] last:border-b-0"
-                                        >
-                                            <a
-                                                href={item.href}
-                                                onClick={(e) => {
-                                                    e.preventDefault();
-                                                    navigateToSearchItem(item);
-                                                }}
-                                                className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                            >
-                                                <span className="min-w-0 flex-1">
-                                                    <span className="block truncate text-[13px] font-medium text-[var(--text-h)]">
-                                                        {item.label}
-                                                    </span>
-
-                                                    <span className="block truncate text-[11px] text-[var(--text)]">
-                                                        {item.blurb}
-                                                    </span>
-                                                </span>
-
-                                                <span className="shrink-0 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text)]">
-                                                    {item.category}
-                                                </span>
-                                            </a>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) : (
-                                <p
-                                    role="status"
-                                    className="px-3 py-2.5 text-left text-xs text-[var(--text)]"
-                                >
-                                    No results for “{trimmedQuery}”.
-                                </p>
-                            )}
-                        </div>
-                    )}
+                        onNavigate={navigateToSearchItem}
+                        inputRef={inputRef}
+                        wrapRef={searchWrapRef}
+                    />
                 </div>
+
+                {/* Mobile/tablet (< lg) search toggle — the inline input above is
+                    display:none there, so this button owns search access below lg. */}
+                <button
+                    type="button"
+                    ref={mobileSearchBtnRef}
+                    onClick={toggleMobileSearch}
+                    aria-label={mobileSearchOpen ? "Close workspace search" : "Open workspace search"}
+                    aria-expanded={mobileSearchOpen}
+                    aria-controls={mobileSearchOpen ? "mobile-search-row" : undefined}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] lg:hidden"
+                >
+                    <svg
+                        width={18}
+                        height={18}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.8}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        {mobileSearchOpen ? (
+                            <path d="M18 6 6 18M6 6l12 12" />
+                        ) : (
+                            <>
+                                <circle cx="11" cy="11" r="7" />
+                                <path d="m20 20-3.5-3.5" />
+                            </>
+                        )}
+                    </svg>
+                </button>
 
                 <div className="flex shrink-0 items-baseline gap-2">
                     <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--text)]">
@@ -540,23 +810,12 @@ function Header({ page, currentUserRole }) {
                         title={`${profile.name} (@${profile.handle})`}
                         className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-[var(--accent)] transition-colors hover:border-[var(--accent)] ${focusRing}`}
                     >
-                        <svg
-                            width={22}
-                            height={22}
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            aria-hidden="true"
-                            className="h-7 w-7 rounded-full"
-                        >
-                            <circle cx="12" cy="12" r="11" fill="var(--accent-bg)" />
-                            <circle cx="12" cy="9" r="3.6" fill="var(--accent)" />
-                            <path
-                                d="M5.5 19.2c1.4-3 4-4.5 6.5-4.5s5.1 1.5 6.5 4.5"
-                                stroke="var(--accent)"
-                                strokeWidth="2.2"
-                                strokeLinecap="round"
-                            />
-                        </svg>
+                        {/* Initials avatar — same 1-2 letter rule + accent tokens as the
+                            sidebar footer and login cards; the button's aria-label/title
+                            already announce identity for screen readers. */}
+                        <span aria-hidden="true" className="text-[13px] font-bold leading-none tracking-wide">
+                            {initialsFor(profile.name)}
+                        </span>
                         {(profile.statusEmoji || profile.statusText) && (
                             <span
                                 aria-hidden="true"
@@ -571,7 +830,7 @@ function Header({ page, currentUserRole }) {
                         <div
                             role="menu"
                             aria-label="Account options"
-                            className="absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
+                            className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
                         >
                             {/* Top Identity Block */}
                             <div className="border-b border-[var(--border)] px-4 py-3.5">
@@ -579,6 +838,24 @@ function Header({ page, currentUserRole }) {
                                     {profile.name}
                                 </p>
                                 <p className="truncate text-sm text-[var(--text)]">@{profile.handle}</p>
+                                {profile.email && (
+                                    <p className="mt-0.5 truncate text-xs text-[var(--text)]">
+                                        {profile.email}
+                                    </p>
+                                )}
+                                <p className="mt-1 text-xs text-[var(--text)]">
+                                    Last login:{" "}
+                                    {profile.lastLoginAt ? (
+                                        <time dateTime={profile.lastLoginAt} className="tabular-nums text-[var(--text-h)]">
+                                            {formatDateTime(profile.lastLoginAt)}
+                                        </time>
+                                    ) : (
+                                        <span>Not recorded</span>
+                                    )}
+                                </p>
+                                {sessionMode && (
+                                    <p className="mt-1 text-xs text-[var(--text)]">{sessionMode}</p>
+                                )}
                                 {(profile.statusEmoji || profile.statusText) && (
                                     <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text-h)]">
                                         {profile.statusEmoji && <span aria-hidden="true">{profile.statusEmoji}</span>}
@@ -619,7 +896,7 @@ function Header({ page, currentUserRole }) {
                                 {activePanel === "status" && (
                                     <form
                                         onSubmit={handleSaveStatus}
-                                        className="mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
+                                        className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
                                     >
                                         <div className="grid grid-cols-1 gap-1">
                                             {QUICK_STATUSES.map((item) => (
@@ -698,7 +975,7 @@ function Header({ page, currentUserRole }) {
                                 {activePanel === "edit" && (
                                     <form
                                         onSubmit={handleSaveProfile}
-                                        className="mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
+                                        className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
                                     >
                                         <div>
                                             <label
@@ -752,6 +1029,143 @@ function Header({ page, currentUserRole }) {
                                         </div>
                                     </form>
                                 )}
+
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    aria-expanded={activePanel === "switch"}
+                                    onClick={() => {
+                                        setSwitchError("");
+                                        setActivePanel((p) => (p === "switch" ? null : "switch"));
+                                    }}
+                                    className={menuItemClass}
+                                >
+                                    <svg
+                                        width={18}
+                                        height={18}
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth={1.7}
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        aria-hidden="true"
+                                        className="shrink-0 text-[var(--text)]"
+                                    >
+                                        <path d="M16 3l4 4-4 4" />
+                                        <path d="M20 7H4" />
+                                        <path d="M8 21l-4-4 4-4" />
+                                        <path d="M4 17h16" />
+                                    </svg>
+                                    <span>Switch user</span>
+                                </button>
+
+                                {activePanel === "switch" && (() => {
+                                    const currentEmail = (profile.email || "").trim().toLowerCase();
+                                    const otherSaved = savedAccounts.filter(
+                                        (acct) => (acct.user?.email || "").trim().toLowerCase() !== currentEmail
+                                    );
+                                    const savedEmails = new Set(
+                                        savedAccounts.map((acct) => (acct.user?.email || "").trim().toLowerCase())
+                                    );
+                                    const otherRecent = recentUsers.filter((u) => {
+                                        const e = (u.email || "").trim().toLowerCase();
+                                        return e && e !== currentEmail && !savedEmails.has(e);
+                                    });
+                                    return (
+                                        <div className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5">
+                                            {switchError && (
+                                                <p role="alert" className="text-[11px] font-medium text-[#b42318]">
+                                                    {switchError}
+                                                </p>
+                                            )}
+                                            {otherSaved.length > 0 && (
+                                                <div className="space-y-1">
+                                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                                        Saved on this browser
+                                                    </p>
+                                                    {otherSaved.map((acct) => {
+                                                        const acctEmail = acct.user.email;
+                                                        const isBusy = switchingEmail === acctEmail;
+                                                        return (
+                                                            <div key={acctEmail} className="flex items-center gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={Boolean(switchingEmail)}
+                                                                    onClick={() => handleSwitchSaved(acctEmail)}
+                                                                    className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] disabled:opacity-60 ${focusRing}`}
+                                                                >
+                                                                    <span
+                                                                        aria-hidden="true"
+                                                                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                                                                    >
+                                                                        {getInitials(acct.user.name, acctEmail)}
+                                                                    </span>
+                                                                    <span className="min-w-0 flex-1">
+                                                                        <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                                            {isBusy ? "Switching…" : acct.user.name}
+                                                                        </span>
+                                                                        <span className="block truncate text-[10px] text-[var(--text)]">
+                                                                            {acctEmail}
+                                                                        </span>
+                                                                    </span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => removeSavedAccount(acctEmail)}
+                                                                    aria-label={`Remove ${acct.user.name} from saved accounts`}
+                                                                    title="Remove saved session"
+                                                                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-xs text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                                                >
+                                                                    ×
+                                                                </button>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                            {otherRecent.length > 0 && (
+                                                <div className="space-y-1 border-t border-[var(--border)] pt-1.5">
+                                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text)]">
+                                                        Other workspace users
+                                                    </p>
+                                                    {otherRecent.map((u) => (
+                                                        <button
+                                                            key={u.id || u.email}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                navigateFromMenu(`#login?email=${encodeURIComponent(u.email)}`)
+                                                            }
+                                                            className={`flex min-h-8 w-full items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                                                        >
+                                                            <span
+                                                                aria-hidden="true"
+                                                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
+                                                            >
+                                                                {getInitials(u.name, u.email)}
+                                                            </span>
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                                    {u.name}
+                                                                </span>
+                                                                <span className="block truncate text-[10px] text-[var(--text)]">
+                                                                    Sign in as {u.email}
+                                                                </span>
+                                                            </span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => navigateFromMenu("#login")}
+                                                className={`flex min-h-8 w-full items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 text-xs font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)] ${focusRing}`}
+                                            >
+                                                Sign in with another account
+                                            </button>
+                                        </div>
+                                    );
+                                })()}
 
                                 <button
                                     type="button"
@@ -816,6 +1230,29 @@ function Header({ page, currentUserRole }) {
                     )}
                 </div>
             </div>
+
+            {/* Full-width workspace search row for < lg, revealed by the header
+                search toggle; basis-full forces it onto its own wrapped line of
+                the sticky header and lg:hidden drops it once the inline input
+                returns. The results panel inside SearchField spans this row. */}
+            {mobileSearchOpen && (
+                <div id="mobile-search-row" className="w-full basis-full pt-1 lg:hidden">
+                    <SearchField
+                        inputId="mobile-search-input"
+                        query={query}
+                        setQuery={setQuery}
+                        open={open}
+                        setOpen={setOpen}
+                        matches={matches}
+                        trimmedQuery={trimmedQuery}
+                        allowShortcuts={prefs.allowShortcuts}
+                        onSubmit={handleSearchSubmit}
+                        onNavigate={navigateToSearchItem}
+                        inputRef={mobileInputRef}
+                        wrapRef={mobileSearchWrapRef}
+                    />
+                </div>
+            )}
         </header>
     );
 }

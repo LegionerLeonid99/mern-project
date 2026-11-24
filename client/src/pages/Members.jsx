@@ -1,4 +1,22 @@
 
+/**
+ * client/src/pages/Members.jsx
+ * Project Members page — lists project members, supports search, invite, role changes, removal, and profile view.
+ *
+ * Fits in the app: Renders at hash route `#members` when a project is selected (project-scoped sidebar).
+ * Consumes `MembersTable` for the member list, `InviteMemberModal` for invitations, and `MemberProfile` for the detail drawer.
+ * Calls `/api/projects/:projectId/members` (GET, POST /invite, PATCH /:id, DELETE /:id) and `/api/projects/:projectId/members/:id/tasks`.
+ * Uses `localStorage` keys `activeProjectId` / `activeProjectName` shared with Projects.jsx and Kanban page.
+ * Listens for `activeprojectchange`, `projectschange`, and `storage` events to refresh when the active project switches.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Aiysha Asif on 2026-11-15 (origin branch members-page, commit "feat: implement project members page UI")
+ * Contributors:
+ *   - Aiysha Asif (3 commits): initial UI, complete members & member profile page, backend integration
+ *   - c24059454 (1 commit): authentication, user preferences, dashboard enhancements
+ *   - c24059454 (1 commit): merge origin/members-page-S2-aiysha into Daniil-Sprint2
+ */
+
 import { useCallback, useEffect, useState } from 'react'
 import { authHeaders, getSession } from '../api/auth'
 import MembersTable from '../components/members/MembersTable'
@@ -13,6 +31,8 @@ const API_URL = (
   'http://localhost:5001'
 ).replace(/\/$/, '')
 
+// Roles that the current user (if Owner) may assign to invited members or when changing roles.
+// "Owner" is intentionally excluded — only one owner per project, set at creation.
 const assignableRoles = [
   'Member',
   'Developer',
@@ -25,6 +45,7 @@ const assignableRoles = [
   'Project Manager',
 ]
 
+// Normalises a role string for display: capitalises each word, with a special case for "UI Designer".
 function displayRole(role) {
   if (!role) return 'Member'
   return role.toLowerCase() === 'ui designer'
@@ -32,6 +53,8 @@ function displayRole(role) {
     : role.replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
+// Formats a date value (ISO string or timestamp) to "DD Mon YYYY" (en-GB locale).
+// Returns "Not available" for falsy, invalid, or unparseable values.
 function formatDate(value) {
   if (!value) return 'Not available'
   const date = new Date(value)
@@ -40,6 +63,8 @@ function formatDate(value) {
     : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+// Maps a raw member object from the API to the shape expected by MembersTable and MemberProfile.
+// Ensures `id` falls back to email, provides empty username, normalises role, and formats joined/activity dates.
 function formatMember(member) {
   return {
     ...member,
@@ -51,6 +76,8 @@ function formatMember(member) {
   }
 }
 
+// Low-level fetch wrapper for `/api/projects/:projectId/members` endpoints.
+// Adds auth headers, stringifies JSON bodies, and throws on non-ok responses with the server's error message.
 async function membersRequestRaw(projectId, path = '', options = {}) {
   const response = await fetch(
     `${API_URL}/api/projects/${encodeURIComponent(projectId)}/members${path}`,
@@ -66,11 +93,14 @@ async function membersRequestRaw(projectId, path = '', options = {}) {
   return result
 }
 
+// Convenience wrapper that unwraps `result.data` from the API envelope.
 async function membersRequest(projectId, path = '', options = {}) {
   const result = await membersRequestRaw(projectId, path, options)
   return result.data
 }
 
+// Reads the active project ID from localStorage (key shared with Projects.jsx and Kanban page).
+// Returns empty string if storage is unavailable or key not set.
 function readStoredProjectId() {
   try {
     return localStorage.getItem('activeProjectId') || ''
@@ -80,8 +110,12 @@ function readStoredProjectId() {
 }
 
 function Members() {
+  // --- State ---
+  // Current project ID, initialised from localStorage (shared key with Projects.jsx / Kanban).
   const [projectId, setProjectId] = useState(readStoredProjectId)
+  // Array of formatted member objects for the table.
   const [members, setMembers] = useState([])
+  // Project display name, initialised from localStorage or a default.
   const [projectName, setProjectName] = useState(() => {
     try {
       return localStorage.getItem('activeProjectName') || 'Selected project'
@@ -89,25 +123,41 @@ function Members() {
       return 'Selected project'
     }
   })
+  // Role of the currently authenticated user in this project (e.g. "Owner", "Member").
   const [currentUserRole, setCurrentUserRole] = useState('Member')
+  // Global loading flag for the initial member fetch.
   const [loading, setLoading] = useState(true)
+  // Mutating operations (invite, role change, removal) set this to disable buttons and show spinners.
   const [saving, setSaving] = useState(false)
+  // Search input value for filtering the member list client-side.
   const [searchTerm, setSearchTerm] = useState('')
+  // Toast-style feedback message shown at the top of the member list.
   const [message, setMessage] = useState('')
 
+  // Invite modal state
   const [isInviteOpen, setIsInviteOpen] = useState(false)
   const [inviteError, setInviteError] = useState('')
+  // Tracks emails invited during this session to prevent duplicate invites before a refresh.
   const [invitedEmails, setInvitedEmails] = useState([])
 
+  // Change-role modal state
   const [memberToEdit, setMemberToEdit] = useState(null)
   const [newRole, setNewRole] = useState('Developer')
+
+  // Remove-confirmation modal state
   const [memberToRemove, setMemberToRemove] = useState(null)
+
+  // Member profile drawer state
   const [selectedMemberId, setSelectedMemberId] = useState(null)
   const [profileTasks, setProfileTasks] = useState([])
   const [profileTasksWarning, setProfileTasksWarning] = useState('')
 
+  // --- Data loading ---
+  // Fetches the project list to resolve the active project, then loads its members.
+  // Uses an AbortSignal for cleanup; called on mount, project change, and storage events.
   const loadWorkspaceMembers = useCallback(async (signal) => {
     try {
+      // Fetch all projects to find the active one (by stored ID) or fall back to the first project.
       const projRes = await fetch(`${API_URL}/api/projects`, {
         headers: authHeaders(),
         signal,
@@ -131,6 +181,7 @@ function Members() {
         return
       }
 
+      // If the stored ID drifted (e.g. user switched projects in another tab), persist the corrected one.
       if (activeProject && activeProject.id !== storedId) {
         try {
           localStorage.setItem('activeProjectId', activeProject.id)
@@ -145,12 +196,15 @@ function Members() {
         setProjectName(activeProject.name)
       }
 
+      // Load members for the resolved project.
       const loadedMembers = await membersRequest(resolvedId, '', { signal })
       if (signal?.aborted) return
 
       setMembers(loadedMembers.map(formatMember))
       setMessage('')
 
+      // Determine the current user's role in this project by matching their email against the member list
+      // and the project's embedded members array (seeded data fallback).
       const actorEmail = (getSession()?.user?.email || 'demo@example.com').toLowerCase()
       const currentFromMembers = loadedMembers.find(
         (member) => member.email?.toLowerCase() === actorEmail
@@ -172,6 +226,8 @@ function Members() {
     }
   }, [])
 
+  // --- Effects ---
+  // On mount: start the initial load, and subscribe to cross-tab / cross-component project-switch events.
   useEffect(() => {
     const controller = new AbortController()
     queueMicrotask(() => {
@@ -189,13 +245,18 @@ function Members() {
     }
   }, [loadWorkspaceMembers])
 
+  // --- Derived state ---
+  // Only Owners can invite, change roles, or remove members.
   const canManageMembers = currentUserRole === 'Owner'
+  // The member whose profile drawer is currently open (null = list view).
   const selectedMember = members.find((member) => member.id === selectedMemberId)
 
+  // Guard: Owner can manage any non-Owner member; prevents self-demotion and owner removal.
   function canManageMember(member) {
     return canManageMembers && member.role !== 'Owner'
   }
 
+  // Client-side search filter across name, username, and email (case-insensitive).
   const search = searchTerm.trim().toLowerCase()
   const filteredMembers = members.filter((member) =>
     member.name.toLowerCase().includes(search) ||
@@ -203,6 +264,9 @@ function Members() {
     member.email.toLowerCase().includes(search)
   )
 
+  // --- Event handlers ---
+
+  // Opens the MemberProfile drawer for the clicked member and fetches their assigned tasks.
   async function handleViewProfile(member) {
     setSelectedMemberId(member.id)
     setProfileTasks([])
@@ -219,6 +283,7 @@ function Members() {
     }
   }
 
+  // Opens the invite modal (Owner only).
   function openInviteModal() {
     if (!canManageMembers) return
     setInviteError('')
@@ -226,6 +291,8 @@ function Members() {
     setIsInviteOpen(true)
   }
 
+  // Submits an invitation to the backend (POST /invite).
+  // Validates email format, role allow-list, and duplicates before sending.
   async function handleInvite(invitation) {
     const email = invitation.email.trim().toLowerCase()
     if (!canManageMembers) {
@@ -261,6 +328,7 @@ function Members() {
     }
   }
 
+  // Opens the change-role modal for a manageable member.
   function openChangeRole(member) {
     if (!canManageMember(member)) return
     setMemberToEdit(member)
@@ -268,6 +336,7 @@ function Members() {
     setMessage('')
   }
 
+  // Persists the role change (PATCH /members/:id) and updates local state optimistically.
   async function saveRoleChange() {
     if (!memberToEdit || saving || !assignableRoles.includes(newRole)) return
     setSaving(true)
@@ -289,12 +358,14 @@ function Members() {
     }
   }
 
+  // Opens the removal confirmation dialog for a manageable member.
   function openRemoveConfirmation(member) {
     if (!canManageMember(member)) return
     setMemberToRemove(member)
     setMessage('')
   }
 
+  // Confirms member removal (DELETE /members/:id) and filters them out of local state.
   async function confirmRemoveMember() {
     if (!memberToRemove || saving) return
     setSaving(true)
@@ -315,7 +386,8 @@ function Members() {
     }
   }
 
-  // Display the selected member's profile
+  // --- Render ---
+  // If a member is selected, render the profile drawer (MemberProfile) instead of the list.
   if (selectedMember) {
     return (
       <MemberProfile
@@ -331,10 +403,10 @@ function Members() {
   return (
     <div className="members-page">
       <div className="members-container">
-        {/* Page header */}
+        {/* ---- Section: Page header ---- */}
         <div className="members-header">
           <div className="members-header-text">
-            {/* Breadcrumb */}
+            {/* Breadcrumb navigation */}
             <nav
               className="members-breadcrumb"
               aria-label="Breadcrumb"
@@ -355,7 +427,7 @@ function Members() {
               </span>
             </nav>
 
-            {/* Page title and member count */}
+            {/* Page title and member count badge */}
             <div className="members-title-row">
               <h1 className="members-heading">Members</h1>
 
@@ -370,7 +442,7 @@ function Members() {
             </p>
           </div>
 
-          {/* Search and invite controls */}
+          {/* Search input and Invite button (Owner only) */}
           <div className="members-controls">
             <div className="members-search">
               <svg
@@ -409,7 +481,7 @@ function Members() {
           </div>
         </div>
 
-        {/* Feedback message */}
+        {/* ---- Section: Feedback message ---- */}
         {message && (
           <div role="status" className="members-feedback">
             <p>{message}</p>
@@ -424,9 +496,10 @@ function Members() {
           </div>
         )}
 
+        {/* ---- Section: Loading indicator ---- */}
         {loading && <p role="status">Loading members...</p>}
 
-        {/* Members table */}
+        {/* ---- Section: Members table ---- */}
         <section
           aria-label="Project members"
           className="members-table-section"
@@ -441,7 +514,7 @@ function Members() {
         </section>
       </div>
 
-      {/* Invite modal */}
+      {/* ---- Section: Invite member modal ---- */}
       {isInviteOpen && (
         <InviteMemberModal
           onClose={() => {
@@ -453,7 +526,7 @@ function Members() {
         />
       )}
 
-      {/* Change role modal */}
+      {/* ---- Section: Change role modal ---- */}
       {memberToEdit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <section
@@ -515,7 +588,7 @@ function Members() {
         </div>
       )}
 
-      {/* Remove member modal */}
+      {/* ---- Section: Remove member confirmation modal ---- */}
       {memberToRemove && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <section

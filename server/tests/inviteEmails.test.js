@@ -1,6 +1,16 @@
-// server/tests/inviteEmails.test.js
-// Unit tests for the invite email checks. They need no database.
-// Run with: npm test (inside the server folder)
+/**
+ * server/tests/inviteEmails.test.js — unit tests for server/utils/inviteEmails.js.
+ * Uses the built-in Node test runner (node:test) and strict assertions; every case
+ * exercises cleanInviteEmails()/EMAIL_PATTERN in memory, so NO MongoDB is required.
+ * Run from server/ with: node --test tests/inviteEmails.test.js (or npm test).
+ *
+ * Original note (from the author): Unit tests for the invite email checks. They
+ * need no database.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Gustas Jarusevicius on 2026-11-19 (origin branch ProjectsSprint2-Gustas, commit "test(projects): cover invite email cleaning and member role saving")
+ * Contributors: Gustas Jarusevicius (1) | total commits: 1
+ */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

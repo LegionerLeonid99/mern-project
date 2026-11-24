@@ -1,6 +1,18 @@
-// server/utils/inviteEmails.js
-// Checks and cleans a list of email addresses to invite.
-// It is a plain function (no database), so it is easy to unit test.
+/**
+ * server/utils/inviteEmails.js — invite-email parsing, validation and dedup helpers.
+ * Used by the Projects feature: the "New project" dialog and POST /api/projects
+ * (routes/projectRoutes.js) run every typed invite list through cleanInviteEmails()
+ * before anything touches MongoDB, so bad input gets a friendly message instead of
+ * a database error. Covered by unit tests in tests/inviteEmails.test.js (no DB needed).
+ *
+ * Original note (from the author): Checks and cleans a list of email addresses to
+ * invite. It is a plain function (no database), so it is easy to unit test.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Gustas Jarusevicius on 2026-11-19 (origin branch ProjectsSprint2-Gustas, commit "feat(projects): invite teammates by email and list projects by member")
+ * Contributors: Gustas Jarusevicius (2) | total commits: 2
+ *   (second commit same day: "test(projects): cover invite email cleaning and member role saving" — added tests/inviteEmails.test.js)
+ */
 
 // A simple email check: something@something.something, no spaces.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

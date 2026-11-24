@@ -1,5 +1,38 @@
+/**
+ * @file client/src/pages/Login.jsx
+ * @description Sign-in page (hash route `#login`). Renders a two-column split layout on desktop (lg:grid-cols-2): left welcome/value-proposition panel (<aside>) and right compact sign-in column (<section>) with recent-login cards, email/password form, and OAuth buttons. No Menu/Header/Footer chrome — App.jsx strips shell on `login`/`signup` routes so the sign-in card owns the full viewport. Global keyboard shortcuts are also disabled on this route.
+ *
+ * Fits in app: Hash route `#login` (also reachable from Header avatar dropdown → Sign out → #login). Uses `../api/auth` for `signIn` (POST /api/auth/login), `fetchOAuthProviders` (GET /api/auth/providers), `fetchRecentUsers` (GET /api/auth/recent), `getSession` (reads JWT from localStorage/sessionStorage), `saveSession` (writes JWT to storage), `oauthStartUrl` (builds `/api/auth/:provider?mode=login` redirect URL). Reads/writes `localStorage` for `theme` and session token (via `saveSession`). Sets `document.documentElement.dataset.theme` for CSS variable switching. The page is self-contained: it fetches its own OAuth config and recent logins on mount.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by c24059454 on 2026-11-14 (origin branch BigD-Week1, commit "feat: initialise Kanban board SPA client and Express server with UI components and pages")
+ * Contributors:
+ *   - c24059454 (5 commits)
+ *   - c24059454 (3 commits)
+ *   - Laurat Koki (1 commit)
+ * Commit history:
+ *   2026-11-20 c24059454: Merge origin/UserDashboardSprint2-Laurat into Daniil-Sprint2
+ *   2026-11-20 Laurat Koki: Replace the G10/CM6311 placeholder brand with the Kardex logo and name in the sidebar, login page, and browser tab
+ *   2026-11-19 c24059454: feat: add OAuth authentication support for GitHub and Cardiff GitLab
+ *   2026-11-19 c24059454: feat: replace social login providers with GitLab and GitHub options in login and signup pages
+ *   2026-11-18 c24059454: feat: client forgot/reset wiring, helpers, and forgot link
+ *   2026-11-18 c24059454: feat: live recent logins on login page
+ *   2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
+ *   2026-11-15 c24059454: feat: implement split welcome panel and recent logins on login page
+ *   2026-11-14 c24059454: feat: initialise Kanban board SPA client and Express server with UI components and pages
+ */
+
 import { useEffect, useRef, useState } from "react";
-import { fetchOAuthProviders, fetchRecentUsers, getSession, oauthStartUrl, saveSession, signIn } from "../api/auth";
+import {
+    fetchOAuthProviders,
+    fetchRecentUsers,
+    getSavedAccounts,
+    getSession,
+    oauthStartUrl,
+    saveSession,
+    signIn,
+    verifyAndSwitchAccount,
+} from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
@@ -8,6 +41,8 @@ import kardexLogo from "../assets/kardex-logo.png";
 // https://dribbble.com/shots/17808725-Sign-in-Sign-up). Sign-in is wired to the
 // real API (POST /api/auth/login); accounts live in the MongoDB database.
 
+// Shared SVG icon props used across all inline icons on this page.
+// width/height 16, 24x24 viewBox, currentColor stroke for theme-aware coloring.
 const iconProps = {
     width: 16,
     height: 16,
@@ -19,6 +54,9 @@ const iconProps = {
     strokeLinejoin: "round",
 };
 
+// Welcome panel feature highlights (3 items) displayed in the left <aside>.
+// Each has an id, title, description, and an inline SVG icon.
+// Added by c24059454, 2026-11-15 (split welcome panel implementation)
 const welcomeFeatures = [
     {
         id: "context",
@@ -57,6 +95,13 @@ const welcomeFeatures = [
     },
 ];
 
+/**
+ * Extract initials from a name or email for avatar display.
+ * Used by recent-login cards to show user initials in the avatar circle.
+ * @param {string} name - User's full name.
+ * @param {string} email - User's email fallback.
+ * @returns {string} 1-2 uppercase letters.
+ */
 function getInitials(name, email) {
     const parts = String(name || "")
         .trim()
@@ -67,6 +112,12 @@ function getInitials(name, email) {
     return String(email || "U").slice(0, 2).toUpperCase();
 }
 
+/**
+ * Format a last-login ISO timestamp into a human-readable relative string.
+ * Used by recent-login cards to show "Active now", "2h ago", "Yesterday", etc.
+ * @param {string} isoDate - ISO date string from the API (user.lastLoginAt).
+ * @returns {string} Relative label (e.g., "Active now", "2h ago", "Yesterday", "3d ago", or formatted date "12 Jan").
+ */
 function formatLastLogin(isoDate) {
     if (!isoDate) return "Member";
     const diffMs = Date.now() - new Date(isoDate).getTime();
@@ -82,47 +133,106 @@ function formatLastLogin(isoDate) {
     return new Date(isoDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+/**
+ * Read the saved theme from localStorage or fall back to system preference.
+ * Mirrors the same logic in Menu.jsx and Signup.jsx so theme stays consistent across pages.
+ * @returns {"light"|"dark"}
+ */
 function getInitialTheme() {
     try {
         const saved = localStorage.getItem("theme");
         if (saved === "light" || saved === "dark") return saved;
     } catch {
-        // ignore storage errors
+        // ignore storage errors (private browsing, quota exceeded)
     }
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+/**
+ * Parse an OAuth error message from the URL hash (e.g., `#login?oauthError=...`).
+ * Used to surface provider errors after the redirect back from GitLab/GitHub.
+ * Cleared on mount via useEffect so it doesn't persist on refresh.
+ * @returns {string} Error message or empty string.
+ */
+// Live recent logins on login page — added by c24059454, 2026-11-18
 function readOAuthErrorFromHash() {
     const query = window.location.hash.split("?")[1] || "";
     return new URLSearchParams(query).get("oauthError") || "";
 }
 
+function readEmailFromHash() {
+    const query = window.location.hash.split("?")[1] || "";
+    return new URLSearchParams(query).get("email") || "";
+}
+
+/**
+ * Login page component.
+ * - Checks for an existing session via `getSession()` (reads JWT from localStorage/sessionStorage).
+ * - Fetches OAuth provider config (GitLab/GitHub) and recent logins on mount via useEffect.
+ * - Handles email/password sign-in via `signIn()`, saves session with `saveSession()`.
+ * - Manages theme toggle persisted to localStorage and `<html data-theme>`.
+ * - Renders recent-login cards that prefill email and focus password input.
+ * - Provides "Forgot password?" link to `#forgot` route.
+ * - Renders OAuth buttons that redirect to `/api/auth/:provider?mode=login`.
+ * - Displays status messages (errors, success) in an aria-live region.
+ */
 function Login() {
+    // Check for existing session or prefilled ?email=... switch-account target on initial render.
     const existingSession = getSession(); // a saved session keeps you signed in
-    const [email, setEmail] = useState(existingSession?.user?.email || "");
+    const initialPrefillEmail = readEmailFromHash();
+    const [email, setEmail] = useState(initialPrefillEmail || existingSession?.user?.email || "");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
+    // Initial status: show OAuth error or ?email= switch prompt if present, else session state or welcome.
     const [status, setStatus] = useState(() => {
         const oauthError = readOAuthErrorFromHash();
         if (oauthError) return oauthError;
+        if (initialPrefillEmail) {
+            return `Enter the password for ${initialPrefillEmail} to switch accounts.`;
+        }
         return existingSession?.user
             ? `You are already signed in as ${existingSession.user.name}. Sign in again to switch accounts.`
             : "Sign in with your CM6311 account, or create a new one below.";
     });
     const [providers, setProviders] = useState(null);
     const [recentUsers, setRecentUsers] = useState([]);
+    const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
     const [loadingRecent, setLoadingRecent] = useState(true);
-    const passwordInputRef = useRef(null);
+    const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
+    const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
     const [theme, setTheme] = useState(getInitialTheme);
 
+    // Clear OAuth error / email query params from hash on mount so they don't persist on refresh,
+    // and focus the password input immediately when routed via #login?email=...
     useEffect(() => {
-        if (window.location.hash.includes("oauthError=")) {
+        if (window.location.hash.includes("oauthError=") || window.location.hash.includes("email=")) {
             window.history.replaceState(null, "", "#login");
+        }
+        if (hasPrefillEmailRef.current) {
+            passwordInputRef.current?.focus();
         }
     }, []);
 
+    useEffect(() => {
+        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const onStorage = (e) => {
+            if (!e.key || e.key === "g10.session" || e.key === "g10.savedAccounts") {
+                syncSaved();
+            }
+        };
+        window.addEventListener("sessionchange", syncSaved);
+        window.addEventListener("storage", onStorage);
+        return () => {
+            window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("storage", onStorage);
+        };
+    }, []);
+
+    // Fetch OAuth provider metadata (labels, base URLs) for GitLab/GitHub buttons.
+    // Uses AbortController for cleanup on unmount to avoid state updates on unmounted component.
+    // Added by c24059454, 2026-11-19 (OAuth authentication support for GitHub and Cardiff GitLab)
     useEffect(() => {
         const controller = new AbortController();
         fetchOAuthProviders({ signal: controller.signal })
@@ -131,6 +241,10 @@ function Login() {
         return () => controller.abort();
     }, []);
 
+    // Fetch recent logins from GET /api/auth/recent (limit 3).
+    // Shows skeleton loaders while fetching; on error, shows empty state (no recent users).
+    // Uses AbortController for cleanup. Sets loadingRecent=false in finally block.
+    // Added by c24059454, 2026-11-18 (live recent logins on login page)
     useEffect(() => {
         const controller = new AbortController();
         fetchRecentUsers({ limit: 3, signal: controller.signal })
@@ -144,6 +258,9 @@ function Login() {
         return () => controller.abort();
     }, []);
 
+    // Apply theme to document root and persist to localStorage.
+    // Runs on mount and whenever `theme` state changes.
+    // Sets `document.documentElement.dataset.theme` for CSS variable switching (light/dark).
     useEffect(() => {
         document.documentElement.dataset.theme = theme;
         try {
@@ -153,15 +270,25 @@ function Login() {
         }
     }, [theme]);
 
+    // Shared input class using CSS variables for theming (light/dark).
+    // Uses --border-strong for border, --bg for background, --text-h for text, --accent for focus ring.
     const inputClass =
         "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
+    /**
+     * Submit handler for the email/password sign-in form.
+     * Calls `signIn({ email, password, remember })` → receives `{ user, token }`.
+     * Saves session via `saveSession({ user, token }, remember)` where `remember`
+     * chooses localStorage (30 days) vs sessionStorage (session only).
+     * On success, redirects to `#home` via hash routing.
+     * @param {React.FormEvent} e - Form submit event.
+     */
     const submitSignIn = async (e) => {
         e.preventDefault();
         setBusy(true);
         setStatus("Signing in…");
         try {
-            const { user, token } = await signIn({ email: email.trim(), password });
+            const { user, token } = await signIn({ email: email.trim(), password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
             setStatus(`Signed in as ${user.name}. Opening home…`);
             window.location.hash = "#home";
@@ -172,15 +299,29 @@ function Login() {
         }
     };
 
+    const logoHref = getSession()?.token ? "#home" : "#login";
+    // Prevent unauthenticated logo clicks from jumping into #home as a fallback user.
+    const handleLogoClick = (e) => {
+        if (!getSession()?.token) {
+            e.preventDefault();
+            if (window.location.hash !== "#login") {
+                window.location.hash = "#login";
+            }
+        }
+    };
+
     return (
         <div className="grid w-full flex-1 items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
-            {/* Left welcome & value-proposition panel (AnchorFlow reference). */}
+            {/* ---- Section: Left welcome & value-proposition panel (AnchorFlow reference) ----
+                Desktop-only: hidden below lg so mobile users land straight on the sign-in
+                section, which already carries its own KARDEX logo. */}
             <aside
                 aria-label="Workspace overview"
-                className="flex w-full flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8 lg:p-10"
+                className="hidden w-full flex-col justify-between gap-8 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left shadow-[var(--shadow)] sm:p-8 lg:flex lg:p-10"
             >
                 <a
-                    href="#home"
+                    href={logoHref}
+                    onClick={handleLogoClick}
                     className="flex min-h-9 w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
                     <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
@@ -221,7 +362,7 @@ function Login() {
                 </p>
             </aside>
 
-            {/* Right column: compact sign-in flow centered in the right half. */}
+            {/* ---- Section: Right column — compact sign-in flow centered in the right half ---- */}
             <section
                 aria-labelledby="login-title"
                 className="mx-auto flex w-full max-w-md flex-col justify-center gap-4 text-left sm:max-w-lg"
@@ -229,7 +370,8 @@ function Login() {
                 {/* Top row: workspace identity (left) + utility theme control (right). */}
                 <div className="flex items-center justify-between gap-4">
                     <a
-                        href="#home"
+                        href={logoHref}
+                        onClick={handleLogoClick}
                         className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
                         <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
@@ -267,7 +409,7 @@ function Login() {
                     </p>
                 </div>
 
-                {/* Minimalistic cards for recent logins from the database. */}
+                {/* ---- Section: Minimalistic cards for recent logins from the database ---- */}
                 <div>
                     <h2 className="!m-0 !text-xs !font-semibold uppercase !tracking-wide text-[var(--text)]">
                         Recent logins
@@ -286,18 +428,45 @@ function Login() {
                               ))
                             : recentUsers.map((user) => {
                                   const isSelected = email.trim().toLowerCase() === user.email.toLowerCase();
+                                  const isSavedSession = savedAccounts.some(
+                                      (acct) => acct.user?.email?.toLowerCase() === user.email.toLowerCase()
+                                  );
+                                  const handleRecentClick = async () => {
+                                      if (!isSavedSession) {
+                                          setEmail(user.email);
+                                          setStatus(`Selected ${user.name}. Enter your password to sign in.`);
+                                          passwordInputRef.current?.focus();
+                                          return;
+                                      }
+                                      setBusy(true);
+                                      setStatus(`Switching to ${user.name}…`);
+                                      try {
+                                          const result = await verifyAndSwitchAccount(user.email);
+                                          if (result.ok) {
+                                              setStatus(`Switched to ${result.user.name}. Opening home…`);
+                                              window.location.hash = "#home";
+                                              return;
+                                          }
+                                          setEmail(user.email);
+                                          setStatus("That session expired. Enter your password to sign in.");
+                                          passwordInputRef.current?.focus();
+                                      } catch {
+                                          setEmail(user.email);
+                                          setStatus(`Selected ${user.name}. Enter your password to sign in.`);
+                                          passwordInputRef.current?.focus();
+                                      } finally {
+                                          setBusy(false);
+                                      }
+                                  };
                                   return (
                                       <li key={user.id}>
                                           <button
                                               type="button"
+                                              disabled={busy}
                                               aria-pressed={isSelected}
                                               title={`${user.name} (${user.email})`}
-                                              onClick={() => {
-                                                  setEmail(user.email);
-                                                  setStatus(`Selected ${user.name}. Enter your password to sign in.`);
-                                                  passwordInputRef.current?.focus();
-                                              }}
-                                              className={`flex min-h-11 w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                              onClick={handleRecentClick}
+                                              className={`flex min-h-11 w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60 ${
                                                   isSelected
                                                       ? "border-[var(--accent)] bg-[var(--accent-bg)]"
                                                       : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
@@ -314,7 +483,11 @@ function Login() {
                                                       {user.name}
                                                   </span>
                                                   <span className="block truncate text-[11px] text-[var(--text)]">
-                                                      {formatLastLogin(user.lastLoginAt)}
+                                                      {isSavedSession ? (
+                                                          <span className="font-medium text-[var(--accent)]">Signed in</span>
+                                                      ) : (
+                                                          formatLastLogin(user.lastLoginAt)
+                                                      )}
                                                   </span>
                                               </span>
                                           </button>
@@ -344,7 +517,7 @@ function Login() {
                     <span className="h-px flex-1 bg-[var(--border-strong)]" />
                 </div>
 
-                {/* Separate slim sign-in form card. */}
+                {/* ---- Section: Separate slim sign-in form card ---- */}
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
                     <h2 className="sr-only">Sign in with email</h2>
                     <form onSubmit={submitSignIn} className="flex flex-col gap-3.5">
@@ -409,7 +582,9 @@ function Login() {
                             </div>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
+                            {/* Label wraps the input (implicit association, no htmlFor needed) so the
+                                16px checkbox gets a >=36px tall tap target — WCAG 2.2 target size. */}
+                            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2.5">
                                 <input
                                     id="login-remember"
                                     type="checkbox"
@@ -417,10 +592,10 @@ function Login() {
                                     onChange={(e) => setRemember(e.target.checked)}
                                     className="h-4 w-4 accent-[var(--accent)]"
                                 />
-                                <label htmlFor="login-remember" className="text-sm text-[var(--text)]">
+                                <span className="text-sm text-[var(--text)]">
                                     Remember for 30 days
-                                </label>
-                            </div>
+                                </span>
+                            </label>
                             <a
                                 href="#forgot"
                                 className="inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
@@ -452,6 +627,7 @@ function Login() {
                         <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
 
+                    {/* OAuth provider buttons (GitLab & GitHub). */}
                     <div className="mt-3 grid grid-cols-2 gap-2.5">
                         {[
                             {

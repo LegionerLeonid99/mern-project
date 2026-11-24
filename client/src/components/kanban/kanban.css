@@ -2,9 +2,9 @@
    Status accents use the same layout in light and dark themes. */
 .prototype-kanban,
 .prototype-dialog {
-  --kanban-green: light-dark(#00684a, #00a35c);
-  --kanban-yellow: light-dark(#b45309, #ffc010);
-  --kanban-red: light-dark(#970606, #db3030);
+  --kanban-green: light-dark(#4c795f, #00ed64);
+  --kanban-yellow: light-dark(#8e6b2d, #fde047);
+  --kanban-red: light-dark(#a55359, #ff5f57);
   --kanban-feature: var(--kanban-green);
   --kanban-bug: var(--kanban-red);
   --kanban-due-safe: var(--kanban-green);
@@ -69,15 +69,6 @@
   outline: 2px solid var(--accent);
   outline-offset: 3px;
   scroll-margin-block: 6rem;
-}
-/* Override unlayered global heading rules without changing other pages. */
-.prototype-kanban .kanban-page-title {
-  margin: 0;
-  font-size: 1.5rem;
-  line-height: 1.3;
-  font-weight: 600;
-  letter-spacing: normal;
-  color: var(--text-h);
 }
 .prototype-dialog h2 {
   margin: 0;

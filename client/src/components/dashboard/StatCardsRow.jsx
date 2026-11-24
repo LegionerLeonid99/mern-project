@@ -31,7 +31,7 @@ export default function StatCardsRow() {
       const projects = projJson?.ok && Array.isArray(projJson.data) ? projJson.data : [];
       const tasks = tasksJson?.ok && tasksJson.data && Array.isArray(tasksJson.data.tasks) ? tasksJson.data.tasks : [];
 
-      if (projects.length === 0 && tasks.length === 0) {
+      if (!tasksRes.ok && !projectsRes.ok) {
         setLiveStats(null);
         return;
       }
@@ -49,7 +49,7 @@ export default function StatCardsRow() {
         dueWeekCount: dueWeek.length,
         overdueCount: overdue.length,
         projectCount: projects.length,
-        firstProjectName: projects[0]?.name || 'Workspace',
+        firstProjectName: projects[0]?.name || '',
       });
     } catch (err) {
       if (err.name !== 'AbortError') {
@@ -66,10 +66,12 @@ export default function StatCardsRow() {
     const onRefresh = () => loadStats();
     window.addEventListener('projectschange', onRefresh);
     window.addEventListener('taskschange', onRefresh);
+    window.addEventListener('sessionchange', onRefresh);
     return () => {
       controller.abort();
       window.removeEventListener('projectschange', onRefresh);
       window.removeEventListener('taskschange', onRefresh);
+      window.removeEventListener('sessionchange', onRefresh);
     };
   }, [loadStats]);
 
@@ -91,11 +93,15 @@ export default function StatCardsRow() {
     : 'From Project Alpha';
   const projectsVal = liveStats ? liveStats.projectCount : 4;
   const projectsSub = liveStats
-    ? `Active: ${liveStats.firstProjectName}`
+    ? liveStats.projectCount > 0
+      ? `Active: ${liveStats.firstProjectName}`
+      : 'Create your first project'
     : '3 on track, 1 at risk';
 
+  // 1 col on phones, 2 up to sm, and the full 4-col row from lg (matches
+  // MainContent's lg split so the card edges line up with the panels below).
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
         href="#tasksitems"
         ariaLabel={`Open your task list, ${myTasksVal} open tasks`}

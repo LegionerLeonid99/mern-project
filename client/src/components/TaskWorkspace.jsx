@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { authHeaders } from "../api/auth";
-import { usePreferences } from "../utils/preferences";
+import { useUserProfile, usePreferences } from "../utils/preferences";
+import { defaultAssigneeName, initialsFor, mergeAssignees, resolveAssignee } from "../utils/assignees";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -35,28 +36,12 @@ const STAGE_LABELS = {
     done: "Done",
 };
 
-const ASSIGNEES = [
-    { name: "Daniil Osadcenco", initials: "DO" },
-    { name: "Rhys Meredith", initials: "RM" },
-    { name: "Carys Bowen", initials: "CB" },
-    { name: "Dylan Pritchard", initials: "DP" },
-];
-
 const PRIORITIES = ["High", "Medium", "Low"];
 
 const PRIORITY_RANK = { High: 3, Medium: 2, Low: 1 };
 
-const FILTER_PRESETS = [
-    {
-        id: "preset-daniil",
-        label: "Assignee = Daniil Osadcenco",
-        tokens: [{ id: "assignee-daniil", key: "Assignee", op: "=", value: "Daniil Osadcenco", initials: "DO" }],
-    },
-    {
-        id: "preset-carys",
-        label: "Assignee = Carys Bowen",
-        tokens: [{ id: "assignee-carys", key: "Assignee", op: "=", value: "Carys Bowen", initials: "CB" }],
-    },
+// Static presets; Assignee presets are generated from real DB users in buildFilterPresets().
+const BASE_FILTER_PRESETS = [
     {
         id: "preset-high",
         label: "Priority = High",
@@ -72,22 +57,35 @@ const FILTER_PRESETS = [
         label: "Due = Overdue",
         tokens: [{ id: "due-overdue", key: "Due", op: "=", value: "Overdue", initials: null }],
     },
-    {
-        id: "preset-project-a",
-        label: "Project = Project A",
-        tokens: [{ id: "project-a", key: "Project", op: "=", value: "Project A", initials: null }],
-    },
 ];
 
-function buildFilterOptions(projectNames) {
+// Stable slug for assignee filter ids (emails contain @/. which break DOM ids).
+function assigneeSlug(a) {
+    return String(a.email || a.name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+// One "Assignee = <name>" preset per real DB user, then the static presets.
+function buildFilterPresets(assignees) {
     return [
-        ...ASSIGNEES.map((a) => ({
-            id: `assignee-${a.initials.toLowerCase()}`,
+        ...assignees.map((a) => ({
+            id: `preset-assignee-${assigneeSlug(a)}`,
+            label: `Assignee = ${a.name}`,
+            tokens: [{ id: `assignee-${assigneeSlug(a)}`, key: "Assignee", op: "=", value: a.name, initials: a.initials, email: a.email || null }],
+        })),
+        ...BASE_FILTER_PRESETS,
+    ];
+}
+
+function buildFilterOptions(assignees, projectNames) {
+    return [
+        ...assignees.map((a) => ({
+            id: `assignee-${assigneeSlug(a)}`,
             group: "Assignee",
             key: "Assignee",
             op: "=",
             value: a.name,
             initials: a.initials,
+            email: a.email || null,
         })),
         ...projectNames.map((p) => ({
             id: `project-${p.toLowerCase().replace(/\s+/g, "-")}`,
@@ -350,7 +348,11 @@ function buildInitialTasks() {
 }
 
 function matchesToken(task, token, todayIso, weekEndIso) {
-    if (token.key === "Assignee") return task.assignee === token.value;
+    if (token.key === "Assignee") {
+        // DB users are stored by email; match email first, else fall back to display name.
+        if (token.email) return task.assigneeEmail ? task.assigneeEmail === token.email : task.assignee === token.value;
+        return task.assignee === token.value;
+    }
     if (token.key === "Project") return task.project === token.value;
     if (token.key === "Priority") return task.priority === token.value;
     if (token.key === "Due") {
@@ -448,19 +450,6 @@ function DueBadge({ task, todayIso, weekEndIso }) {
     );
 }
 
-function getInitials(name) {
-    if (!name || typeof name !== "string") return "UN";
-    return (
-        name
-            .trim()
-            .split(/\s+/)
-            .map((p) => p[0])
-            .slice(0, 2)
-            .join("")
-            .toUpperCase() || "UN"
-    );
-}
-
 function loadSeedTasks() {
     try {
         const raw = localStorage.getItem(SEED_STORAGE_KEY);
@@ -489,9 +478,13 @@ function saveSeedTasks(list) {
     window.dispatchEvent(new Event("seedtaskschange"));
 }
 
-function mapDbTask(t, todayIso) {
+function mapDbTask(t, todayIso, assignees) {
     const id = String(t._id || t.id);
-    const assignee = t.assigneeUserId || "Unassigned";
+    const assigneeEmail = t.assigneeUserId || null;
+    // Resolve saved assignee identifier (email, id, or name) against real DB users & members.
+    const matched = resolveAssignee(assigneeEmail, assignees);
+    const assignee = matched?.name || assigneeEmail || "Unassigned";
+    const resolvedEmail = matched?.email || assigneeEmail;
     const status = t.status === "done" ? "closed" : "open";
     return {
         id,
@@ -504,13 +497,66 @@ function mapDbTask(t, todayIso) {
         status,
         priority: t.type === "bug" ? "High" : "Medium",
         assignee,
-        assigneeInitials: getInitials(assignee),
+        assigneeEmail: resolvedEmail,
+        assigneeInitials: matched?.initials || initialsFor(assignee),
         dueDate: t.dueDate || null,
         dueNote: null,
         createdAt: t.createdDate || (t.createdAt ? String(t.createdAt).slice(0, 10) : todayIso),
         updatedAt: t.updatedAt ? String(t.updatedAt).slice(0, 10) : t.createdDate || todayIso,
         stage: STAGE_LABELS[t.status] || "To Do",
     };
+}
+
+// Module-level snapshot loader keeps React Compiler happy (avoids useCallback memoization mismatches).
+async function fetchWorkspaceSnapshot(signal) {
+    const safeFetch = (path) =>
+        fetch(`${API_BASE}${path}`, { headers: authHeaders(), signal }).catch((err) => {
+            if (err.name === "AbortError") throw err;
+            return null;
+        });
+
+    const [tasksRes, projectsRes, usersRes] = await Promise.all([
+        safeFetch("/api/tasks"),
+        safeFetch("/api/projects"),
+        safeFetch("/api/users"),
+    ]);
+
+    let connected = false;
+    let fetchedProjects = [];
+    let fetchedUsers = [];
+    let apiTasks = [];
+
+    if (projectsRes?.ok) {
+        connected = true;
+        const projJson = await projectsRes.json().catch(() => null);
+        if (projJson?.ok && Array.isArray(projJson.data)) {
+            fetchedProjects = projJson.data;
+        }
+    }
+
+    if (usersRes?.ok) {
+        connected = true;
+        const usersJson = await usersRes.json().catch(() => null);
+        if (usersJson?.ok && Array.isArray(usersJson.data)) {
+            fetchedUsers = usersJson.data;
+        }
+    }
+
+    if (tasksRes?.ok) {
+        connected = true;
+        const taskJson = await tasksRes.json().catch(() => null);
+        if (taskJson?.ok && taskJson.data) {
+            apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
+            if (fetchedProjects.length === 0 && Array.isArray(taskJson.data.projects)) {
+                fetchedProjects = taskJson.data.projects;
+            }
+            if (fetchedUsers.length === 0 && Array.isArray(taskJson.data.users)) {
+                fetchedUsers = taskJson.data.users;
+            }
+        }
+    }
+
+    return { connected, fetchedProjects, fetchedUsers, apiTasks };
 }
 
 function TaskWorkspace({
@@ -524,12 +570,32 @@ function TaskWorkspace({
     endpoint = "GET /TasksItems",
 }) {
     const [prefs] = usePreferences();
+    const [profile] = useUserProfile();
     const todayIso = getTodayIso();
     const weekEndIso = offsetIsoDate(7);
 
     const [seedTasks, setSeedTasks] = useState(loadSeedTasks);
     const [dbTasks, setDbTasks] = useState([]);
     const [dbProjects, setDbProjects] = useState([]);
+    const [dbUsers, setDbUsers] = useState([]);
+    const [apiConnected, setApiConnected] = useState(false);
+
+    // Wire real DB users + project members; fall back only to the active signed-in user before fetch.
+    const mergedAssignees = mergeAssignees(dbUsers, dbProjects);
+    const assignees =
+        mergedAssignees.length > 0
+            ? mergedAssignees
+            : profile?.email && profile.name !== "Guest"
+              ? [
+                    {
+                        id: profile.email,
+                        name: profile.name,
+                        email: profile.email,
+                        initials: initialsFor(profile.name),
+                    },
+                ]
+              : [];
+
     const [activeTab, setActiveTab] = useState(defaultTab);
     const [tokens, setTokens] = useState(defaultTokens);
     const [searchQuery, setSearchQuery] = useState("");
@@ -541,10 +607,10 @@ function TaskWorkspace({
     // Popover & inline creation state
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
     const [createFormOpen, setCreateFormOpen] = useState(false);
-    const [selectedCreateProject, setSelectedCreateProject] = useState("Project A");
+    const [selectedCreateProject, setSelectedCreateProject] = useState("");
     const [newTitle, setNewTitle] = useState("");
     const [newPriority, setNewPriority] = useState("Medium");
-    const [newAssignee, setNewAssignee] = useState("Daniil Osadcenco");
+    const [newAssignee, setNewAssignee] = useState("");
     const [newDueDate, setNewDueDate] = useState(todayIso);
     const [titleError, setTitleError] = useState("");
 
@@ -558,6 +624,12 @@ function TaskWorkspace({
     const addFilterWrapRef = useRef(null);
     const newTitleInputRef = useRef(null);
 
+    const sessionEmail = profile?.email || null;
+    const effectiveAssignee =
+        newAssignee && assignees.some((a) => a.name === newAssignee)
+            ? newAssignee
+            : defaultAssigneeName(assignees, sessionEmail);
+
     const sortSelectId = useId();
     const searchInputId = useId();
     const newTitleId = useId();
@@ -568,64 +640,35 @@ function TaskWorkspace({
     const newDueId = useId();
     const tabListBaseId = useId();
 
-    const syncWorkspaceFromApi = useCallback(
-        async (signal) => {
-            try {
-                const [tasksRes, projectsRes] = await Promise.all([
-                    fetch(`${API_BASE}/api/tasks`, { headers: authHeaders(), signal }),
-                    fetch(`${API_BASE}/api/projects`, { headers: authHeaders(), signal }),
-                ]);
-                let fetchedProjects = [];
-                if (projectsRes.ok) {
-                    const projJson = await projectsRes.json();
-                    if (projJson.ok && Array.isArray(projJson.data)) {
-                        fetchedProjects = projJson.data;
-                        setDbProjects(fetchedProjects);
-                        if (fetchedProjects.length > 0) {
-                            setSelectedCreateProject((curr) =>
-                                fetchedProjects.some((p) => p.name === curr) ? curr : fetchedProjects[0].name
-                            );
-                        }
-                    }
-                }
-                if (tasksRes.ok) {
-                    const taskJson = await tasksRes.json();
-                    if (taskJson.ok && taskJson.data) {
-                        const apiTasks = Array.isArray(taskJson.data.tasks) ? taskJson.data.tasks : [];
-                        setDbTasks(apiTasks.map((t) => mapDbTask(t, todayIso)));
-                        if (
-                            fetchedProjects.length === 0 &&
-                            Array.isArray(taskJson.data.projects) &&
-                            taskJson.data.projects.length > 0
-                        ) {
-                            setDbProjects(taskJson.data.projects);
-                            setSelectedCreateProject((curr) =>
-                                taskJson.data.projects.some((p) => p.name === curr)
-                                    ? curr
-                                    : taskJson.data.projects[0].name
-                            );
-                        }
-                    }
-                }
-            } catch (err) {
-                if (err.name !== "AbortError") {
-                    // keep local seed tasks available when backend is offline
-                }
-            }
-        },
-        [todayIso]
-    );
+    const applySnapshot = ({ connected, fetchedProjects, fetchedUsers, apiTasks }) => {
+        if (!connected) return;
+        setApiConnected(true);
+        setDbProjects(fetchedProjects);
+        setDbUsers(fetchedUsers);
+        if (fetchedProjects.length > 0) {
+            setSelectedCreateProject((curr) =>
+                fetchedProjects.some((p) => p.name === curr) ? curr : fetchedProjects[0].name
+            );
+        }
+        const currentTodayIso = getTodayIso();
+        const freshAssignees = mergeAssignees(fetchedUsers, fetchedProjects);
+        setDbTasks(apiTasks.map((t) => mapDbTask(t, currentTodayIso, freshAssignees)));
+    };
 
     useEffect(() => {
         const controller = new AbortController();
-        queueMicrotask(() => {
-            if (!controller.signal.aborted) syncWorkspaceFromApi(controller.signal);
-        });
+        fetchWorkspaceSnapshot(controller.signal)
+            .then((snapshot) => {
+                if (!controller.signal.aborted) applySnapshot(snapshot);
+            })
+            .catch(() => {});
         return () => controller.abort();
-    }, [syncWorkspaceFromApi]);
+    }, []);
 
     useEffect(() => {
-        const onRefresh = () => syncWorkspaceFromApi();
+        const onRefresh = () => {
+            fetchWorkspaceSnapshot().then(applySnapshot).catch(() => {});
+        };
         const onSeedSync = () => setSeedTasks(loadSeedTasks());
         const onStorage = (event) => {
             if (!event.key || event.key === SEED_STORAGE_KEY) {
@@ -634,22 +677,26 @@ function TaskWorkspace({
         };
         window.addEventListener("taskschange", onRefresh);
         window.addEventListener("projectschange", onRefresh);
+        window.addEventListener("sessionchange", onRefresh);
         window.addEventListener("seedtaskschange", onSeedSync);
         window.addEventListener("storage", onStorage);
         return () => {
             window.removeEventListener("taskschange", onRefresh);
             window.removeEventListener("projectschange", onRefresh);
+            window.removeEventListener("sessionchange", onRefresh);
             window.removeEventListener("seedtaskschange", onSeedSync);
             window.removeEventListener("storage", onStorage);
         };
-    }, [syncWorkspaceFromApi]);
+    }, []);
 
-    const projectOptions = Array.from(
-        new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS])
-    );
-    const addFilterOptions = buildFilterOptions(projectOptions);
+    const projectOptions = apiConnected
+        ? Array.from(new Set(dbProjects.map((p) => p.name)))
+        : Array.from(new Set([...dbProjects.map((p) => p.name), ...DEFAULT_PROJECTS]));
+    const addFilterOptions = buildFilterOptions(assignees, projectOptions);
+    // One "Assignee = <name>" preset per loaded DB user + static presets.
+    const filterPresets = buildFilterPresets(assignees);
     const seenTaskIds = new Set(dbTasks.map((t) => t.id));
-    const tasks = [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
+    const tasks = apiConnected ? dbTasks : [...dbTasks, ...seedTasks.filter((t) => !seenTaskIds.has(t.id))];
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -817,7 +864,7 @@ function TaskWorkspace({
             newTitleInputRef.current?.focus();
             return;
         }
-        const assigneeObj = ASSIGNEES.find((a) => a.name === newAssignee) || ASSIGNEES[0];
+        const assigneeObj = assignees.find((a) => a.name === effectiveAssignee) || null;
         const matchedProject = dbProjects.find((p) => p.name === selectedCreateProject);
 
         try {
@@ -828,7 +875,8 @@ function TaskWorkspace({
                     title: trimmedTitle,
                     projectId: matchedProject?.id,
                     projectName: selectedCreateProject,
-                    assignee: assigneeObj.name,
+                    // Email keeps assigneeUserId in sync with /api/dashboard/my-tasks (queries by email).
+                    assignee: assigneeObj ? assigneeObj.email || assigneeObj.name : null,
                     dueDate: newDueDate || todayIso,
                     status: "todo",
                     type: newPriority === "High" ? "bug" : "feature",
@@ -836,7 +884,7 @@ function TaskWorkspace({
             });
             const json = await res.json();
             if (!res.ok || !json.ok) throw new Error(json.error || "Could not create task.");
-            const mapped = mapDbTask(json.data, todayIso);
+            const mapped = mapDbTask(json.data, todayIso, assignees);
             setDbTasks((prev) => [mapped, ...prev]);
             setNewTitle("");
             setTitleError("");
@@ -855,6 +903,7 @@ function TaskWorkspace({
                 return Number.isNaN(parsed) ? max : Math.max(max, parsed);
             }, 107) + 1;
         const newKey = `G10-${numericSuffix}`;
+        const fallbackAssignee = assigneeObj || { name: "Unassigned", initials: "UN" };
         const createdItem = {
             id: newKey.toLowerCase(),
             key: newKey,
@@ -862,8 +911,8 @@ function TaskWorkspace({
             project: selectedCreateProject,
             status: "open",
             priority: newPriority,
-            assignee: assigneeObj.name,
-            assigneeInitials: assigneeObj.initials,
+            assignee: fallbackAssignee.name,
+            assigneeInitials: fallbackAssignee.initials,
             dueDate: newDueDate || todayIso,
             dueNote: newDueDate === todayIso ? "by 5:00 PM" : null,
             createdAt: todayIso,
@@ -955,7 +1004,7 @@ function TaskWorkspace({
         setSortBy(defaultSort);
         setSortDir(defaultSortDir);
         setActionsMenuOpen(false);
-        syncWorkspaceFromApi();
+        fetchWorkspaceSnapshot().then(applySnapshot).catch(() => {});
         setStatusMessage("Reset demo work items to defaults.");
     };
 
@@ -1051,7 +1100,7 @@ function TaskWorkspace({
                             <div
                                 role="menu"
                                 aria-label="Select project"
-                                className="absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                className="kardex-popover-in absolute right-0 z-20 mt-1.5 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                             >
                                 <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                     Create work item in
@@ -1078,7 +1127,7 @@ function TaskWorkspace({
                     <form
                         onSubmit={handleCreateTask}
                         aria-label="New work item"
-                        className="rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-4 shadow-xs"
+                        className="kardex-panel-in rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-4 shadow-xs"
                     >
                         <div className="flex items-center justify-between gap-2 pb-3">
                             <h2 className="!m-0 !text-sm !font-semibold text-[var(--text-h)]">
@@ -1144,15 +1193,19 @@ function TaskWorkspace({
                                 </label>
                                 <select
                                     id={newAssigneeId}
-                                    value={newAssignee}
+                                    value={effectiveAssignee}
                                     onChange={(e) => setNewAssignee(e.target.value)}
                                     className="min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
-                                    {ASSIGNEES.map((a) => (
-                                        <option key={a.name} value={a.name}>
-                                            {a.name}
-                                        </option>
-                                    ))}
+                                    {assignees.length === 0 ? (
+                                        <option value="">Unassigned</option>
+                                    ) : (
+                                        assignees.map((a) => (
+                                            <option key={a.email || a.name} value={a.name}>
+                                                {a.name}
+                                            </option>
+                                        ))
+                                    )}
                                 </select>
                             </div>
 
@@ -1257,7 +1310,7 @@ function TaskWorkspace({
                             <div
                                 role="menu"
                                 aria-label="Work item bulk actions"
-                                className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                className="kardex-popover-in absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                             >
                                 <button
                                     type="button"
@@ -1325,12 +1378,12 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Recent searches"
-                                        className="absolute top-full left-0 z-20 mt-1.5 w-64 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="kardex-popover-in absolute top-full left-0 z-20 mt-1.5 w-64 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                             Recent searches
                                         </p>
-                                        {FILTER_PRESETS.map((preset) => (
+                                        {filterPresets.map((preset) => (
                                             <button
                                                 key={preset.id}
                                                 type="button"
@@ -1412,7 +1465,7 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Add filter token"
-                                        className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="kardex-popover-in absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         {["Assignee", "Project", "Priority", "Due"].map((group) => (
                                             <div key={group} className="border-b border-[var(--border)] py-1 last:border-b-0">
@@ -1613,11 +1666,12 @@ function TaskWorkspace({
                                                         type="button"
                                                         onClick={() =>
                                                             upsertToken({
-                                                                id: `assignee-${task.assigneeInitials.toLowerCase()}`,
+                                                                id: `assignee-${(task.assigneeEmail || task.assignee).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
                                                                 key: "Assignee",
                                                                 op: "=",
                                                                 value: task.assignee,
                                                                 initials: task.assigneeInitials,
+                                                                email: task.assigneeEmail || null,
                                                             })
                                                         }
                                                         title={`Filter by ${task.assignee}`}

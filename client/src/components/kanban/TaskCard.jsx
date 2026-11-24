@@ -17,6 +17,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 */
 import { deadlineState, getDeadline } from '../../utils/deadline.js';
+import { resolveAssignee } from '../../utils/assignees.js';
 import { initials } from '../../utils/kanban.js';
 // Lucide Bug and Sparkles icons (ISC license), rendered locally without a runtime dependency.
 export function TaskType({ type }) {
@@ -107,7 +108,7 @@ export default function TaskCard({
         }`}
       >
         <div className="min-w-0">
-          <AssigneeBadge user={members.find((item) => item.id === task.assigneeUserId)} />
+          <AssigneeBadge user={resolveAssignee(task.assigneeUserId, members)} />
         </div>
         {showDeadlineBadges && (
           <p className="kanban-deadline-label min-w-0 text-right text-xs leading-relaxed">
@@ -120,7 +121,7 @@ export default function TaskCard({
         disabled={busy}
         onClick={() => onEdit(task)}
         aria-label={`Edit task: ${task.title}`}
-        className={`absolute inset-0 rounded-lg text-left ${busy ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`no-press-scale absolute inset-0 rounded-lg text-left ${busy ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'}`}
       >
         <span className="sr-only">Open task details</span>
       </button>
