@@ -27,6 +27,10 @@ const toBoardMembers = (members = []) =>
       role: member.role,
     }));
 
+const goHome = () => {
+  window.location.hash = '#home';
+};
+
 export default function ProjectBoard({ project, onBack }) {
   // SPRINT 3 - Use permissions supplied by the backend.
   // Missing permissions default to an empty array rather
@@ -45,6 +49,7 @@ export default function ProjectBoard({ project, onBack }) {
       <div className="-mb-3 px-6">
         <Breadcrumb
           trail={[
+            { label: 'Home', onClick: goHome },
             { label: 'Projects', onClick: onBack },
             { label: project.name },
             { label: 'Kanban Board' },

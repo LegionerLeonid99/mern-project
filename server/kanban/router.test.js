@@ -3,6 +3,52 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const createKanbanRouter = require('./router');
 const { taskFields, deliverableLinks } = require('./validation');
+const mongoose = require('mongoose');
+const { Task } = require('./models');
+
+test('legacy task numbers are reserved in creation order and concurrent creates get distinct numbers', async (t) => {
+  const Counter = mongoose.models.KanbanTaskCounter;
+  const rows = [{ _id: 'first' }, { _id: 'archived', archived: true }];
+  let counter;
+  const lean = (value) => ({ lean: async () => structuredClone(value) });
+  t.mock.method(Counter, 'findById', () => lean(counter));
+  t.mock.method(Counter, 'create', async (fields) => {
+    if (counter) throw Object.assign(new Error('Counter exists.'), { code: 11000 });
+    counter = fields;
+  });
+  t.mock.method(Counter, 'updateOne', async (query, update) => {
+    if (query.lastNumber === counter.lastNumber && update.$unset) delete counter.backfill;
+  });
+  t.mock.method(Counter, 'findOneAndUpdate', async () => {
+    if (counter.backfill) return null;
+    counter.lastNumber += 1;
+    return { ...counter };
+  });
+  t.mock.method(Task, 'find', () => ({
+    sort(order) {
+      assert.deepEqual(order, { createdAt: 1, _id: 1 });
+      return { select: () => lean(rows.filter((row) => !row.taskNumber)) };
+    },
+  }));
+  t.mock.method(Task, 'findOne', () => ({ sort: () => ({ select: () => lean({ taskNumber: 4 }) }) }));
+  t.mock.method(Task, 'bulkWrite', async (updates) => {
+    for (const { updateOne: { filter, update } } of updates) {
+      const row = rows.find(({ _id }) => _id === filter._id);
+      if (row && !row.taskNumber) row.taskNumber = update.$set.taskNumber;
+    }
+  });
+  async function numberNewTask() {
+    const task = new Task({ projectId: 'project-a', title: 'New task', createdDate: '2026-11-24' });
+    await Task.schema.s.hooks.execPre('save', task, [], { filter: ({ fn }) => fn.name === 'assignTaskNumber' });
+    return task.taskNumber;
+  }
+  assert.deepEqual((await Promise.all([numberNewTask(), numberNewTask()])).sort(), [7, 8]);
+  assert.deepEqual(rows.map(({ taskNumber }) => taskNumber), [5, 6]);
+  rows.shift();
+  await Task.ensureTaskNumbers('project-a');
+  assert.equal(rows[0].taskNumber, 6);
+  assert.equal(await numberNewTask(), 9);
+});
 
 test('task validation rejects invalid data and excludes client-controlled fields', () => {
   for (const value of [
@@ -46,16 +92,28 @@ test('deliverable URL validation permits web links and rejects executable URLs',
 // HTTP contract tests with in-memory model doubles: no real team data is read or changed.
 function models() {
   let sequence = 0;
-  const records = [];
   const groups = [];
   const matches = (record, query) =>
-    Object.entries(query).every(([key, value]) => record[key] === value);
+    Object.entries(query).every(([key, value]) => {
+      if (key === '$or') return value.some((clause) => matches(record, clause));
+      if (value && typeof value === 'object') {
+        if ('$ne' in value) return record[key] !== value.$ne;
+        if ('$in' in value) return value.$in.includes(record[key]);
+      }
+      return record[key] === value;
+    });
   const lean = (value) => ({ lean: async () => value });
-  return {
-    Task: {
+  function projectRecords({ withTimestamps = false } = {}) {
+    const records = [];
+    return {
+      ensureTaskNumbers: async () => {},
       find: (query) => ({ sort: () => lean(records.filter((item) => matches(item, query))) }),
       create: async (fields) => {
-        const task = { ...fields, _id: (++sequence).toString(16).padStart(24, '0') };
+        const task = {
+          ...fields,
+          _id: (++sequence).toString(16).padStart(24, '0'),
+          ...(withTimestamps && { createdAt: new Date(), editedAt: null }),
+        };
         records.push(task);
         return task;
       },
@@ -69,7 +127,12 @@ function models() {
         const index = records.findIndex((item) => matches(item, query));
         return index < 0 ? null : records.splice(index, 1)[0];
       },
-    },
+    };
+  }
+  return {
+    Task: projectRecords(),
+    TaskComment: projectRecords({ withTimestamps: true }),
+    Milestone: projectRecords(),
     Deliverable: {
       find: (query) => lean(groups.filter((item) => matches(item, query))),
       findOneAndUpdate: async (query, update) => {
@@ -85,11 +148,34 @@ function models() {
   };
 }
 
-test('HTTP CRUD, project scoping, context timestamps, deliverables and database errors', async (t) => {
+test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones and database errors', async (t) => {
   const app = express();
   app.use(express.json());
+  const viewer = { _id: 'viewer-id', name: 'Calendar Viewer', email: 'viewer@example.com' };
+  const member = { userId: viewer._id, name: viewer.name, email: viewer.email, role: 'owner' };
+  const otherMember = { userId: 'other-id', name: 'Another Member', email: 'other@example.com', role: 'owner' };
+  const [alpha, beta, outside] = ['a'.repeat(24), 'b'.repeat(24), 'c'.repeat(24)];
+  const projects = [
+    { _id: alpha, name: 'Alpha', members: [member, otherMember] },
+    { _id: beta, name: 'Beta', members: [member] },
+    { _id: outside, name: 'Outside', members: [otherMember] },
+  ];
+  const visibleProjects = ({ $or }) => projects.filter(({ members }) => members.some((item) =>
+    $or.some((clause) => item.userId === clause['members.userId'] || item.email === clause['members.email']),
+  ));
+  const Project = {
+    findById: async (id) => projects.find((item) => item._id === String(id)) || null,
+    find: (query) => ({ sort: () => ({ lean: async () => visibleProjects(query) }) }),
+    findOne: (query) => ({ lean: async () => visibleProjects(query).find((item) => item._id === query._id) }),
+  };
+  app.use((req, res, next) => {
+    if (req.headers.authorization === 'Bearer calendar-test') req.user = viewer;
+    if (req.headers.authorization === 'Bearer teammate-test')
+      req.user = { ...otherMember, _id: otherMember.userId };
+    next();
+  });
   let ready = true;
-  app.use('/api/projects/:projectId', createKanbanRouter({ ...models(), isReady: () => ready }));
+  app.use('/api/projects/:projectId', createKanbanRouter({ ...models(), Project, isReady: () => ready }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(
@@ -100,11 +186,15 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables and database 
       }),
   );
   const base = `http://127.0.0.1:${server.address().port}/api/projects`;
-  async function request(project, path, method = 'GET', body) {
-    const response = await fetch(`${base}/${project}${path}`, {
+  async function request(project, path, method = 'GET', body, authenticated = true) {
+    const projectKey = project === 'a' ? alpha : project === 'b' ? beta : project;
+    const response = await fetch(`${base}/${projectKey}${path}`, {
       method,
+      headers: {
+        ...(authenticated && { Authorization: `Bearer ${authenticated === true ? 'calendar-test' : authenticated}` }),
+        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+      },
       ...(body !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
     });
@@ -122,9 +212,41 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables and database 
   });
   assert.equal(created.status, 201);
   const task = created.data;
-  assert.equal(task.projectId, 'a');
+  assert.equal(task.projectId, alpha);
+  assert.equal(task.priority, null);
+  assert.equal((await request('a', '/tasks', 'POST', { title: 'Invalid priority', priority: 'urgent' })).status, 400);
+  assert.equal((await request('a', `/tasks/${task._id}`, 'PATCH', { priority: 3 })).status, 400);
+  for (const priority of ['low', 'medium', 'high', null]) {
+    assert.equal((await request('a', `/tasks/${task._id}`, 'PATCH', { priority })).data.priority, priority);
+    assert.equal((await request('a', '/tasks')).data[0].priority, priority);
+  }
   assert.ok(task.contextUpdatedAt);
   assert.equal((await request('a', '/tasks')).data.length, 1);
+  const taskPath = `/tasks/${task._id}`;
+  const invalidArchive = await request('a', taskPath, 'PATCH', { archived: 'yes' });
+  assert.equal(invalidArchive.status, 400);
+  assert.equal(invalidArchive.data.error, 'Archived must be true or false.');
+  const suppliedArchiveDate = '2000-01-01T00:00:00.000Z';
+  assert.equal((await request('a', taskPath, 'PATCH', { archivedAt: suppliedArchiveDate })).status, 400);
+  const archiveStarted = Date.now();
+  const archived = await request('a', taskPath, 'PATCH', {
+    archived: true,
+    archivedAt: suppliedArchiveDate,
+  });
+  assert.equal(archived.status, 200);
+  assert.equal(archived.data.archived, true);
+  const archivedAt = Date.parse(archived.data.archivedAt);
+  assert.ok(archivedAt >= archiveStarted && archivedAt <= Date.now());
+  const archiveEdit = await request('a', taskPath, 'PATCH', { title: 'Edited while archived' });
+  assert.equal(archiveEdit.data.archivedAt, archived.data.archivedAt);
+  const repeatedArchive = await request('a', taskPath, 'PATCH', { archived: true });
+  assert.equal(repeatedArchive.data.archivedAt, archived.data.archivedAt);
+  assert.deepEqual((await request('a', '/tasks')).data, []);
+  const restored = await request('a', taskPath, 'PATCH', { archived: false });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.archived, false);
+  assert.equal(restored.data.archivedAt, null);
+  assert.deepEqual((await request('a', '/tasks')).data, [restored.data]);
   assert.deepEqual((await request('b', '/tasks')).data, []);
   assert.equal(
     (await request('b', `/tasks/${task._id}`, 'PATCH', { title: 'Wrong project' })).status,
@@ -162,9 +284,149 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables and database 
       .status,
     400,
   );
+  assert.equal((await request('a', '/milestones', 'POST', { title: ' ' })).status, 400);
+  assert.equal(
+    (await request('a', '/milestones', 'POST', { title: 'Release', targetDate: '2026-02-30' })).status,
+    400,
+  );
+  const milestone = await request('a', '/milestones', 'POST', {
+    title: ' Release ',
+    projectId: 'b',
+    status: 'complete',
+  });
+  assert.equal(milestone.status, 201);
+  assert.deepEqual(milestone.data, {
+    _id: milestone.data._id,
+    title: 'Release',
+    description: '',
+    targetDate: null,
+    projectId: alpha,
+    status: 'incomplete',
+    taskIds: [],
+    linkedTasks: [],
+  });
+  const milestonePath = `/milestones/${milestone.data._id}`;
+  assert.deepEqual((await request('b', '/milestones')).data, []);
+  assert.equal((await request('b', milestonePath, 'PUT', { title: 'Wrong project' })).status, 404);
+  assert.equal((await request('b', milestonePath, 'DELETE')).status, 404);
+  const milestoneUpdate = await request('a', milestonePath, 'PUT', {
+    title: 'First release',
+    description: 'Ship the initial version',
+    targetDate: '2028-02-29',
+  });
+  assert.equal(milestoneUpdate.status, 200);
+  assert.equal(milestoneUpdate.data.targetDate, '2028-02-29');
+  assert.deepEqual((await request('a', '/milestones')).data, [milestoneUpdate.data]);
+  assert.equal((await request('a', milestonePath, 'DELETE')).status, 204);
+  assert.deepEqual((await request('a', '/milestones')).data, []);
+  assert.equal((await request('a', '/tasks')).data[0]._id, task._id);
+  const createLinkedMilestone = (title) =>
+    request('a', '/milestones', 'POST', { title, taskIds: [task._id, task._id.toUpperCase()] });
+  const firstLink = await createLinkedMilestone('First goal');
+  const secondLink = await createLinkedMilestone('Second goal');
+  assert.equal(firstLink.status, 201);
+  assert.equal(secondLink.status, 201);
+  assert.deepEqual(firstLink.data.taskIds, [task._id]);
+  assert.equal(firstLink.data.linkedTasks[0].status, 'done');
+  assert.equal(firstLink.data.status, 'incomplete');
+  assert.equal(
+    (await request('b', '/milestones', 'POST', { title: 'Wrong project task', taskIds: [task._id] })).status,
+    400,
+  );
+  const firstPath = `/milestones/${firstLink.data._id}`;
+  const completed = await request('a', firstPath, 'PUT', { status: 'complete' });
+  assert.equal(completed.data.status, 'complete');
+  assert.equal(completed.data.title, 'First goal');
+  assert.deepEqual(completed.data.taskIds, [task._id]);
+  assert.equal((await request('a', '/tasks')).data[0].status, 'done');
+  await request('a', taskPath, 'PATCH', { status: 'review' });
+  const goals = (await request('a', '/milestones')).data;
+  assert.deepEqual(goals.map((goal) => goal.linkedTasks[0].status), ['review', 'review']);
+  assert.deepEqual(goals.map((goal) => goal.status), ['complete', 'incomplete']);
+  const unlinked = await request('a', firstPath, 'PUT', {
+    title: 'First goal',
+    status: 'incomplete',
+    taskIds: [],
+  });
+  assert.equal(unlinked.data.status, 'incomplete');
+  assert.deepEqual(unlinked.data.linkedTasks, []);
+  assert.deepEqual((await request('a', '/milestones')).data[1].taskIds, [task._id]);
+  assert.equal((await request('a', '/tasks')).data[0]._id, task._id);
+  assert.equal(
+    (await request('a', firstPath, 'PUT', { title: 'First goal', taskIds: [task._id] })).status,
+    200,
+  );
   assert.equal((await request('a', `/tasks/${task._id}`, 'DELETE')).status, 204);
+  assert.deepEqual((await request('a', '/milestones')).data.map((goal) => goal.linkedTasks), [[], []]);
   assert.deepEqual((await request('a', '/tasks')).data, []);
   assert.equal((await request('a', `/tasks/${task._id}`, 'DELETE')).status, 404);
+  async function createAssignedTask(project, title, assigneeUserId, fields = {}, auth = true) {
+    return (await request(project, '/tasks', 'POST', { title, assigneeUserId, ...fields }, auth)).data;
+  }
+  const first = await createAssignedTask(alpha, 'My Alpha task', viewer.email);
+  const second = await createAssignedTask(beta, 'My Beta task', viewer._id);
+  const legacy = await createAssignedTask(beta, 'My legacy task', viewer.name);
+  const other = await createAssignedTask(alpha, 'Someone else’s task', otherMember.email);
+  const privateTask = await createAssignedTask(outside, 'Outside project', otherMember.email, {}, 'teammate-test');
+  await createAssignedTask(alpha, 'Archived task', viewer.email, { archived: true });
+  const calendar = (authenticated) => request('personal-calendar', '/assigned-tasks', 'GET', undefined, authenticated);
+  assert.equal((await calendar(false)).status, 401);
+  assert.equal((await request(alpha, '/tasks', 'GET', undefined, false)).status, 401);
+  assert.equal((await request(outside, '/tasks', 'GET', undefined, true)).status, 403);
+  const schedule = await calendar(true);
+  assert.equal(schedule.status, 200);
+  assert.deepEqual(schedule.data.projects.map(({ id }) => id), [alpha, beta]);
+  assert.deepEqual(schedule.data.tasks.map(({ _id }) => _id), [first._id, second._id, legacy._id]);
+  const changeDueDate = (id, item, authenticated = true) =>
+    request(id, `/assigned-tasks/${item._id}`, 'PATCH', { dueDate: '2026-11-30' }, authenticated);
+  assert.equal((await changeDueDate(alpha, first, false)).status, 401);
+  assert.equal((await changeDueDate(outside, privateTask)).status, 404);
+  assert.equal((await changeDueDate(alpha, other)).status, 404);
+  const rescheduled = await changeDueDate(alpha, first);
+  assert.equal(rescheduled.status, 200);
+  assert.equal(rescheduled.data.assignedToViewer, true);
+  assert.equal((await calendar(true)).data.tasks[0].dueDate, '2026-11-30');
+  const commentsPath = `/tasks/${first._id}/comments`;
+  const anotherTaskPath = `/tasks/${other._id}/comments`;
+  const outsiderPath = `/tasks/${privateTask._id}/comments`;
+  assert.equal((await request(alpha, commentsPath, 'GET', undefined, false)).status, 401);
+  assert.equal((await request(outside, outsiderPath, 'GET', undefined, true)).status, 404);
+  assert.equal((await request(outside, outsiderPath, 'POST', { text: 'No access' }, true)).status, 404);
+  assert.equal((await request(beta, commentsPath, 'GET', undefined, true)).status, 404);
+  assert.equal((await request(alpha, commentsPath, 'POST', { text: '   ' }, true)).status, 400);
+  assert.equal((await request(alpha, commentsPath, 'POST', {
+    text: '@Outside Member',
+    mentions: [{ memberId: 'outside@example.com', start: 0 }],
+  }, true)).status, 400);
+  const posted = await request(alpha, commentsPath, 'POST', {
+    text: '  Hi @Another Member!',
+    authorName: 'Fake author',
+    mentions: [{ memberId: otherMember.email, start: 5 }],
+  }, true);
+  assert.equal(posted.status, 201);
+  assert.equal(posted.data.authorName, viewer.name);
+  assert.ok(Date.parse(posted.data.createdAt));
+  assert.deepEqual(posted.data.mentions, [{ memberId: otherMember.email, name: otherMember.name, start: 3, end: 18 }]);
+  const reply = await request(alpha, commentsPath, 'POST', { text: 'Reply' }, 'teammate-test');
+  assert.equal(reply.status, 201);
+  const teammateThread = await request(alpha, commentsPath, 'GET', undefined, 'teammate-test');
+  assert.deepEqual(teammateThread.data.comments.map(({ id, mine }) => [id, mine]), [
+    [posted.data.id, false], [reply.data.id, true],
+  ]);
+  assert.deepEqual(teammateThread.data.comments[0].mentions, posted.data.mentions);
+  assert.deepEqual(teammateThread.data.members.map(({ id }) => id), [viewer.email, otherMember.email]);
+  assert.deepEqual((await request(alpha, anotherTaskPath, 'GET', undefined, true)).data.comments, []);
+  const commentPath = `${commentsPath}/${posted.data.id}`;
+  assert.equal((await request(alpha, commentPath, 'PATCH', { text: 'Not mine' }, 'teammate-test')).status, 404);
+  assert.equal((await request(alpha, commentPath, 'DELETE', undefined, 'teammate-test')).status, 404);
+  const editedComment = await request(alpha, commentPath, 'PATCH', { text: 'Updated comment' }, true);
+  assert.equal(editedComment.status, 200);
+  assert.equal(editedComment.data.text, 'Updated comment');
+  assert.equal(editedComment.data.createdAt, posted.data.createdAt);
+  assert.ok(Date.parse(editedComment.data.editedAt));
+  assert.equal((await request(alpha, commentPath, 'DELETE', undefined, true)).status, 204);
+  assert.deepEqual((await request(alpha, commentsPath, 'GET', undefined, true)).data.comments.map(({ id }) => id), [reply.data.id]);
   ready = false;
   assert.equal((await request('a', '/tasks')).status, 503);
+  assert.equal((await request('a', '/milestones')).status, 503);
 });

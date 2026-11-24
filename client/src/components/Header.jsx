@@ -20,6 +20,9 @@ const pageMeta = {
     login: { crumb: "Login", blurb: "Sign in to KARDEX." },
     projects: { crumb: "Projects", blurb: "All projects in this workspace." },
     archived: { crumb: "Archived", blurb: "Archived projects you can restore anytime." },
+    prompts: { crumb: "Prompt Library", blurb: "Prompts and AI context saved on this project's tasks." },
+    taskarchive: { crumb: "Task Archive", blurb: "Finished tasks hidden from this project's board." },
+    allprompts: { crumb: "Prompt Library", blurb: "Prompts saved on the tasks of all your projects." },
     kanban: { crumb: "Kanban Board", blurb: "Organise tasks across workflow stages." },
     members: { crumb: "Members", blurb: "Manage project members and their roles." },
     memberprofile: { crumb: "Member Profile", blurb: "View member details and assigned tasks." },
@@ -35,6 +38,9 @@ const baseSearchableItems = [
     { id: "home", label: "Home", href: "#home", category: "Page", blurb: "Workspace overview" },
     { id: "projects", label: "Projects", href: "#projects", category: "Page", blurb: "All projects in this workspace" },
     { id: "archived", label: "Archived Projects", href: "#archived", category: "Page", blurb: "View and restore archived projects" },
+    { id: "prompts", label: "Prompt Library", href: "#prompts", category: "Page", blurb: "Prompts saved on this project's tasks" },
+    { id: "taskarchive", label: "Task Archive", href: "#taskarchive", category: "Page", blurb: "Archived tasks of this project" },
+    { id: "allprompts", label: "Prompt Library (all projects)", href: "#allprompts", category: "Page", blurb: "Prompts from all your projects" },
     { id: "kanban", label: "Kanban Board", href: "#kanban", category: "Board", blurb: "Drag tasks across To Do, In Progress, Review, Done" },
     { id: "members", label: "Members", href: "#members", category: "Team", blurb: "Manage project members and roles" },
     { id: "invitations", label: "Invitations", href: "#invitations", category: "Page", blurb: "Projects that have invited you to collaborate" },
@@ -45,10 +51,6 @@ const baseSearchableItems = [
     { id: "preferences", label: "Preferences", href: "#preferences", category: "Settings", blurb: "Contrast themes, keyboard shortcuts, layout width" },
 ];
 
-const fallbackSearchProjects = [
-    { id: "project-a", label: "Project A", href: "#kanban", projectName: "Project A", category: "Project", blurb: "Kanban board & tasks for Project A" },
-    { id: "project-b", label: "Project B", href: "#kanban", projectName: "Project B", category: "Project", blurb: "Kanban board & tasks for Project B" },
-];
 
 const QUICK_STATUSES = [
     { emoji: "🎯", text: "Focusing on sprint" },
@@ -265,10 +267,9 @@ function Header({ page, currentUserRole }) {
         };
     }, [prefs.allowShortcuts, profileOpen]);
 
-    const searchableItems = [
-        ...baseSearchableItems,
-        ...(dbProjects.length > 0 ? dbProjects : fallbackSearchProjects),
-    ];
+    // dbProjects comes from the now-scoped GET /api/projects, so an empty
+    // array genuinely means this account has no projects to search for yet.
+    const searchableItems = [...baseSearchableItems, ...dbProjects];
 
     const trimmedQuery = query.trim();
     const normalizedQuery = trimmedQuery.toLowerCase();

@@ -1,6 +1,6 @@
-
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../../api/auth';
+import { fetchMyTaskStats } from '../../api/dashboard';
 import StatCard from './StatCard';
 import { CheckListIcon, ClockIcon, WarningIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
@@ -31,6 +31,7 @@ export default function StatCardsRow() {
   const [liveStats, setLiveStats] = useState(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [myTaskStats, setMyTaskStats] = useState(null);
 
   const loadStats = useCallback(async (signal) => {
     try {
@@ -64,16 +65,11 @@ export default function StatCardsRow() {
 
       const openTasks = tasks.filter((t) => t.status !== 'done');
       const dueWeek = openTasks.filter(
-        (t) => t.dueDate && t.dueDate >= today && t.dueDate <= weekEnd
+        (t) => t.dueDate && t.dueDate >= today && t.dueDate <= weekEnd,
       );
-      const overdue = openTasks.filter(
-        (t) => t.dueDate && t.dueDate < today
-      );
+      const overdue = openTasks.filter((t) => t.dueDate && t.dueDate < today);
       const doneCount = tasks.filter((t) => t.status === 'done').length;
 
-      // SPRINT 3: Only count tasks assigned to the signed-in user
-      // once we have a reliable user ID available to this component.
-      // For now, these counts cover tasks in accessible projects.
       setLiveStats({
         openCount: openTasks.length,
         doneCount,
@@ -95,14 +91,26 @@ export default function StatCardsRow() {
     }
   }, []);
 
+  const loadMyTaskStats = useCallback(() => {
+    fetchMyTaskStats()
+      .then((data) => setMyTaskStats(data))
+      .catch(() => setMyTaskStats(null));
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
 
     queueMicrotask(() => {
-      if (!controller.signal.aborted) loadStats(controller.signal);
+      if (!controller.signal.aborted) {
+        loadStats(controller.signal);
+        loadMyTaskStats();
+      }
     });
 
-    const onRefresh = () => loadStats();
+    const onRefresh = () => {
+      loadStats();
+      loadMyTaskStats();
+    };
 
     window.addEventListener('projectschange', onRefresh);
     window.addEventListener('taskschange', onRefresh);
@@ -112,30 +120,34 @@ export default function StatCardsRow() {
       window.removeEventListener('projectschange', onRefresh);
       window.removeEventListener('taskschange', onRefresh);
     };
-  }, [loadStats]);
+  }, [loadStats, loadMyTaskStats]);
 
-  const myTasksVal = loading || loadError ? '—' : liveStats.openCount;
+  const myTasksVal = loadError ? '—' : loading && !myTaskStats ? '—' : (myTaskStats ? myTaskStats.total : liveStats.openCount);
   const myTasksSub = loadError
     ? 'Unable to load tasks'
-    : loading
+    : loading && !myTaskStats
       ? 'Loading tasks...'
-      : `${liveStats.doneCount} completed across ${liveStats.projectCount} ${liveStats.projectCount === 1 ? 'project' : 'projects'}`;
+      : myTaskStats
+        ? myTaskStats.projectCount > 0
+          ? `Across ${myTaskStats.projectCount} ${myTaskStats.projectCount === 1 ? 'project' : 'projects'}`
+          : 'Nothing assigned to you yet'
+        : `${liveStats.doneCount} completed across ${liveStats.projectCount} ${liveStats.projectCount === 1 ? 'project' : 'projects'}`;
 
-  const dueWeekVal = loading || loadError ? '—' : liveStats.dueWeekCount;
+  const dueWeekVal = loadError ? '—' : loading && !myTaskStats ? '—' : (myTaskStats ? myTaskStats.dueThisWeek : liveStats.dueWeekCount);
   const dueWeekSub = loadError
     ? 'Unable to load deadlines'
-    : loading
+    : loading && !myTaskStats
       ? 'Loading deadlines...'
-      : liveStats.dueWeekCount > 0
+      : dueWeekVal > 0
         ? 'Scheduled in the next 7 days'
         : 'No upcoming deadlines this week';
 
-  const overdueVal = loading || loadError ? '—' : liveStats.overdueCount;
+  const overdueVal = loadError ? '—' : loading && !myTaskStats ? '—' : (myTaskStats ? myTaskStats.overdue : liveStats.overdueCount);
   const overdueSub = loadError
     ? 'Unable to load deadlines'
-    : loading
+    : loading && !myTaskStats
       ? 'Loading deadlines...'
-      : liveStats.overdueCount > 0
+      : overdueVal > 0
         ? 'Past due date'
         : 'All tasks on schedule';
 
@@ -151,25 +163,37 @@ export default function StatCardsRow() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
       <StatCard
-        href="#tasksitems"
+        href="#tasksitems?mine=1"
         ariaLabel={`Open your task list, ${myTasksVal} open tasks`}
         icon={<CheckListIcon size={12} />}
-        pillLabel={loadError ? 'Unavailable' : loading ? 'Loading' : `${liveStats.doneCount} done`}
+        pillLabel={
+          loadError
+            ? 'Unavailable'
+            : loading && !myTaskStats
+              ? 'Loading'
+              : myTaskStats
+                ? myTaskStats.overdue > 0
+                  ? `${myTaskStats.overdue} overdue`
+                  : myTaskStats.dueThisWeek > 0
+                    ? `${myTaskStats.dueThisWeek} due this week`
+                    : 'All caught up'
+                : `${liveStats.doneCount} done`
+        }
         label="My tasks"
         value={myTasksVal}
         subtitle={myTasksSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=soon"
         ariaLabel={`Open tasks due this week, ${dueWeekVal} tasks`}
         icon={<ClockIcon size={12} />}
-        pillLabel="Next 7 days"
+        pillLabel={loadError ? 'Unavailable' : loading && !myTaskStats ? 'Loading' : 'Next 7 days'}
         label="Due this week"
         value={dueWeekVal}
         subtitle={dueWeekSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=overdue"
         ariaLabel={`Open overdue tasks, ${overdueVal} tasks`}
         icon={<WarningIcon size={12} />}
         pillLabel={loadError ? 'Unavailable' : overdueVal > 0 ? 'Needs attention' : 'On track'}

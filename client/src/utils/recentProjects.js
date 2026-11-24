@@ -1,4 +1,5 @@
 import { authHeaders } from '../api/auth';
+import { recordView } from './recentViews';
 
 export const MAX_SIDEBAR_PROJECTS = 5;
 export const PROJECT_VISITS_KEY = 'cm6311_project_visits';
@@ -21,7 +22,13 @@ export function getProjectVisitMap() {
   }
 }
 
-export function recordProjectVisit(projectId, projectName) {
+// `logView` defaults to true (an actual project-page visit — clicking it
+// in the sidebar, the recent-projects dropdown, "View project", etc.) and
+// should be passed false when a project is only being *selected* as a side
+// effect of something else (taskLinks.js deep-linking into one of its
+// tasks) — otherwise every dashboard task click would also wrongly log a
+// "viewed this project" entry the user never actually browsed to.
+export function recordProjectVisit(projectId, projectName, { logView = true } = {}) {
   if (!projectId) return;
   const now = Date.now();
   try {
@@ -39,6 +46,10 @@ export function recordProjectVisit(projectId, projectName) {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('activeprojectchange'));
     window.dispatchEvent(new Event('projectvisitschange'));
+  }
+
+  if (logView && projectName) {
+    recordView({ type: 'project', id: String(projectId), title: projectName });
   }
 
   if (/^[a-f\d]{24}$/i.test(String(projectId))) {

@@ -6,6 +6,9 @@ require('dotenv').config();
 const projectRoutes = require('./routes/projectRoutes'); // ADDED by Gustas
 const createDashboardRouter = require('./routes/dashboardRoutes');
 const memberRoutes = require('./routes/memberRoutes'); // ADDED for Members backend
+const createPromptRouter = require('./routes/promptRoutes'); // ADDED by Gustas: Prompt Library
+const createAllPromptsRouter = require('./routes/allPromptsRoutes'); // ADDED by Gustas: Prompt Library of all projects
+const createTaskArchiveRouter = require('./routes/taskArchiveRoutes'); // ADDED by Gustas: Task Archive
 
 // SPRINT 3 - Secure invitation management.
 const invitationRoutes = require('./routes/invitationRoutes');
@@ -14,9 +17,11 @@ const Project = require('./models/Project');
 const authRoutes = require('./routes/authRoutes');
 const User = require('./models/User');
 
-// SPRINT 3 - Authentication and Role-Based Access Control.
+// SPRINT 3 - Authentication, Role-Based Access Control, and Activity Logging.
 const { attachUser, requireAuth } = require('./middleware/auth');
 const { hasPermission } = require('./middleware/projectPermissions');
+const { logActivity } = require('./utils/activityLog');
+const { taskFields, STAGE_LABELS } = require('./kanban/validation');
 
 const app = express();
 app.use(cors());
@@ -31,15 +36,15 @@ app.use('/api/auth', authRoutes);
 
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects/:projectId/members', memberRoutes);
+app.use('/api/projects/:projectId/prompts', createPromptRouter());
+app.use('/api/prompts', createAllPromptsRouter());
+app.use('/api/projects/:projectId/archive', createTaskArchiveRouter());
 
 // SPRINT 3 - Register secure invitation management endpoints.
 app.use('/api/invitations', invitationRoutes);
 
 const createKanbanRouter = require('./kanban/router');
 const kanbanModels = require('./kanban/models');
-
-// SPRINT 3 - Reuse the existing Kanban task validation.
-const { taskFields } = require('./kanban/validation');
 
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/dashboard', createDashboardRouter());
@@ -51,12 +56,14 @@ function httpError(status, message) {
   return error;
 }
 
-// SPRINT 3 - Find the authenticated member of a project.
+// SPRINT 3 - Find the authenticated member of a project (matching userId first, email fallback).
 function findCurrentMember(project, user) {
+  const actorId = user._id ? String(user._id) : null;
+  const actorEmail = user.email ? user.email.trim().toLowerCase() : null;
   return project.members.find(
     (member) =>
-      member.userId &&
-      String(member.userId) === String(user._id)
+      (actorId && member.userId && String(member.userId) === actorId) ||
+      (actorEmail && member.email && member.email.trim().toLowerCase() === actorEmail),
   );
 }
 
@@ -65,26 +72,53 @@ function checkProjectPermission(project, user, permission) {
   const member = findCurrentMember(project, user);
 
   if (!member) {
-    throw httpError(
-      403,
-      'You are not a member of this project.'
-    );
+    throw httpError(403, 'You are not a member of this project.');
   }
 
   if (!hasPermission(member.role, permission)) {
-    throw httpError(
-      403,
-      'You do not have permission to perform this action.'
-    );
+    throw httpError(403, 'You do not have permission to perform this action.');
   }
 
   return member;
 }
 
-// SPRINT 3 - Only retrieve projects belonging to the current user.
+// Fire-and-forget activity logging for the global /api/tasks routes below.
+async function logGlobalTaskActivity(req, verb, task, { detail = '' } = {}) {
+  if (mongoose.connection.readyState !== 1 || !req.user) return;
+  try {
+    let projectName = task.projectName;
+    if (!projectName && mongoose.isValidObjectId(task.projectId)) {
+      const project = await Project.findById(task.projectId).select('name').lean();
+      projectName = project?.name || task.projectId;
+    }
+    await logActivity({
+      projectId: String(task.projectId),
+      projectName: projectName || String(task.projectId),
+      verb,
+      targetType: 'task',
+      targetId: String(task._id || task.id),
+      targetTitle: task.title,
+      detail,
+      actorEmail: req.user.email,
+      actorName: req.user.name,
+    });
+  } catch (err) {
+    console.error('Failed to log task activity:', err.message);
+  }
+}
+
+// SPRINT 3 - Only retrieve active projects belonging to the current user where they hold `permission`.
 async function getAccessibleProjects(user, permission = 'view_tasks') {
+  const actorId = user._id ? String(user._id) : null;
+  const actorEmail = user.email ? user.email.trim().toLowerCase() : null;
+  const orClauses = [
+    ...(actorId ? [{ 'members.userId': actorId }] : []),
+    ...(actorEmail ? [{ 'members.email': actorEmail }] : []),
+  ];
+  if (orClauses.length === 0) return [];
+
   const projects = await Project.find({
-    'members.userId': String(user._id),
+    $or: orClauses,
     archived: { $ne: true },
   })
     .sort({ order: 1, createdAt: 1 })
@@ -92,26 +126,24 @@ async function getAccessibleProjects(user, permission = 'view_tasks') {
 
   return projects.filter((project) => {
     const member = findCurrentMember(project, user);
-
     return member && hasPermission(member.role, permission);
   });
 }
 
-// SPRINT 3 - Validate task assignments using registered member IDs.
+// SPRINT 3 - Validate task assignments against registered project members.
 function validateAssignee(project, assigneeUserId) {
   if (assigneeUserId === null) return;
+  const target = String(assigneeUserId).trim();
+  const targetLower = target.toLowerCase();
 
   const validMember = project.members.some(
     (member) =>
-      member.userId &&
-      String(member.userId) === String(assigneeUserId)
+      (member.userId && String(member.userId) === target) ||
+      (member.email && member.email.trim().toLowerCase() === targetLower),
   );
 
   if (!validMember) {
-    throw httpError(
-      400,
-      'The assignee must be a registered member of this project.'
-    );
+    throw httpError(400, 'The assignee must be a registered member of this project.');
   }
 }
 
@@ -122,10 +154,7 @@ async function getAccessibleTask(taskId, user) {
   }
 
   const projects = await getAccessibleProjects(user);
-
-  const projectIds = projects.map(
-    (project) => String(project._id)
-  );
+  const projectIds = projects.map((project) => String(project._id));
 
   const task = await kanbanModels.Task.findOne({
     _id: taskId,
@@ -136,35 +165,25 @@ async function getAccessibleTask(taskId, user) {
     throw httpError(404, 'Task not found.');
   }
 
-  const project = projects.find(
-    (item) => String(item._id) === String(task.projectId)
-  );
+  const project = projects.find((item) => String(item._id) === String(task.projectId));
 
   return { task, project };
 }
 
-// SPRINT 3 - Workspace data is now scoped to the authenticated user.
-// Removed automatic migration of demo tasks into the first project.
-// Reading workspace data must not modify database records.
+// SPRINT 3 - Workspace data scoped strictly to the authenticated user's accessible projects.
 async function getWorkspaceSnapshot(user) {
   const projects = await getAccessibleProjects(user);
+  const projectIds = projects.map((project) => String(project._id));
+  const projectMap = new Map(projects.map((project) => [String(project._id), project.name]));
 
-  const projectIds = projects.map(
-    (project) => String(project._id)
-  );
-
-  const projectMap = new Map(
-    projects.map((project) => [
-      String(project._id),
-      project.name,
-    ])
-  );
-
-  const rawTasks = await kanbanModels.Task.find({
-    projectId: { $in: projectIds },
-  })
-    .sort({ createdAt: -1 })
-    .lean();
+  const rawTasks = projectIds.length
+    ? await kanbanModels.Task.find({
+        projectId: { $in: projectIds },
+        archived: { $ne: true },
+      })
+        .sort({ createdAt: -1 })
+        .lean()
+    : [];
 
   const tasks = rawTasks.map((task) => ({
     ...task,
@@ -195,7 +214,6 @@ app.get('/api/tasks', async (req, res) => {
   }
 
   const data = await getWorkspaceSnapshot(req.user);
-
   res.json({ ok: true, data });
 });
 
@@ -213,6 +231,7 @@ app.post('/api/tasks', async (req, res) => {
     projectName,
     assignee,
     assigneeUserId,
+    priority,
     dueDate,
     status,
     type,
@@ -224,106 +243,57 @@ app.post('/api/tasks', async (req, res) => {
   }
 
   // SPRINT 3 - Only select projects where the user can create tasks.
-  const projects = await getAccessibleProjects(
-    req.user,
-    'create_tasks'
-  );
-
+  const projects = await getAccessibleProjects(req.user, 'create_tasks');
   let project;
 
   if (projectId !== undefined && projectId !== '') {
-    if (
-      typeof projectId !== 'string' ||
-      !mongoose.isValidObjectId(projectId)
-    ) {
+    if (typeof projectId !== 'string' || !mongoose.isValidObjectId(projectId)) {
       throw httpError(400, 'Invalid project ID.');
     }
-
-    project = projects.find(
-      (item) => String(item._id) === projectId
-    );
-  } else if (
-    typeof projectName === 'string' &&
-    projectName.trim()
-  ) {
-    const matches = projects.filter(
-      (item) => item.name === projectName.trim()
-    );
-
+    project = projects.find((item) => String(item._id) === projectId);
+  } else if (typeof projectName === 'string' && projectName.trim()) {
+    const matches = projects.filter((item) => item.name === projectName.trim());
     if (matches.length > 1) {
-      throw httpError(
-        400,
-        'Multiple projects have this name. Select a project ID.'
-      );
+      throw httpError(400, 'Multiple projects have this name. Select a project ID.');
     }
-
     project = matches[0];
   } else {
-    // Preserve the existing default project behaviour,
-    // but only for projects the user is authorised to use.
     project = projects[0];
   }
 
   if (!project) {
-    throw httpError(
-      403,
-      'You do not have permission to create tasks in this project.'
-    );
+    throw httpError(403, 'You do not have permission to create tasks in this project.');
   }
 
-  const member = checkProjectPermission(
-    project,
-    req.user,
-    'create_tasks'
-  );
+  const member = checkProjectPermission(project, req.user, 'create_tasks');
 
-  // Preserve the existing open/closed status compatibility.
+  // Preserve open/closed status compatibility.
   const mappedStatus =
-    status === 'closed'
-      ? 'done'
-      : status === 'open'
-        ? 'todo'
-        : status;
+    status === 'closed' ? 'done' : status === 'open' ? 'todo' : status;
 
   const taskInput = {
     title,
     description,
     type,
+    priority,
     status: mappedStatus,
-    assigneeUserId:
-      assigneeUserId !== undefined
-        ? assigneeUserId
-        : assignee,
+    assigneeUserId: assigneeUserId !== undefined ? assigneeUserId : assignee,
     dueDate,
   };
 
-  // SPRINT 3 - Remove undefined optional fields so that
-  // the existing task validator can apply its defaults.
   const fields = taskFields(
     Object.fromEntries(
-      Object.entries(taskInput).filter(
-        ([, value]) => value !== undefined
-      )
-    )
+      Object.entries(taskInput).filter(([, value]) => value !== undefined),
+    ),
   );
 
-  // SPRINT 3 - All authorised contributors, Project Managers
-  // and Owners can assign tasks during creation.
-  if (
-    fields.assigneeUserId &&
-    !hasPermission(member.role, 'assign_tasks')
-  ) {
-    throw httpError(
-      403,
-      'You do not have permission to assign tasks.'
-    );
+  if (fields.assigneeUserId && !hasPermission(member.role, 'assign_tasks')) {
+    throw httpError(403, 'You do not have permission to assign tasks.');
   }
 
-  // SPRINT 3 - Only registered project members can receive tasks.
   validateAssignee(project, fields.assigneeUserId);
 
   const now = new Date();
-
   const created = await kanbanModels.Task.create({
     ...fields,
     projectId: String(project._id),
@@ -331,7 +301,6 @@ app.post('/api/tasks', async (req, res) => {
   });
 
   const obj = created.toObject();
-
   res.status(201).json({
     ok: true,
     data: {
@@ -339,6 +308,12 @@ app.post('/api/tasks', async (req, res) => {
       id: String(obj._id),
       projectName: project.name,
     },
+  });
+
+  logGlobalTaskActivity(req, 'created', {
+    ...obj,
+    projectId: String(project._id),
+    projectName: project.name,
   });
 });
 
@@ -350,59 +325,35 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
     });
   }
 
-  // SPRINT 3 - Retrieve the task and its authorised project.
-  const { task, project } = await getAccessibleTask(
-    req.params.taskId,
-    req.user
-  );
-
+  const { task, project } = await getAccessibleTask(req.params.taskId, req.user);
   const member = findCurrentMember(project, req.user);
 
-  const canEditAll = hasPermission(
-    member.role,
-    'edit_all_tasks'
-  );
+  const canEditAll = hasPermission(member.role, 'edit_all_tasks');
+  const canEditOwn = hasPermission(member.role, 'edit_own_tasks');
+  const canAssign = hasPermission(member.role, 'assign_tasks');
 
-  const canEditOwn = hasPermission(
-    member.role,
-    'edit_own_tasks'
-  );
-
-  // SPRINT 3 - Assignment is independent of task content editing.
-  const canAssign = hasPermission(
-    member.role,
-    'assign_tasks'
-  );
-
-  // SPRINT 3 - Observers cannot edit or assign tasks.
   if (!canEditAll && !canEditOwn && !canAssign) {
-    throw httpError(
-      403,
-      'You do not have permission to edit or assign tasks.'
-    );
+    throw httpError(403, 'You do not have permission to edit or assign tasks.');
   }
 
   const actorId = String(req.user._id);
-
+  const actorEmail = req.user.email ? req.user.email.trim().toLowerCase() : null;
   const previousAssignee =
-    task.assigneeUserId == null
-      ? null
-      : String(task.assigneeUserId);
-
+    task.assigneeUserId == null ? null : String(task.assigneeUserId);
   const isAssignedToCurrentUser =
-    previousAssignee === actorId;
+    previousAssignee !== null &&
+    (previousAssignee === actorId ||
+      (actorEmail && previousAssignee.toLowerCase() === actorEmail));
 
   const body = req.body || {};
-
-  // Preserve the existing task fields supported by this endpoint.
   const updates = {};
-
   const allowedFields = [
     'status',
     'title',
     'dueDate',
     'description',
     'type',
+    'priority',
     'assigneeUserId',
   ];
 
@@ -412,74 +363,34 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
     }
   });
 
-  if (updates.status === 'closed') {
-    updates.status = 'done';
-  }
-
-  if (updates.status === 'open') {
-    updates.status = 'todo';
-  }
+  if (updates.status === 'closed') updates.status = 'done';
+  if (updates.status === 'open') updates.status = 'todo';
 
   const fields = taskFields(updates, true);
-
-  // SPRINT 3 - Identify fields that have actually changed.
-  // This supports existing forms that submit unchanged fields
-  // alongside fields that the user has modified.
   const changedFields = {};
 
   for (const [key, value] of Object.entries(fields)) {
     const previousValue = task[key] ?? null;
     const nextValue = value ?? null;
-
     if (nextValue !== previousValue) {
       changedFields[key] = value;
     }
   }
 
-  // SPRINT 3 - Separate assignment changes from content changes.
-  const assignmentChanged = Object.hasOwn(
-    changedFields,
-    'assigneeUserId'
-  );
+  const assignmentChanged = Object.hasOwn(changedFields, 'assigneeUserId');
+  const contentChanged = Object.keys(changedFields).some((key) => key !== 'assigneeUserId');
 
-  const contentChanged = Object.keys(changedFields).some(
-    (key) => key !== 'assigneeUserId'
-  );
-
-  // SPRINT 3 - Contributors can only edit the content of
-  // tasks already assigned to them before the request.
-  // Assigning a task to themselves in the same request does
-  // not grant permission to edit protected task content.
-  if (
-    contentChanged &&
-    !canEditAll &&
-    !(canEditOwn && isAssignedToCurrentUser)
-  ) {
-    throw httpError(
-      403,
-      'You can only edit the content of tasks assigned to you.'
-    );
+  if (contentChanged && !canEditAll && !(canEditOwn && isAssignedToCurrentUser)) {
+    throw httpError(403, 'You can only edit the content of tasks assigned to you.');
   }
 
-  // SPRINT 3 - Assignment changes require separate permission.
-  // Contributors can assign and reassign tasks even when
-  // those tasks are currently assigned to another member.
   if (assignmentChanged) {
     if (!canAssign) {
-      throw httpError(
-        403,
-        'You do not have permission to change task assignments.'
-      );
+      throw httpError(403, 'You do not have permission to change task assignments.');
     }
-
-    // SPRINT 3 - Prevent assignments outside the project.
-    validateAssignee(
-      project,
-      changedFields.assigneeUserId
-    );
+    validateAssignee(project, changedFields.assigneeUserId);
   }
 
-  // SPRINT 3 - Avoid unnecessary database writes.
   if (!assignmentChanged && !contentChanged) {
     return res.json({
       ok: true,
@@ -495,19 +406,16 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
     projectId: String(project._id),
   };
 
-  // SPRINT 3 - Prevent editing if the task has been reassigned.
   if (!canEditAll && contentChanged) {
-    query.assigneeUserId = actorId;
+    query.assigneeUserId = task.assigneeUserId;
   } else if (assignmentChanged) {
-    // SPRINT 3 - Prevent concurrent assignment changes
-    // from silently overwriting a more recent assignment.
     query.assigneeUserId = previousAssignee;
   }
 
   const updated = await kanbanModels.Task.findOneAndUpdate(
     query,
     { $set: changedFields },
-    { new: true, runValidators: true }
+    { new: true, runValidators: true },
   ).lean();
 
   if (!updated) {
@@ -524,11 +432,21 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
       id: String(updated._id),
     },
   });
+
+  if (changedFields.status && changedFields.status !== task.status) {
+    if (changedFields.status === 'done') logGlobalTaskActivity(req, 'marked_done', updated);
+    else {
+      logGlobalTaskActivity(req, 'moved', updated, {
+        detail: STAGE_LABELS[changedFields.status] || changedFields.status,
+      });
+    }
+  }
+  if (Object.hasOwn(changedFields, 'description')) {
+    logGlobalTaskActivity(req, 'updated_description', updated);
+  }
 });
 
-// SPRINT 3 - Owners and Project Managers can delete any project task.
-// Contributors can delete only tasks assigned to themselves.
-// Observers cannot delete tasks.
+// SPRINT 3 - Owners and Project Managers can delete any project task; Contributors only their own.
 app.delete('/api/tasks/:taskId', async (req, res) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({
@@ -537,46 +455,30 @@ app.delete('/api/tasks/:taskId', async (req, res) => {
     });
   }
 
-  // SPRINT 3 - Verify authenticated project membership.
-  const { project } = await getAccessibleTask(
-    req.params.taskId,
-    req.user
-  );
-
+  const { project } = await getAccessibleTask(req.params.taskId, req.user);
   const member = findCurrentMember(project, req.user);
 
-  const canDeleteAll = hasPermission(
-    member.role,
-    'delete_tasks'
-  );
+  const canDeleteAll = hasPermission(member.role, 'delete_tasks');
+  const canDeleteOwn = hasPermission(member.role, 'delete_own_tasks');
 
-  const canDeleteOwn = hasPermission(
-    member.role,
-    'delete_own_tasks'
-  );
-
-  // SPRINT 3 - Deny Observers and unauthorised roles.
   if (!canDeleteAll && !canDeleteOwn) {
-    throw httpError(
-      403,
-      'You do not have permission to delete tasks.'
-    );
+    throw httpError(403, 'You do not have permission to delete tasks.');
   }
 
-  // SPRINT 3 - Scope deletion to this project.
   const query = {
     _id: req.params.taskId,
     projectId: String(project._id),
   };
 
-  // SPRINT 3 - Enforce task ownership inside the database query.
   if (!canDeleteAll) {
-    query.assigneeUserId = String(req.user._id);
+    const matchers = [
+      String(req.user._id),
+      req.user.email && req.user.email.trim().toLowerCase(),
+    ].filter(Boolean);
+    query.assigneeUserId = { $in: matchers };
   }
 
-  const deleted = await kanbanModels.Task.findOneAndDelete(
-    query
-  ).lean();
+  const deleted = await kanbanModels.Task.findOneAndDelete(query).lean();
 
   if (!deleted) {
     return res.status(404).json({
@@ -592,26 +494,27 @@ app.delete('/api/tasks/:taskId', async (req, res) => {
     },
   });
 });
+
 app.get('/', (req, res) => {
   res.send('Server is running');
 });
 
-// Connection to the MongoDB
-mongoose.connect(process.env.MONGO_URI)
+// Connection to MongoDB
+mongoose
+  .connect(process.env.MONGO_URI)
   .then(() => console.log('MongoDB connected'))
   .catch((err) => console.error('MongoDB connection error:', err));
 
-// Error message from the server if not connected
 const PORT = process.env.PORT || 5001;
 
-// Page routes â€” one per client page.
+// Page routes — one per client page.
 // Success envelope: { ok: true, data, meta } per AGENTS.md backend pattern.
 const pageRoutes = [
   {
     path: '/Login',
     name: 'Login',
     component: 'client/src/pages/Login.jsx',
-    note: 'Login page placeholder â€” authentication comes later.',
+    note: 'Login page placeholder — authentication comes later.',
   },
   {
     path: '/Projects',
@@ -658,13 +561,7 @@ const pageRoutes = [
 ];
 
 pageRoutes.forEach((page) => {
-  const isTaskRoute = [
-    '/TasksDone',
-    '/TasksItems',
-    '/TasksDue',
-  ].includes(page.path);
-
-  // SPRINT 3 - Protect page routes that also expose task data.
+  const isTaskRoute = ['/TasksDone', '/TasksItems', '/TasksDue'].includes(page.path);
   const middleware = isTaskRoute ? [requireAuth] : [];
 
   app.get(page.path, ...middleware, async (req, res) => {
@@ -694,7 +591,6 @@ pageRoutes.forEach((page) => {
   });
 });
 
-// List all registered page routes (handy for testing).
 app.get('/pages', (req, res) => {
   res.json({
     ok: true,
@@ -709,10 +605,7 @@ app.get('/pages', (req, res) => {
 });
 
 app.get('/ping', async (req, res) => {
-  if (
-    mongoose.connection.readyState !== 1 ||
-    !mongoose.connection.db
-  ) {
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
     return res.status(503).json({
       ok: false,
       error: 'MongoDB not connected',
@@ -721,7 +614,6 @@ app.get('/ping', async (req, res) => {
 
   try {
     const result = await mongoose.connection.db.admin().ping();
-
     res.json({
       ok: result.ok === 1,
       result,
@@ -740,11 +632,7 @@ app.use((error, req, res, next) => {
 
   const status =
     error.status ||
-    (error.name === 'ValidationError'
-      ? 400
-      : error.code === 11000
-        ? 409
-        : 500);
+    (error.name === 'ValidationError' ? 400 : error.code === 11000 ? 409 : 500);
 
   if (status === 500) {
     console.error('Server route error:', error);
@@ -752,10 +640,7 @@ app.use((error, req, res, next) => {
 
   res.status(status).json({
     ok: false,
-    error:
-      status === 500
-        ? 'Something went wrong on the server.'
-        : error.message,
+    error: status === 500 ? 'Something went wrong on the server.' : error.message,
   });
 });
 

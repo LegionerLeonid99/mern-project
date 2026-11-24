@@ -369,6 +369,49 @@ router.post(
   }
 );
 
+// DELETE /api/projects/:projectId/members/invites/:email
+// SPRINT 3 - Cancel a pending or expired invitation (Owners and permitted Project Managers).
+router.delete(
+  '/invites/:email',
+  requirePermission('invite_members'),
+  async (req, res, next) => {
+    try {
+      const email = normaliseEmail(req.params.email);
+      const existing = (req.project.inviteDetails || []).find(
+        (invitation) => invitation.email === email
+      );
+      const inLegacyList = (req.project.invites || []).includes(email);
+
+      if (!existing && !inLegacyList) {
+        return sendError(res, 404, 'Invitation not found.');
+      }
+
+      if (existing && !canManageRole(req.currentMember, existing.role)) {
+        return sendError(
+          res,
+          403,
+          'You do not have permission to cancel this invitation.'
+        );
+      }
+
+      req.project.invites = (req.project.invites || []).filter(
+        (item) => item !== email
+      );
+      req.project.inviteDetails = (req.project.inviteDetails || []).filter(
+        (item) => item.email !== email
+      );
+      await req.project.save();
+
+      res.json({
+        ok: true,
+        data: { cancelled: true, email },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // GET /api/projects/:projectId/members/:memberId/tasks
 // SPRINT 3 - Protect access to member task information.
 router.get(

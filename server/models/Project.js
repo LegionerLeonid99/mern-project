@@ -150,7 +150,9 @@ projectSchema.methods.archive = function () {
 };
 
 // Brings an archived project back. It goes to the given place in the list (the bottom).
+// A project that is not archived is left alone, so it cannot be moved by mistake.
 projectSchema.methods.restore = function (order) {
+  if (!this.archived) return;
   this.archived = false;
   this.archivedAt = null;
   this.order = order;

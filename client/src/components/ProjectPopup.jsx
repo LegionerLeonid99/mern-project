@@ -148,7 +148,7 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
                 Delete
               </button>
               <span id={`delete-rule-${project.id}`} className="text-xs leading-snug text-[var(--text)]">
-                (all tasks must be finished or no team members present)
+                (all tasks must be finished, or you must be the only member)
               </span>
             </p>
           </div>
@@ -166,7 +166,8 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
         <nav aria-label="Project pages" className="mt-5 flex flex-wrap gap-4 border-t border-[var(--border)] pt-3 text-xs">
           <a href="#kanban" onClick={() => onEnter(project.id, false)} className={focusRing}>Board</a>
           <a href="#members" onClick={() => onEnter(project.id, false)} className={focusRing}>Members</a>
-          <a href="#archived" onClick={() => onEnter(project.id, false)} className={focusRing}>Archived</a>
+          <a href="#prompts" onClick={() => onEnter(project.id, false)} className={focusRing}>Prompt Library</a>
+          <a href="#taskarchive" onClick={() => onEnter(project.id, false)} className={focusRing}>Archived tasks</a>
           <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Items</a>
           <a href="#tasksdone" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Done</a>
         </nav>
