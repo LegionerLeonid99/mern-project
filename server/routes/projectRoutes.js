@@ -133,9 +133,22 @@ function checkProjectText(name, description) {
   return '';
 }
 
+<<<<<<< HEAD
 // GET /api/projects : my non-archived projects (the ones I am a member of) in their saved order
 router.get('/', async (req, res) => {
   const projects = await Project.find({ archived: { $ne: true }, 'members.email': userEmail(req) }).sort({
+=======
+// GET /api/projects : non-archived projects the acting user is a member of,
+// in their saved order. Scoped to membership (not the whole workspace) so a
+// new account with no projects yet sees an empty list, and signing up only
+// shows what you've actually created or been invited into — not everyone
+// else's work. Uses the members.email index already on the schema.
+router.get('/', async (req, res) => {
+  const projects = await Project.find({
+    archived: { $ne: true },
+    'members.email': userEmail(req),
+  }).sort({
+>>>>>>> origin/development
     order: 1,
     createdAt: 1,
   });
@@ -143,9 +156,13 @@ router.get('/', async (req, res) => {
   res.json({ ok: true, data: projects.map((p) => formatProject(p, counts.get(String(p._id)))) });
 });
 
-// GET /api/projects/archived : my archived projects, newest archived first
+// GET /api/projects/archived : archived projects the acting user is a
+// member of, newest archived first. Same membership scoping as GET /.
 router.get('/archived', async (req, res) => {
-  const projects = await Project.find({ archived: true, 'members.email': userEmail(req) }).sort({
+  const projects = await Project.find({
+    archived: true,
+    'members.email': userEmail(req),
+  }).sort({
     archivedAt: -1,
   });
   const counts = await getTaskCounts(projects);

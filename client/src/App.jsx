@@ -7,6 +7,7 @@ import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
 import KanbanDemo from './pages/KanbanDemo'
+import { PersonalCalendar } from './pages/KanbanPage'
 import Login from './pages/Login'
 import Members from './pages/Members'
 import Preferences from './pages/Preferences'
@@ -37,6 +38,7 @@ const pages = {
   allprompts: AllPrompts,
   taskarchive: TaskArchive,
   kanban: KanbanDemo,
+  personalcalendar: PersonalCalendar,
   members: Members,
   invitations: Invitations,
   activity: Activity,
@@ -48,6 +50,7 @@ const pages = {
 
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
 const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'members', 'invitations', 'activity'])
+const selfPaddedPages = new Set(['home', 'projects', 'archived', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
 
 function resolvePageKey(fallback = 'home') {
   const raw = window.location.hash.slice(1)
@@ -95,7 +98,7 @@ function App() {
         window.location.hash = '#preferences'
       } else if (key === 'n') {
         event.preventDefault()
-        if (window.location.hash.slice(1).toLowerCase() !== 'kanban') {
+        if (resolvePageKey() !== 'kanban') {
           try {
             sessionStorage.setItem('kanban_pending_new_task', '1')
           } catch {

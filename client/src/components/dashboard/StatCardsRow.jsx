@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../../api/auth';
+import { fetchMyTaskStats } from '../../api/dashboard';
 import StatCard from './StatCard';
 import { CheckListIcon, ClockIcon, WarningIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
@@ -18,6 +19,12 @@ function isoOffset(days) {
 
 export default function StatCardsRow() {
   const [liveStats, setLiveStats] = useState(null);
+  // "My tasks" used to just be liveStats.openCount — every open task across
+  // every project this account is a member of, not tasks actually assigned
+  // to this account. GET /api/dashboard/my-tasks filters by assigneeUserId,
+  // so this is kept separate rather than folded into loadStats: a failure
+  // here shouldn't blank out the other three cards, and vice versa.
+  const [myTaskStats, setMyTaskStats] = useState(null);
 
   const loadStats = useCallback(async (signal) => {
     try {
@@ -73,22 +80,57 @@ export default function StatCardsRow() {
     };
   }, [loadStats]);
 
-  const myTasksVal = liveStats ? liveStats.openCount : 5;
-  const myTasksSub = liveStats
-    ? `${liveStats.doneCount} completed across ${liveStats.projectCount} ${liveStats.projectCount === 1 ? 'project' : 'projects'}`
-    : 'Across 3 projects';
-  const dueWeekVal = liveStats ? liveStats.dueWeekCount : 2;
-  const dueWeekSub = liveStats
-    ? liveStats.dueWeekCount > 0
+  const loadMyTaskStats = useCallback(() => {
+    fetchMyTaskStats()
+      .then((data) => setMyTaskStats(data))
+      .catch(() => setMyTaskStats(null));
+  }, []);
+
+  useEffect(() => {
+    loadMyTaskStats();
+    window.addEventListener('projectschange', loadMyTaskStats);
+    window.addEventListener('taskschange', loadMyTaskStats);
+    return () => {
+      window.removeEventListener('projectschange', loadMyTaskStats);
+      window.removeEventListener('taskschange', loadMyTaskStats);
+    };
+  }, [loadMyTaskStats]);
+
+  // Tasks assigned to this account specifically (assigneeUserId match),
+  // not every open task across every project it's a member of — was
+  // previously liveStats.openCount, which counted the whole team's work.
+  const myTasksVal = myTaskStats ? myTaskStats.total : liveStats ? liveStats.openCount : 5;
+  const myTasksSub = myTaskStats
+    ? myTaskStats.projectCount > 0
+      ? `Across ${myTaskStats.projectCount} ${myTaskStats.projectCount === 1 ? 'project' : 'projects'}`
+      : 'Nothing assigned to you yet'
+    : liveStats
+      ? `${liveStats.doneCount} completed across ${liveStats.projectCount} ${liveStats.projectCount === 1 ? 'project' : 'projects'}`
+      : 'Across 3 projects';
+  // Same scoping fix as "My tasks" above: these used to count due/overdue
+  // tasks across every project the account is a member of, not just tasks
+  // assigned to this account. my-tasks already returns both splits, so no
+  // new endpoint is needed here — just reading from myTaskStats instead.
+  const dueWeekVal = myTaskStats ? myTaskStats.dueThisWeek : liveStats ? liveStats.dueWeekCount : 2;
+  const dueWeekSub = myTaskStats
+    ? myTaskStats.dueThisWeek > 0
       ? 'Scheduled in the next 7 days'
       : 'No upcoming deadlines this week'
-    : '1 task due by 3:00 PM today';
-  const overdueVal = liveStats ? liveStats.overdueCount : 1;
-  const overdueSub = liveStats
-    ? liveStats.overdueCount > 0
+    : liveStats
+      ? liveStats.dueWeekCount > 0
+        ? 'Scheduled in the next 7 days'
+        : 'No upcoming deadlines this week'
+      : '1 task due by 3:00 PM today';
+  const overdueVal = myTaskStats ? myTaskStats.overdue : liveStats ? liveStats.overdueCount : 1;
+  const overdueSub = myTaskStats
+    ? myTaskStats.overdue > 0
       ? 'Past due date'
       : 'All tasks on schedule'
-    : 'From Project Alpha';
+    : liveStats
+      ? liveStats.overdueCount > 0
+        ? 'Past due date'
+        : 'All tasks on schedule'
+      : 'From Project Alpha';
   const projectsVal = liveStats ? liveStats.projectCount : 4;
   const projectsSub = liveStats
     ? `Active: ${liveStats.firstProjectName}`
@@ -97,25 +139,33 @@ export default function StatCardsRow() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
       <StatCard
-        href="#tasksitems"
+        href="#tasksitems?mine=1"
         ariaLabel={`Open your task list, ${myTasksVal} open tasks`}
         icon={<CheckListIcon size={12} />}
-        pillLabel={liveStats ? `${liveStats.doneCount} done` : '+2 this week'}
+        pillLabel={
+          myTaskStats
+            ? myTaskStats.overdue > 0
+              ? `${myTaskStats.overdue} overdue`
+              : myTaskStats.dueThisWeek > 0
+                ? `${myTaskStats.dueThisWeek} due this week`
+                : 'All caught up'
+            : '+2 this week'
+        }
         label="My tasks"
         value={myTasksVal}
         subtitle={myTasksSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=soon"
         ariaLabel={`Open tasks due this week, ${dueWeekVal} tasks`}
         icon={<ClockIcon size={12} />}
-        pillLabel={liveStats ? 'Next 7 days' : 'Next due tomorrow'}
+        pillLabel={myTaskStats || liveStats ? 'Next 7 days' : 'Next due tomorrow'}
         label="Due this week"
         value={dueWeekVal}
         subtitle={dueWeekSub}
       />
       <StatCard
-        href="#tasksdue"
+        href="#tasksdue?mine=1&due=overdue"
         ariaLabel={`Open overdue tasks, ${overdueVal} tasks`}
         icon={<WarningIcon size={12} />}
         pillLabel={overdueVal > 0 ? 'Needs attention' : 'On track'}

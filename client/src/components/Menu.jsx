@@ -121,11 +121,6 @@ const logOutIcon = (
     </svg>
 );
 
-const FALLBACK_PROJECTS = [
-    { id: "project-a", name: "Project A", badge: "A" },
-    { id: "project-b", name: "Project B", badge: "B" },
-];
-
 const dashboardNavItems = [
     { id: "kanban", hash: "#kanban", label: "Kanban Board", icon: projectBoardIcon },
     { id: "tasksitems", hash: "#tasksitems", label: "Tasks Items", icon: tasksItemsIcon },
@@ -134,13 +129,13 @@ const dashboardNavItems = [
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
-    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    { id: "calendar", hash: "#personalcalendar", label: "Calendar", icon: calendarIcon },
 ];
 
 const projectNavItems = [
     { id: "home", hash: "#kanban", label: "Home", icon: homeIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
-    { id: "calendar", hash: "#tasksdue", label: "Calendar", icon: calendarIcon },
+    { id: "calendar", hash: "#kanban?view=calendar", label: "Calendar", icon: calendarIcon },
 ];
 
 const HASH_TO_ACTIVE = {
@@ -158,12 +153,13 @@ const HASH_TO_ACTIVE = {
     invitations: "invitations",
     activity: "activity",
     tasksdue: "calendar",
+    personalcalendar: "calendar",
     preferences: "preferences",
 };
 
 function getHashKey() {
     if (typeof window === "undefined") return "";
-    return window.location.hash.slice(1).toLowerCase();
+    return window.location.hash.slice(1).split("?")[0].toLowerCase();
 }
 
 // "Rhys Meredith" -> "RM" (for the small avatar in the sidebar footer)
@@ -181,7 +177,11 @@ function Menu() {
     const [active, setActive] = useState(() => HASH_TO_ACTIVE[getHashKey()] || "home");
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
-    const [allProjects, setAllProjects] = useState(FALLBACK_PROJECTS);
+    // GET /api/projects now returns only this account's own projects, so an
+    // empty list here genuinely means "no projects yet" rather than a
+    // loading state — starts empty rather than showing placeholder demo
+    // projects while the real list loads.
+    const [allProjects, setAllProjects] = useState([]);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
     const [projectTab, setProjectTab] = useState("home");
@@ -198,7 +198,9 @@ function Menu() {
                 signal,
             });
             const json = await response.json();
-            if (response.ok && json.ok && Array.isArray(json.data) && json.data.length > 0) {
+            if (response.ok && json.ok && Array.isArray(json.data)) {
+                // An empty array here is a real answer (this account has no
+                // projects yet), not a sign to fall back to demo data.
                 setAllProjects(
                     json.data.map((p) => ({
                         id: p.id,
@@ -208,12 +210,11 @@ function Menu() {
                         createdAt: p.createdAt,
                     }))
                 );
-            } else if (response.ok && json.ok && Array.isArray(json.data) && json.data.length === 0) {
-                setAllProjects(FALLBACK_PROJECTS);
             }
         } catch (err) {
             if (err.name !== "AbortError") {
-                // keep fallback list if server is offline
+                // Server offline or unreachable: keep whatever list is
+                // already showing rather than guess with demo data.
             }
         }
     }, []);
@@ -242,12 +243,15 @@ function Menu() {
                 key === "" ||
                 key === "home" ||
                 key === "preferences" ||
+                key === "personalcalendar" ||
                 key === "invitations" ||
                 key === "activity"
             ) {
                 setSelectedProject(null);
             } else if (key === "kanban") {
-                setProjectTab("home");
+                const query = window.location.hash.split("?")[1];
+                const view = new URLSearchParams(query).get("view");
+                setProjectTab(view === "calendar" ? "calendar" : "home");
             } else if (key === "members") {
                 setProjectTab("members");
             } else if (key === "tasksdue") {
@@ -297,6 +301,9 @@ function Menu() {
 
     const navigateProjectItem = (item) => {
         setProjectTab(item.id);
+        if (item.id === "calendar" && selectedProject) {
+            recordProjectVisit(selectedProject.id, selectedProject.name);
+        }
         window.location.assign(item.hash);
     };
 
@@ -544,17 +551,23 @@ function Menu() {
 
                             {projectsOpen && (
                                 <div className="py-0.5">
-                                    {projectsList.map((project) => (
-                                        <button
-                                            key={project.id}
-                                            type="button"
-                                            onClick={() => selectProject(project)}
-                                            className="flex min-h-9 w-full items-center gap-2.5 py-2 pr-3 pl-9 text-left text-sm font-[450] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                        >
-                                            {projectBoardIcon}
-                                            <span className="truncate">{project.name}</span>
-                                        </button>
-                                    ))}
+                                    {projectsList.length === 0 ? (
+                                        <p className="px-3 pl-9 py-1.5 text-left text-xs text-[var(--text)]">
+                                            No projects yet
+                                        </p>
+                                    ) : (
+                                        projectsList.map((project) => (
+                                            <button
+                                                key={project.id}
+                                                type="button"
+                                                onClick={() => selectProject(project)}
+                                                className="flex min-h-9 w-full items-center gap-2.5 py-2 pr-3 pl-9 text-left text-sm font-[450] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                            >
+                                                {projectBoardIcon}
+                                                <span className="truncate">{project.name}</span>
+                                            </button>
+                                        ))
+                                    )}
                                 </div>
                             )}
                         </div>

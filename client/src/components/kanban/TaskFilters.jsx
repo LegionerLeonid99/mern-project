@@ -1,14 +1,14 @@
-import { EMPTY_FILTERS } from '../../utils/kanban.js';
+import { EMPTY_FILTERS, TASK_PRIORITIES } from '../../utils/kanban.js';
+import { hasTaskFilters } from '../../utils/taskFilters.js';
 const control =
   'min-h-11 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2 text-sm';
-export default function TaskFilters({ filters, members, onChange }) {
-  const hasFilters =
-    filters.search || filters.assignee !== '*' || filters.type !== 'all' || filters.overdue;
+export default function TaskFilters({ filters, members = [], projects, onChange }) {
+  const scope = projects ? 'project' : 'assignee';
   return (
     <fieldset
       role="search"
       aria-label="Find tasks"
-      className="task-filters mb-4 min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-4 disabled:opacity-50"
+      className={`task-filters mb-4 min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-4 disabled:opacity-50 ${projects ? '' : 'task-filters-with-priority'}`}
     >
       <label className="min-w-0 text-xs text-[var(--text)]">
         Search task titles
@@ -21,17 +21,17 @@ export default function TaskFilters({ filters, members, onChange }) {
         />
       </label>
       <label className="min-w-0 text-xs text-[var(--text)]">
-        Assignee
+        {projects ? 'Project' : 'Assignee'}
         <select
-          value={filters.assignee}
-          onChange={(event) => onChange({ ...filters, assignee: event.target.value })}
+          value={filters[scope]}
+          onChange={(event) => onChange({ ...filters, [scope]: event.target.value })}
           className={`${control} mt-1 block w-full min-w-0 text-[var(--text-h)]`}
         >
-          <option value="*">All members</option>
-          <option value="">Unassigned</option>
-          {members.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.name}
+          <option value="*">{projects ? 'All projects' : 'All members'}</option>
+          {!projects && <option value="">Unassigned</option>}
+          {(projects ?? members).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
             </option>
           ))}
         </select>
@@ -48,18 +48,36 @@ export default function TaskFilters({ filters, members, onChange }) {
           <option value="feature">Feature</option>
         </select>
       </label>
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={filters.overdue}
-          onChange={(event) => onChange({ ...filters, overdue: event.target.checked })}
-          className="h-4 w-4 accent-[var(--accent)]"
-        />
-        Overdue only
+      {!projects && (
+        <label className="min-w-0 text-xs text-[var(--text)]">
+          Priority
+          <select
+            value={filters.priority}
+            onChange={(event) => onChange({ ...filters, priority: event.target.value })}
+            className={`${control} mt-1 block w-full min-w-0 text-[var(--text-h)]`}
+          >
+            <option value="all">All priorities</option>
+            {TASK_PRIORITIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="min-w-0 text-xs text-[var(--text)]">
+        Due date
+        <select
+          value={filters.due}
+          onChange={(event) => onChange({ ...filters, due: event.target.value })}
+          className={`${control} mt-1 block w-full min-w-0 text-[var(--text-h)]`}
+        >
+          <option value="all">All dates</option>
+          <option value="overdue">Overdue</option>
+          <option value="today">Due today</option>
+          <option value="soon">Due soon</option>
+          <option value="undated">No due date</option>
+        </select>
       </label>
       <button
         type="button"
-        disabled={!hasFilters}
+        disabled={!hasTaskFilters(filters)}
         onClick={() => onChange(EMPTY_FILTERS)}
         className={`${control} whitespace-nowrap disabled:opacity-40`}
       >
