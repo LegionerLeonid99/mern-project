@@ -8,7 +8,7 @@ import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
 import FirstTimeDashboard from './FirstTimeDashboard';
-import { getSessionIdentity } from '../../utils/preferences';
+import { useUserProfile } from '../../utils/preferences';
 import { api as fetchProjects } from '../../api/projects';
 import { fetchMyInvitations } from '../../api/dashboard';
 
@@ -30,79 +30,61 @@ import { fetchMyInvitations } from '../../api/dashboard';
  * "Active projects" stat card.
  */
 export default function MainContent() {
-  // Greet the signed-in account (or the locally saved profile name).
-  const identity = getSessionIdentity();
-  const greetingName = (identity?.name || 'there').trim().split(/\s+/)[0];
+  // Reactively greet the signed-in account so user swaps update the banner live.
+  const [profile] = useUserProfile();
+  const displayName = profile?.name && profile.name !== 'Guest' ? profile.name : 'there';
+  const greetingName = displayName.trim().split(/\s+/)[0];
   const [invitationsDismissed, setInvitationsDismissed] = useState(false);
-  // Real pending-invitation count from GET /api/dashboard/my-invitations
-  // (was previously hardcoded to 2 regardless of the signed-in account).
+  // Real pending-invitation count from GET /api/dashboard/my-invitations.
   const [invitationCount, setInvitationCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    fetchMyInvitations()
-      .then((data) => {
-        if (!cancelled) setInvitationCount(Array.isArray(data) ? data.length : 0);
-      })
-      .catch(() => {
-        // Signed out, or server unreachable — treat as "nothing to show"
-        // rather than surfacing an error pill on the dashboard.
-        if (!cancelled) setInvitationCount(0);
-      });
+    const loadInvites = () => {
+      fetchMyInvitations()
+        .then((data) => {
+          if (!cancelled) setInvitationCount(Array.isArray(data) ? data.length : 0);
+        })
+        .catch(() => {
+          if (!cancelled) setInvitationCount(0);
+        });
+    };
+    loadInvites();
+    window.addEventListener('sessionchange', loadInvites);
     return () => {
       cancelled = true;
+      window.removeEventListener('sessionchange', loadInvites);
     };
   }, []);
 
-  // Whether the signed-in user has any projects yet. null while we don't
-  // know yet (still loading, or the request failed before resolving).
-  // Previously this fell through to the normal (projects-filled)
-  // dashboard while loading, on the theory that most visits are
-  // returning users — but that meant a genuinely new account saw a
-  // flash of fake-looking populated widgets (stat cards, invitations
-  // count, project progress bars) before flipping to FirstTimeDashboard
-  // a moment later. Rendering a lightweight loading state instead avoids
-  // that flash in both directions.
   const [hasProjects, setHasProjects] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
 
     const checkProjects = () => {
-      // GET /api/projects is scoped server-side to projects the signed-in
-      // user is a member of (see server/routes/projectRoutes.js), so an
-      // empty list here genuinely means this account has no projects yet.
       fetchProjects()
         .then((projects) => {
           if (!cancelled) setHasProjects(Array.isArray(projects) && projects.length > 0);
         })
         .catch(() => {
-          // Can't tell either way (signed out, server unreachable) — fall
-          // back to the normal dashboard rather than block on an error.
           if (!cancelled) setHasProjects(true);
         });
     };
 
     checkProjects();
-    // FirstTimeDashboard (and the Projects page) dispatch this after a
-    // successful create, so the dashboard can switch away from the empty
-    // state without needing a full page reload.
     window.addEventListener('projectschange', checkProjects);
+    window.addEventListener('sessionchange', checkProjects);
     return () => {
       cancelled = true;
       window.removeEventListener('projectschange', checkProjects);
+      window.removeEventListener('sessionchange', checkProjects);
     };
   }, []);
 
   if (hasProjects === null) {
     return (
       <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
-        {/* Explicit neutral "Welcome" rather than letting this fall back to
-            WelcomeStrip's own default ("Welcome back") — without this, a
-            brand-new account saw "Welcome back" flash here for a moment
-            before flipping to FirstTimeDashboard's "Welcome" once
-            hasProjects resolved to false, which read as the wrong
-            (returning-user) dashboard appearing first. */}
         <WelcomeStrip greeting="Welcome" userName={greetingName} statusLine="Loading your dashboard…" />
         <div
           role="status"
@@ -145,8 +127,10 @@ export default function MainContent() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
           <StatCardsRow />
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, alignItems: 'stretch' }}>
-            <div style={{ gridColumn: 'span 3', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {/* Responsive grid: stacked single column on mobile, 3+1 split at lg
+              (lg matches StatCardsRow's 4-column breakpoint so card edges align). */}
+          <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-4">
+            <div className="flex min-w-0 flex-col gap-6 lg:col-span-3">
               <ForYouSection />
               <RecentActivity
                 onSeeAllClick={(e) => {
@@ -156,7 +140,7 @@ export default function MainContent() {
               />
             </div>
 
-            <div style={{ gridColumn: 'span 1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
+            <div className="flex min-w-0 flex-col gap-6 lg:col-span-1">
               <AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();

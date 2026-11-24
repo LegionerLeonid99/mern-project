@@ -1,6 +1,17 @@
-// server/tests/project.test.js
-// Unit tests for the Project model's rules. They need no database.
-// Run with: npm test (inside the server folder)
+/**
+ * server/tests/project.test.js — unit tests for the Project model's rules
+ * (task stats, delete rule, validation, roles, archive/restore, lastVisitedAt).
+ * Documents are built in memory with `new Project({...})` and `validate()` —
+ * no MongoDB connection is needed. Uses the built-in node:test runner.
+ * Run from server/ with: node --test tests/project.test.js (or npm test).
+ *
+ * Original note (from the author): Unit tests for the Project model's rules.
+ * They need no database.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Gustas Jarusevicius on 2026-11-15 (origin branch project-management, commit "test(projects): add unit tests for task numbers and delete rule")
+ * Contributors: Gustas Jarusevicius (5), daniil osadcenco (1), c24059454 (1) | total commits: 7
+ */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -74,6 +85,8 @@ test('getTaskStats and canBeDeleted: can use real counts passed in', () => {
   assert.equal(project.canBeDeleted(counts), false);
 });
 
+// Roles acceptance test — added by Gustas Jarusevicius, 2026-11-19
+// ("test(projects): check saved member roles and rewrite member tests with supertest").
 test('validation: roles the team already saved are accepted, unknown roles are rejected', async () => {
   // These roles are in the shared database, so saving such a project must not fail.
   for (const role of ['owner', 'admin', 'developer', 'observer', 'designer', 'tester', 'member']) {
@@ -85,6 +98,8 @@ test('validation: roles the team already saved are accepted, unknown roles are r
   );
 });
 
+// lastVisitedAt / archive / restore tests — added by Gustas Jarusevicius, 2026-11-20
+// ("feat(projects): save last visited time and let projects be archived and restored").
 test('lastVisitedAt: a new project has never been visited', () => {
   assert.equal(makeProject({}).lastVisitedAt, null);
 });

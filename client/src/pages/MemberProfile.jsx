@@ -1,8 +1,43 @@
 
+/**
+ * client/src/pages/MemberProfile.jsx
+ *
+ * Member profile detail view reached from the Members page (client/src/pages/Members.jsx).
+ * Displays member identity (avatar, name, role badge, username, email), membership metadata
+ * (joined date, last activity), and a filterable list of Kanban tasks assigned to the member.
+ * Calls GET /api/projects/:projectId/members/:memberId (member details) and
+ * GET /api/projects/:projectId/members/:memberId/tasks (assigned tasks) via the parent page.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Aiysha Asif on 2026-11-17 (origin branch members-page, commit "feat: complete members and member profile page")
+ * Contributors:
+ *   - Aiysha Asif (2 commits)
+ *   - c24059454 (1 commit)
+ *   - c24059454 (1 commit)
+ * Commit history:
+ *   2026-11-20 c24059454: Merge origin/members-page-S2-aiysha into Daniil-Sprint2
+ *   2026-11-19 Aiysha Asif: Complete Members backend and Member Profile integration
+ *   2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
+ *   2026-11-17 Aiysha Asif: feat: complete members and member profile page
+ */
+
 import { useState } from 'react'
 import MemberRoleBadge from '../components/members/MemberRoleBadge'
 import '../styles/MemberProfile.css'
 
+/**
+ * MemberProfile — renders the member detail view for a single project member.
+ *
+ * @param {Object} props - Component props passed from Members.jsx
+ * @param {Object} props.member - Member document from GET /api/projects/:projectId/members/:memberId
+ *   Contains: _id, name, email, username, role, joinedAt, lastActivityAt, avatarUrl
+ * @param {Array} props.tasks - Array of KanbanTask objects from GET /api/projects/:projectId/members/:memberId/tasks
+ *   Each task has: id/_id, title/name, description, status, assignee, projectId, createdAt, updatedAt
+ * @param {Function} props.onBack - Callback to navigate back to the Members page (#members)
+ * @param {string} props.projectName - Display name of the current project (for breadcrumb)
+ * @param {string} props.tasksWarning - Optional warning message from backend if task data is unavailable
+ * @returns {JSX.Element|null} Member profile page or null if member prop is missing
+ */
 function MemberProfile({
   member,
   tasks = [],
@@ -10,11 +45,15 @@ function MemberProfile({
   projectName = 'Selected project',
   tasksWarning = '',
 }) {
+  // Status filter state — controls which assigned tasks are shown
+  // Default 'All tasks' shows every task; other options match Kanban board columns
   const [statusFilter, setStatusFilter] = useState('All tasks')
 
+  // Guard: if no member data (e.g. race condition on route change), render nothing
   if (!member) return null
 
-  // Get the member's initials
+  // Get the member's initials for the avatar fallback
+  // Splits name on whitespace, takes first letter of first two parts, uppercases
   const initials = (member.name || '?')
     .trim()
     .split(/\s+/)
@@ -23,10 +62,18 @@ function MemberProfile({
     .slice(0, 2)
     .toUpperCase()
 
-  // Tasks are already filtered for this member by the backend.
+  // Tasks are already filtered for this member by the backend (GET /members/:memberId/tasks)
+  // No additional client-side filtering by assignee needed
   const memberTasks = tasks
 
-  // Format task statuses for filtering
+  /**
+   * Normalizes a task's status string for consistent filtering.
+   * Backend may return statuses like 'to_do', 'in-progress', 'in_review', 'done', 'completed'.
+   * This converts to lowercase, replaces underscores/hyphens with spaces, trims.
+   *
+   * @param {Object} task - KanbanTask object
+   * @returns {string} Normalized status string (e.g. 'to do', 'in progress', 'review', 'done')
+   */
   function getStatus(task) {
     return String(task.status || '')
       .toLowerCase()
@@ -35,6 +82,7 @@ function MemberProfile({
   }
 
   // Filter assigned tasks using the Kanban board statuses
+  // Matches the four Kanban columns: To Do, In Progress, Review, Done
   const filteredTasks = memberTasks.filter((task) => {
     if (statusFilter === 'All tasks') {
       return true
@@ -42,6 +90,7 @@ function MemberProfile({
 
     const taskStatus = getStatus(task)
 
+    // Complete Members backend and Member Profile integration — added by Aiysha Asif, 2026-11-19
     if (statusFilter === 'To Do') {
       return ['todo', 'to do'].includes(taskStatus)
     }
@@ -65,7 +114,13 @@ function MemberProfile({
     return false
   })
 
-  // Format dates received from MongoDB
+  /**
+   * Formats a date value (ISO string, Date object, or timestamp) to 'DD MMM YYYY' (en-GB).
+   * Returns 'Not available' for falsy values; returns raw string if parsing yields invalid date.
+   *
+   * @param {string|Date|number|null|undefined} value - Date input from MongoDB
+   * @returns {string} Formatted date or fallback string
+   */
   function formatDate(value) {
     if (!value) return 'Not available'
 
@@ -82,6 +137,8 @@ function MemberProfile({
     })
   }
 
+  // Membership dates — prefer direct fields, fall back to formatted alternatives
+  // joined: ISO string from member.joinedAt; lastActivity: from member.lastActivityAt or member.activity
   const joinedDate =
     member.joined || formatDate(member.joinedAt)
 
@@ -96,7 +153,7 @@ function MemberProfile({
     <div className="member-profile-page">
       <div className="member-profile-container">
 
-        {/* Breadcrumb */}
+        {/* ---- Section: Breadcrumb ---- */}
         <nav
           className="member-profile-breadcrumb"
           aria-label="Breadcrumb"
@@ -110,6 +167,7 @@ function MemberProfile({
             /
           </span>
 
+          {/* Current project name (clickable in Members.jsx but static here) */}
           <span>{projectName}</span>
 
           <span
@@ -119,6 +177,7 @@ function MemberProfile({
             /
           </span>
 
+          {/* Back button to Members page — uses button for keyboard accessibility */}
           <button
             type="button"
             className="member-profile-breadcrumb-link"
@@ -134,6 +193,7 @@ function MemberProfile({
             /
           </span>
 
+          {/* Current page indicator — aria-current="page" for screen readers */}
           <span
             className="member-profile-breadcrumb-current"
             aria-current="page"
@@ -142,11 +202,11 @@ function MemberProfile({
           </span>
         </nav>
 
-        {/* Member information */}
+        {/* ---- Section: Member Information Card ---- */}
         <section className="member-profile-info">
           <div className="member-profile-identity">
 
-            {/* Member avatar */}
+            {/* Member avatar — decorative, initials only (no image upload yet) */}
             <div
               className="member-profile-avatar"
               aria-hidden="true"
@@ -154,13 +214,15 @@ function MemberProfile({
               {initials}
             </div>
 
-            {/* Member details */}
+            {/* Member details — name, role badge, username, email */}
             <div className="member-profile-main-details">
               <h1 className="member-profile-name">
                 {member.name}
               </h1>
 
+              {/* Role badge + optional username */}
               <div className="member-profile-role-line">
+                {/* MemberRoleBadge renders semantic role lozenge (Owner/Admin/Member/Viewer) */}
                 <MemberRoleBadge role={member.role} />
 
                 {member.username && (
@@ -170,6 +232,7 @@ function MemberProfile({
                 )}
               </div>
 
+              {/* Email with envelope icon — icon is decorative (aria-hidden) */}
               <div className="member-profile-email">
                 <svg
                   width="17"
@@ -195,7 +258,7 @@ function MemberProfile({
             </div>
           </div>
 
-          {/* Membership details */}
+          {/* Membership metadata — joined date and last activity */}
           <div className="member-profile-meta">
             <p>
               <span>Joined:</span>{' '}
@@ -213,7 +276,7 @@ function MemberProfile({
           </div>
         </section>
 
-        {/* Assigned tasks */}
+        {/* ---- Section: Assigned Tasks ---- */}
         <section className="member-profile-tasks">
           <div className="member-profile-tasks-header">
             <div>
@@ -226,7 +289,7 @@ function MemberProfile({
               </p>
             </div>
 
-            {/* Task status filter - matches Kanban board */}
+            {/* Task status filter — matches Kanban board columns */}
             <div className="member-profile-filter">
               <label htmlFor="member-task-status">
                 Status
@@ -248,7 +311,7 @@ function MemberProfile({
             </div>
           </div>
 
-          {/* Warning from backend if task data is unavailable */}
+          {/* Warning from backend if task data is unavailable (e.g. auth issue) */}
           {tasksWarning && (
             <p
               role="status"
@@ -258,7 +321,7 @@ function MemberProfile({
             </p>
           )}
 
-          {/* Task list or empty message */}
+          {/* Task list or empty state */}
           {filteredTasks.length === 0 ? (
             <div className="member-profile-empty">
               <h3>

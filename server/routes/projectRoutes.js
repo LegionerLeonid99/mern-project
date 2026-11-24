@@ -279,6 +279,16 @@ router.get('/archived', async (req, res) => {
   });
 });
 
+// GET /api/projects/onboarding : returns whether the signed-in user belongs to any active project.
+// Used by the new-user setup prompt (#setup / #home / #projects / #kanban).
+router.get('/onboarding', async (req, res) => {
+  const ownProjectCount = await Project.countDocuments({
+    archived: { $ne: true },
+    ...myMembershipFilter(req),
+  });
+  res.json({ ok: true, data: { needsSetup: ownProjectCount === 0, ownProjectCount } });
+});
+
 // POST /api/projects : create a project with the creator as owner and secure invitation tokens.
 router.post('/', async (req, res) => {
   const { name, description, invites } = req.body;

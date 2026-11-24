@@ -202,6 +202,16 @@ async function getWorkspaceSnapshot(user) {
   };
 }
 
+// GET /api/users — public list of database users for task assignee pickers.
+// Returns only safe fields via User.toPublic() (never passwordHash or reset tokens).
+app.get('/api/users', async (req, res) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ ok: false, error: 'Database is unavailable.' });
+  }
+  const users = await User.find().sort({ name: 1, email: 1 });
+  res.json({ ok: true, data: users.map((u) => u.toPublic()) });
+});
+
 // SPRINT 3 - Protect all global task endpoints.
 app.use('/api/tasks', requireAuth);
 

@@ -114,11 +114,12 @@ export default function StatCardsRow() {
 
     window.addEventListener('projectschange', onRefresh);
     window.addEventListener('taskschange', onRefresh);
-
+    window.addEventListener('sessionchange', onRefresh);
     return () => {
       controller.abort();
       window.removeEventListener('projectschange', onRefresh);
       window.removeEventListener('taskschange', onRefresh);
+      window.removeEventListener('sessionchange', onRefresh);
     };
   }, [loadStats, loadMyTaskStats]);
 
@@ -160,8 +161,10 @@ export default function StatCardsRow() {
         ? `Active: ${liveStats.firstProjectName}`
         : 'No projects yet';
 
+  // 1 col on phones, 2 up to sm, and the full 4-col row from lg (matches
+  // MainContent's lg split so the card edges line up with the panels below).
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
         href="#tasksitems?mine=1"
         ariaLabel={`Open your task list, ${myTasksVal} open tasks`}

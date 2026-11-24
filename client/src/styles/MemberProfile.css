@@ -1,6 +1,25 @@
 
+/**
+ * client/src/styles/MemberProfile.css
+ *
+ * Styles for the Member Profile detail page (client/src/pages/MemberProfile.jsx).
+ * Covers: page layout, breadcrumb navigation, member info card (avatar, name, role badge,
+ * username, email, joined date, last activity), assigned tasks card with status filter,
+ * empty state, task list cards, and responsive breakpoints at 768px and 480px.
+ * Uses CSS custom properties from src/index.css (--bg, --code-bg, --border, --text,
+ * --text-h, --accent, --accent-bg, --accent-border) for theming.
+ *
+ * Authorship (from git history across all team branches):
+ * Created by Aiysha Asif on 2026-11-17 (origin branch members-page, commit "feat: complete members and member profile page")
+ * Contributors:
+ *   - Aiysha Asif (2 commits)
+ * Commit history:
+ *   2026-11-19 Aiysha Asif: Complete Members backend and Member Profile integration
+ *   2026-11-17 Aiysha Asif: feat: complete members and member profile page
+ */
+
 /* =========================================
-   MEMBER PROFILE PAGE
+   MEMBER PROFILE PAGE — ROOT LAYOUT
    ========================================= */
 
 .member-profile-page {
@@ -14,14 +33,14 @@
   box-sizing: border-box;
 }
 
+/* Ensure all descendants use border-box for predictable sizing */
 .member-profile-page *,
 .member-profile-page *::before,
 .member-profile-page *::after {
   box-sizing: border-box;
 }
 
-/* Main container */
-
+/* Main container — centers content with max-width constraint */
 .member-profile-page .member-profile-container {
   width: 100%;
   max-width: 1200px;
@@ -31,7 +50,7 @@
 }
 
 /* =========================================
-   BREADCRUMB
+   BREADCRUMB NAVIGATION
    ========================================= */
 
 .member-profile-page .member-profile-breadcrumb {
@@ -48,10 +67,12 @@
   text-align: left;
 }
 
+/* Slash separators between breadcrumb items — hidden from screen readers */
 .member-profile-page .member-profile-breadcrumb-divider {
   color: var(--text, #94a3b8);
 }
 
+/* Breadcrumb links (Projects, Members) — button styled as link for keyboard access */
 .member-profile-page .member-profile-breadcrumb-link {
   display: inline;
   width: auto;
@@ -71,17 +92,20 @@
   cursor: pointer;
 }
 
+/* Hover: accent color + underline */
 .member-profile-page .member-profile-breadcrumb-link:hover {
   color: var(--accent, #166534);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
+/* Focus-visible: accent outline for keyboard navigation */
 .member-profile-page .member-profile-breadcrumb-link:focus-visible {
   outline: 2px solid var(--accent, #166534);
   outline-offset: 3px;
 }
 
+/* Current page indicator — bold, high contrast, aria-current="page" in JSX */
 .member-profile-page .member-profile-breadcrumb-current {
   color: var(--text-h, #111827);
   font-weight: 600;
@@ -99,7 +123,7 @@
   background-color: var(--bg, #ffffff);
 }
 
-/* Avatar and member details */
+/* ---- Avatar and member details row ---- */
 
 .member-profile-page .member-profile-identity {
   display: flex;
@@ -109,6 +133,7 @@
   width: 100%;
 }
 
+/* Circular avatar with initials — decorative (aria-hidden in JSX) */
 .member-profile-page .member-profile-avatar {
   display: flex;
   align-items: center;
@@ -125,6 +150,7 @@
   font-weight: 600;
 }
 
+/* Right column: name, role line, email */
 .member-profile-page .member-profile-main-details {
   display: flex;
   flex-direction: column;
@@ -133,6 +159,7 @@
   min-width: 0;
 }
 
+/* Member name — largest heading in the card */
 .member-profile-page .member-profile-name {
   margin: 0;
   padding: 0;
@@ -145,7 +172,7 @@
   text-align: left;
 }
 
-/* Role and username */
+/* ---- Role badge + username row ---- */
 
 .member-profile-page .member-profile-role-line {
   display: flex;
@@ -155,12 +182,13 @@
   gap: 12px;
 }
 
+/* Username (@handle) — muted text color */
 .member-profile-page .member-profile-username {
   color: var(--text, #64748b);
   font-size: 14px;
 }
 
-/* Email */
+/* ---- Email row with envelope icon ---- */
 
 .member-profile-page .member-profile-email {
   display: flex;
@@ -171,13 +199,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Inline SVG envelope — fixed size, non-shrinking */
 .member-profile-page .member-profile-email svg {
   width: 17px;
   height: 17px;
   flex-shrink: 0;
 }
 
-/* Joined date and last activity */
+/* ---- Membership metadata (joined date, last activity) ---- */
 
 .member-profile-page .member-profile-meta {
   display: flex;
@@ -214,6 +243,7 @@
   background-color: var(--bg, #ffffff);
 }
 
+/* Header: section title + description on left, status filter on right */
 .member-profile-page .member-profile-tasks-header {
   display: flex;
   align-items: flex-end;
@@ -239,7 +269,7 @@
   font-size: 13px;
 }
 
-/* Task status filter */
+/* ---- Task status filter dropdown ---- */
 
 .member-profile-page .member-profile-filter {
   display: flex;
@@ -266,6 +296,7 @@
   cursor: pointer;
 }
 
+/* Focus-visible: accent outline for keyboard navigation */
 .member-profile-page .member-profile-filter select:focus-visible {
   outline: 2px solid var(--accent, #166534);
   outline-offset: 3px;
@@ -302,7 +333,7 @@
 }
 
 /* =========================================
-   ASSIGNED TASK CARDS
+   ASSIGNED TASK CARDS LIST
    ========================================= */
 
 .member-profile-page .member-profile-task-list {
@@ -311,6 +342,7 @@
   gap: 12px;
 }
 
+/* Individual task card — flex row with content left, status badge right */
 .member-profile-page .member-profile-task-card {
   display: flex;
   align-items: center;
@@ -335,6 +367,7 @@
   font-size: 13px;
 }
 
+/* Status pill — uses accent theme vars for consistent semantic coloring */
 .member-profile-page .member-profile-task-status {
   flex-shrink: 0;
   padding: 6px 12px;
@@ -350,6 +383,7 @@
    RESPONSIVE DESIGN
    ========================================= */
 
+/* Tablet: reduce padding, slightly smaller heading */
 @media (max-width: 768px) {
   .member-profile-page {
     padding: 0 18px 22px;
@@ -365,6 +399,7 @@
   }
 }
 
+/* Mobile: tighter spacing, stacked layouts, smaller avatar */
 @media (max-width: 480px) {
   .member-profile-page {
     padding: 0 14px 18px;
@@ -394,6 +429,7 @@
     font-size: 22px;
   }
 
+  /* Stack meta items vertically */
   .member-profile-page .member-profile-meta {
     flex-direction: column;
     align-items: flex-start;
@@ -405,15 +441,18 @@
     padding: 18px;
   }
 
+  /* Stack header: title above filter */
   .member-profile-page .member-profile-tasks-header {
     flex-direction: column;
     align-items: stretch;
   }
 
+  /* Filter stretches full width, label + select spaced */
   .member-profile-page .member-profile-filter {
     justify-content: space-between;
   }
 
+  /* Stack task card: content above status badge */
   .member-profile-page .member-profile-task-card {
     flex-direction: column;
     align-items: flex-start;

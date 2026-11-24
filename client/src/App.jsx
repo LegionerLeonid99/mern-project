@@ -3,6 +3,7 @@ import Menu from './components/Menu'
 import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
+import UserSwitchOverlay from './components/UserSwitchOverlay'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
@@ -16,6 +17,7 @@ import Prompts from './pages/Prompts'
 import AllPrompts from './pages/AllPrompts'
 import TaskArchive from './pages/TaskArchive'
 import Archived from './pages/Archived'
+import Setup from './pages/Setup'
 import Signup from './pages/Signup'
 import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
@@ -23,6 +25,7 @@ import TasksItems from './pages/TasksItems'
 import ForgotPassword from './pages/ForgotPassword'
 import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
+import { getSession } from './api/auth'
 import { usePreferences } from './utils/preferences'
 
 const pages = {
@@ -37,6 +40,7 @@ const pages = {
   prompts: Prompts,
   allprompts: AllPrompts,
   taskarchive: TaskArchive,
+  setup: Setup,
   kanban: KanbanDemo,
   personalcalendar: PersonalCalendar,
   members: Members,
@@ -51,26 +55,114 @@ const pages = {
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
 const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
 
+// Relative navigation order used to pick the direction of the page-enter
+// transition (index.css kardex-page-in-*): moving to a later entry slides the
+// new page in from the right, an earlier entry from the left. Pages not listed
+// (auth flows) fall back to the neutral forward slide.
+const PAGE_FLOW = ['home', 'projects', 'archived', 'setup', 'kanban', 'members', 'invitations', 'activity', 'tasksitems', 'tasksdone', 'tasksdue', 'preferences']
+
+function pageFlowDirection(prevKey, nextKey) {
+  if (prevKey === nextKey) return 'forward'
+  const prevIdx = PAGE_FLOW.indexOf(prevKey)
+  const nextIdx = PAGE_FLOW.indexOf(nextKey)
+  if (prevIdx === -1 || nextIdx === -1) return 'forward'
+  return nextIdx >= prevIdx ? 'forward' : 'back'
+}
+
+function isAuthenticated() {
+  return Boolean(getSession()?.token)
+}
+
+function getHashKey() {
+  return window.location.hash.slice(1).split('?')[0].toLowerCase()
+}
+
+// Keep protected URL hashes normalized to #login when unauthenticated without
+// altering public auth/callback routes that carry tokens or OAuth errors.
+function ensureAuthenticatedHash() {
+  const key = getHashKey()
+  if (!isAuthenticated() && !chromePages.has(key)) {
+    window.history.replaceState(null, '', '#login')
+  }
+}
+
 function resolvePageKey(fallback = 'home') {
-  const raw = window.location.hash.slice(1)
-  const key = raw.split('?')[0].toLowerCase()
-  if (!key) return fallback in pages ? fallback : 'home'
-  return key in pages ? key : 'home'
+  const key = getHashKey()
+  const resolved = !key ? (fallback in pages ? fallback : 'home') : (key in pages ? key : 'home')
+  if (!chromePages.has(resolved) && !isAuthenticated()) {
+    return 'login'
+  }
+  return resolved
 }
 
 function App() {
   const [prefs] = usePreferences()
   const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
+  const [switchState, setSwitchState] = useState({ phase: 'idle', name: '' })
+
+  // Derived state for the page transition: whenever the resolved route changes we
+  // re-key the wrapper around <Page /> (forcing a fresh mount so the CSS enter
+  // animation replays) and remember the slide direction. Updating state during
+  // render from the previous value is the React-recommended "adjusting state"
+  // pattern — it re-renders before commit, so no frame of the stale page shows.
+  const [pageView, setPageView] = useState(() => ({ key: page, dir: 'forward' }))
+  if (pageView.key !== page) {
+    setPageView({ key: page, dir: pageFlowDirection(pageView.key, page) })
+  }
+  const pageTransitionClass = `kardex-page-in-${pageView.dir}`
 
   useEffect(() => {
-    const onHashChange = () => setPage(resolvePageKey(prefs.defaultLandingPage))
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+    let phaseInTimer = null
+    const onUserSwitch = (event) => {
+      const detail = event?.detail || {}
+      const nextPhase = detail.phase || 'idle'
+      if (phaseInTimer) {
+        window.clearTimeout(phaseInTimer)
+        phaseInTimer = null
+      }
+      setSwitchState({ phase: nextPhase, name: detail.name || '' })
+      if (nextPhase === 'phase-in') {
+        phaseInTimer = window.setTimeout(() => {
+          setSwitchState({ phase: 'idle', name: '' })
+        }, 400)
+      }
+    }
+    window.addEventListener('userswitch', onUserSwitch)
+    return () => {
+      if (phaseInTimer) window.clearTimeout(phaseInTimer)
+      window.removeEventListener('userswitch', onUserSwitch)
+    }
+  }, [])
+
+  useEffect(() => {
+    ensureAuthenticatedHash()
+    const syncPage = () => {
+      ensureAuthenticatedHash()
+      setPage(resolvePageKey(prefs.defaultLandingPage))
+    }
+    const onStorage = (event) => {
+      if (!event.key || event.key === 'g10.session') {
+        syncPage()
+      }
+    }
+    window.addEventListener('hashchange', syncPage)
+    window.addEventListener('sessionchange', syncPage)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('hashchange', syncPage)
+      window.removeEventListener('sessionchange', syncPage)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [prefs.defaultLandingPage])
 
   useEffect(() => {
     if (!prefs.allowShortcuts || chromePages.has(page)) return
+    // Mobile layouts (< lg / 1024px) ignore keyboard shortcuts unless the
+    // 'Keyboard shortcuts on mobile' accessibility preference is enabled.
+    const mobileQuery = window.matchMedia('(max-width: 1023.98px)')
+    const shortcutsAllowed = () => !mobileQuery.matches || prefs.mobileShortcuts
     const onKeyDown = (event) => {
+      if (!shortcutsAllowed()) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       const target = event.target
       if (
@@ -111,7 +203,7 @@ function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [prefs.allowShortcuts, page])
+  }, [prefs.allowShortcuts, prefs.mobileShortcuts, page])
 
   const Page = pages[page] || Home
   // Login, signup, forgot, resetpassword are standalone full-viewport pages: no sidebar, header, or footer.
@@ -119,26 +211,37 @@ function App() {
 
   if (chromeHidden) {
     return (
-      <div className="flex min-h-svh w-full flex-1 flex-col text-left">
+      <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
         <main className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
-          <Page />
+          {/* Keyed wrapper re-mounts on route change so the enter transition replays
+              on the standalone auth screens too (transitions pref / reduced motion
+              are honoured purely in CSS via the <html> data attributes). */}
+          <div key={pageView.key} className={`flex w-full flex-col items-stretch ${pageTransitionClass}`}>
+            <Page />
+          </div>
         </main>
+        {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
       </div>
     )
   }
 
   return (
-    <div className="flex min-h-svh w-full flex-1 flex-col text-left">
+    <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
       <div className="flex min-h-0 w-full flex-1">
         <Menu />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
           <main className={`flex min-w-0 flex-1 flex-col items-stretch justify-start ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
-            <Page />
+            {/* Keyed wrapper: fresh mount per route change replays the CSS page-enter
+                animation; layout classes keep pages stretching exactly as before. */}
+            <div key={pageView.key} className={`flex min-w-0 flex-1 flex-col items-stretch ${pageTransitionClass}`}>
+              <Page />
+            </div>
           </main>
         </div>
       </div>
       <Footer />
+      {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
     </div>
   )
 }

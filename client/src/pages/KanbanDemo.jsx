@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
+import NewUserSetupCard from '../components/NewUserSetupCard.jsx';
 import KanbanPage, { KanbanHeading } from './KanbanPage.jsx';
 import { recordProjectVisit } from '../utils/recentProjects.js';
 
@@ -19,7 +20,6 @@ function readStoredProjectId() {
 
 function writeActiveProject(project) {
   if (!project) return;
-
   try {
     localStorage.setItem('activeProjectId', project.id);
     localStorage.setItem('activeProjectName', project.name);
@@ -28,8 +28,6 @@ function writeActiveProject(project) {
   }
 }
 
-// SPRINT 3 - Remove stale project selections when the
-// authenticated user does not belong to any active projects.
 function clearActiveProject() {
   try {
     localStorage.removeItem('activeProjectId');
@@ -48,18 +46,15 @@ export default function KanbanDemo() {
   const loadProjects = useCallback(async (signal) => {
     try {
       setError('');
-
       const response = await fetch(`${API_BASE}/api/projects`, {
         headers: authHeaders(),
         signal,
       });
 
       const json = await response.json();
-
       if (!response.ok || !json.ok || !Array.isArray(json.data)) {
         throw new Error(json.error || 'Could not load your projects.');
       }
-
       if (signal?.aborted) return;
 
       const list = json.data;
@@ -86,13 +81,11 @@ export default function KanbanDemo() {
 
   useEffect(() => {
     const controller = new AbortController();
-
     queueMicrotask(() => {
       if (!controller.signal.aborted) {
         loadProjects(controller.signal);
       }
     });
-
     return () => controller.abort();
   }, [loadProjects]);
 
@@ -110,6 +103,7 @@ export default function KanbanDemo() {
     };
 
     window.addEventListener('projectschange', onProjectsRefresh);
+    window.addEventListener('sessionchange', onProjectsRefresh);
     window.addEventListener('activeprojectchange', onActiveProjectSync);
     window.addEventListener('storage', onActiveProjectSync);
     window.addEventListener('hashchange', onActiveProjectSync);
@@ -117,6 +111,7 @@ export default function KanbanDemo() {
     return () => {
       refreshController?.abort();
       window.removeEventListener('projectschange', onProjectsRefresh);
+      window.removeEventListener('sessionchange', onProjectsRefresh);
       window.removeEventListener('activeprojectchange', onActiveProjectSync);
       window.removeEventListener('storage', onActiveProjectSync);
       window.removeEventListener('hashchange', onActiveProjectSync);
@@ -167,27 +162,15 @@ export default function KanbanDemo() {
 
   if (!activeDbProject) {
     return (
-      <section className="prototype-kanban" aria-label="Kanban Board">
-        <KanbanHeading showBreadcrumb />
-        <p className="my-3 text-sm text-[var(--text)]">
-          You do not have any active projects yet. Create a project or accept a project invitation
-          to access its Kanban board.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <a
-            href="#projects"
-            className="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
-          >
-            View Projects
-          </a>
-          <a
-            href="#invitations"
-            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm text-[var(--text)]"
-          >
-            View Invitations
-          </a>
-        </div>
-      </section>
+      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
+        <NewUserSetupCard
+          onCreated={(created) => {
+            setProjects([created]);
+            writeActiveProject(created);
+            setSelectedId(created.id);
+          }}
+        />
+      </div>
     );
   }
 

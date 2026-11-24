@@ -21,12 +21,16 @@ function Footer() {
 
     return (
         <footer className="shrink-0 border-t border-[var(--border)] bg-[var(--code-bg)] text-left">
-            <div className="flex flex-col gap-3 px-6 py-3 md:flex-row md:items-center md:justify-between md:px-8">
+            {/* Refined for mobile: a single compact row (stacked rows took ~3 lines).
+                Action labels collapse to icon-only buttons below sm; the links/buttons
+                keep min-h-9 (>=36px) tap targets and aria-labels for icon-only mode. */}
+            <div className="flex items-center justify-between gap-2 px-4 py-2 sm:gap-3 sm:px-6 sm:py-3 md:px-8">
                 <p className="text-[13px] tabular-nums text-[var(--text)]">
-                    © 2026 CM6311 — Group 10
+                    <span className="sm:hidden">© 2026 Group 10</span>
+                    <span className="hidden sm:inline">© 2026 CM6311 — Group 10</span>
                 </p>
 
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="flex items-center gap-1">
                     <a
                         className={linkClass}
                         href={REPO_URL}
@@ -35,7 +39,7 @@ function Footer() {
                         aria-label="Open project repository (opens in a new tab)"
                     >
                         <svg {...iconProps} aria-hidden="true"><circle cx="5" cy="6" r="3" /><circle cx="5" cy="18" r="3" /><circle cx="19" cy="8" r="3" /><path d="M5 9v6" /><path d="M19 11a6 6 0 0 1-6 6h-2" /></svg>
-                        Repository
+                        <span className="hidden sm:inline">Repository</span>
                     </a>
 
                     <button
@@ -45,7 +49,7 @@ function Footer() {
                         aria-label="Back to top of the page"
                     >
                         <svg {...iconProps} aria-hidden="true"><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
-                        Top
+                        <span className="hidden sm:inline">Top</span>
                     </button>
                 </div>
             </div>

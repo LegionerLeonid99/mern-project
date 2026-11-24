@@ -1,6 +1,25 @@
-// server/routes/authRoutes.js
-// The /api/auth URLs: sign up, sign in, and "who am I".
-// Same team envelope as the other routes: { ok: true, data } or { ok: false, error }.
+/**
+ * server/routes/authRoutes.js
+ * Purpose: Express router for /api/auth — handles registration, login, session restoration,
+ * recent logins display, password reset (forgot/reset), OAuth provider metadata, OAuth code exchange,
+ * and provider authorization/callback flows for GitHub and Cardiff GitLab.
+ *
+ * Fits into: Mounted at /api/auth in server/index.js (after attachUser middleware so req.user is available).
+ * Endpoints: POST /register, POST /login, GET /me, GET /recent, POST /forgot-password,
+ * POST /reset-password, GET /providers, POST /oauth/exchange, GET /:provider, GET /:provider/callback.
+ * Works with User model (models/User.js), auth middleware (middleware/auth.js), and OAuth utilities (utils/oauth.js).
+ *
+ * Authorship (from git history across all team branches):
+ * Created by c24059454 on 2026-11-17 (origin branch Daniil-Sprint2, commit "feat: add authentication, user preferences, and dashboard enhancements")
+ * Contributors:
+ *   - c24059454 (2 commits)
+ *   - c24059454 (2 commits)
+ * Commit history:
+ *   2026-11-19 c24059454: feat: add OAuth authentication support for GitHub and Cardiff GitLab
+ *   2026-11-18 c24059454: feat: single-use token password reset api
+ *   2026-11-18 c24059454: feat: live recent logins on login page
+ *   2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
+ */
 
 const express = require('express');
 const crypto = require('crypto');
@@ -37,10 +56,24 @@ function mongoError(err) {
   return err;
 }
 
-// POST /api/auth/register : create an account and sign straight in.
-// Body: { name, email, password }. Returns { user, token }.
+/**
+ * @route POST /api/auth/register
+ * @param {Object} req - Express request object
+ * @param {string} req.body.name - User's display name (validated by User.checkSignupFields)
+ * @param {string} req.body.email - User's email (unique, validated)
+ * @param {string} req.body.password - Plaintext password (min 8 chars, validated)
+ * @param {Object} res - Express response object
+ * @returns {Object} 201 { ok: true, data: { user: UserPublic, token: string } }
+ * @throws {400} Validation failed (name/email/password)
+ * @throws {409} Email already registered (duplicate key)
+ * @throws {500} Unexpected server error
+ * @description Creates a new user account. Validation via User.checkSignupFields() enforces:
+ *   name: 2-60 chars, email: valid format & unique, password: min 8 chars.
+ *   Hashes password via user.setPassword(), sets lastLoginAt to now, saves user.
+ *   Returns public user profile (id, name, email, lastLoginAt, createdAt) and a signed JWT.
+ */
 router.post('/register', async (req, res) => {
-  const { name, email, password } = req.body || {};
+  const { name, email, password, remember } = req.body || {};
 
   const problem = User.checkSignupFields({ name, email, password });
   if (problem) throw httpError(400, problem);
@@ -54,13 +87,28 @@ router.post('/register', async (req, res) => {
     throw mongoError(err);
   }
 
-  res.status(201).json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
+  // remember=true from the Signup tick box → token survives server restarts (30d TTL).
+  res.status(201).json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: remember === true }) } });
 });
 
-// POST /api/auth/login : check email + password, return a fresh token.
-// Body: { email, password }. Returns { user, token }.
+/**
+ * @route POST /api/auth/login
+ * @param {Object} req - Express request object
+ * @param {string} req.body.email - User's registered email (case-insensitive)
+ * @param {string} req.body.password - Plaintext password
+ * @param {Object} res - Express response object
+ * @returns {Object} 200 { ok: true, data: { user: UserPublic, token: string } }
+ * @throws {400} Missing email or password
+ * @throws {401} Invalid credentials (same message for both unknown email and wrong password)
+ * @throws {500} Unexpected server error
+ * @description Authenticates a user. Finds user by email (case-insensitive) selecting the
+ *   passwordHash field (which has select:false in schema). Verifies password via
+ *   user.checkPassword(). Updates lastLoginAt to now and saves. Returns public profile
+ *   and fresh JWT. Uses single error message for both unknown email and wrong password
+ *   to prevent account enumeration.
+ */
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body || {};
+  const { email, password, remember } = req.body || {};
   if (typeof email !== 'string' || typeof password !== 'string' || !password) {
     throw httpError(400, 'Please enter your email and password.');
   }
@@ -74,10 +122,23 @@ router.post('/login', async (req, res) => {
 
   user.lastLoginAt = new Date();
   await user.save();
-  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
+  // remember=true from the "stay signed in for 30 days" tick box → the token is
+  // exempt from the boot-binding check and survives future server restarts.
+  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: remember === true }) } });
 });
 
-// GET /api/auth/me : the signed-in user (client restores the session on reload).
+/**
+ * @route GET /api/auth/me
+ * @param {Object} req - Express request object (requireAuth middleware attaches req.user)
+ * @param {Object} req.user - Authenticated user document (from attachUser middleware)
+ * @param {Object} res - Express response object
+ * @returns {Object} 200 { ok: true, data: { user: { id, name, email, lastLoginAt, createdAt } } }
+ * @throws {401} No valid JWT provided (handled by requireAuth middleware)
+ * @throws {500} Unexpected server error
+ * @description Restores the signed-in user's session. The requireAuth middleware validates
+ *   the JWT from the Authorization header and attaches the user document to req.user.
+ *   Returns a minimal public profile (no password hash, no reset tokens).
+ */
 router.get('/me', requireAuth, (req, res) => {
   res.json({
     ok: true,
@@ -94,6 +155,19 @@ router.get('/me', requireAuth, (req, res) => {
 });
 
 // GET /api/auth/recent : public list of recently active accounts for the Login screen.
+// Added by c24059454 on 2026-11-18 (feat: live recent logins on login page)
+/**
+ * @route GET /api/auth/recent
+ * @param {Object} req - Express request object
+ * @param {string} [req.query.limit] - Number of users to return (1-8, default 3)
+ * @param {Object} res - Express response object
+ * @returns {Object} 200 { ok: true, data: { users: UserPublic[] } }
+ * @description Returns up to `limit` recently logged-in users, filtering out smoke-test accounts
+ *   (emails starting with "new.tester" or "board.tester") when enough real accounts exist.
+ *   Deduplicates by user name (case-insensitive). Sorted by lastLoginAt desc, then createdAt desc.
+ *   Added by c24059454 on 2026-11-18 (feat: live recent logins on login page)
+ * @throws {500} Unexpected server error
+ */
 router.get('/recent', async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 3, 1), 8);
   const all = await User.find().sort({ lastLoginAt: -1, createdAt: -1 }).limit(30);
@@ -114,10 +188,20 @@ router.get('/recent', async (req, res) => {
   res.json({ ok: true, data: { users: selected.map((u) => u.toPublic()) } });
 });
 
-// POST /api/auth/forgot-password : start a password reset.
-// Body: { email }. Always answers the same way, so the form never reveals
-// which emails have accounts. Because there is no email transport, the raw
-// reset token is also returned so the client can show the reset link.
+/**
+ * @route POST /api/auth/forgot-password
+ * @param {Object} req - Express request object
+ * @param {string} req.body.email - Email address to send reset link to
+ * @param {Object} res - Express response object
+ * @returns {Object} 200 { ok: true, data: { sent: true } } (unknown email)
+ * @returns {Object} 200 { ok: true, data: { sent: true, resetToken: string } } (known email - dev only)
+ * @description For unknown emails, returns generic success to prevent enumeration.
+ *   For known users, generates a 24-byte hex token, hashes it via User.setResetToken(),
+ *   saves with 1-hour expiry, and returns raw token (dev convenience; production would email it).
+ *   Added by c24059454 on 2026-11-18 (feat: single-use token password reset api)
+ * @throws {400} Missing or invalid email
+ * @throws {500} Unexpected server error
+ */
 router.post('/forgot-password', async (req, res) => {
   const { email } = req.body || {};
   if (typeof email !== 'string' || !email.trim()) {
@@ -126,6 +210,7 @@ router.post('/forgot-password', async (req, res) => {
 
   const user = await User.findOne({ email: email.trim().toLowerCase() });
   if (!user) {
+    // Generic response for unknown emails to prevent enumeration.
     res.json({ ok: true, data: { sent: true } });
     return;
   }
@@ -136,9 +221,20 @@ router.post('/forgot-password', async (req, res) => {
   res.json({ ok: true, data: { sent: true, resetToken: rawToken } });
 });
 
-// POST /api/auth/reset-password : exchange a valid token for a new password.
-// Body: { token, password }. Returns { user, token } (fresh JWT) so the
-// client signs the user straight in after the reset.
+/**
+ * @route POST /api/auth/reset-password
+ * @param {Object} req - Express request object
+ * @param {string} req.body.token - Raw reset token from forgot-password response
+ * @param {string} req.body.password - New plaintext password (min 8 chars)
+ * @param {Object} res - Express response object
+ * @returns {Object} 200 { ok: true, data: { user: UserPublic, token: string } }
+ * @description Finds user by hashed token + future expiry. Validates password length (>=8).
+ *   Calls user.setPassword(), clears reset token/expiry (single-use), updates lastLoginAt,
+ *   saves, and returns fresh JWT for immediate sign-in.
+ *   Added by c24059454 on 2026-11-18 (feat: single-use token password reset api)
+ * @throws {400} Missing token/password, password too short, or token invalid/expired/used
+ * @throws {500} Unexpected server error
+ */
 router.post('/reset-password', async (req, res) => {
   const { token, password } = req.body || {};
   if (typeof token !== 'string' || !token || typeof password !== 'string' || !password) {
@@ -162,10 +258,20 @@ router.post('/reset-password', async (req, res) => {
   user.resetPasswordExpires = null;
   user.lastLoginAt = new Date();
   await user.save();
-  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user) } });
+  // The client's resetPassword() always stores this session as remembered (30d).
+  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: true }) } });
 });
 
-// GET /api/auth/providers : public OAuth provider metadata (no secrets).
+/**
+ * @route GET /api/auth/providers
+ * @param {Object} req - Express request object
+ * @param {Object} res - Express response object
+ * @returns {Object} 200 { ok: true, data: { gitlab: {...}, github: {...} } }
+ * @description Returns configured status, label, base URL, and callback URL for each provider.
+ *   No secrets exposed. Used by client to show/hide OAuth buttons.
+ *   Added by c24059454 on 2026-11-19 (feat: add OAuth authentication support for GitHub and Cardiff GitLab)
+ * @throws {500} Unexpected server error
+ */
 router.get('/providers', (req, res) => {
   const gitlab = getOAuthConfig('gitlab');
   const github = getOAuthConfig('github');
@@ -188,7 +294,18 @@ router.get('/providers', (req, res) => {
   });
 });
 
-// POST /api/auth/oauth/exchange : redeem a short-lived one-time code for { user, token }.
+/**
+ * @route POST /api/auth/oauth/exchange
+ * @param {Object} req - Express request object
+ * @param {string} req.body.code - Short-lived exchange code from OAuth callback redirect
+ * @param {Object} res - Express response object
+ * @returns {Object} 200 { ok: true, data: { user: UserPublic, token: string } }
+ * @description Consumes the one-time exchange code (created in callback), returns the
+ *   user public profile and a fresh JWT. Code is single-use and expires quickly.
+ *   Added by c24059454 on 2026-11-19 (feat: add OAuth authentication support for GitHub and Cardiff GitLab)
+ * @throws {400} Missing, expired, or already-used exchange code
+ * @throws {500} Unexpected server error
+ */
 router.post('/oauth/exchange', (req, res) => {
   const { code } = req.body || {};
   const exchanged = consumeExchangeCode(code);
@@ -199,6 +316,19 @@ router.post('/oauth/exchange', (req, res) => {
 });
 
 // GET /api/auth/:provider : start OAuth 2.0 flow with Cardiff GitLab or GitHub.
+/**
+ * @route GET /api/auth/:provider
+ * @param {Object} req - Express request object
+ * @param {string} req.params.provider - 'gitlab' or 'github'
+ * @param {string} [req.query.from] - 'signup' or 'login' (default 'login'), determines post-auth redirect
+ * @param {Object} res - Express response object
+ * @returns {302} Redirect to provider's authorization URL
+ * @description Validates provider, checks if OAuth is configured (redirects to client with error if not),
+ *   creates CSRF state token, redirects to provider's authorize endpoint.
+ *   Added by c24059454 on 2026-11-19 (feat: add OAuth authentication support for GitHub and Cardiff GitLab)
+ * @throws {404} Unsupported provider
+ * @throws {500} Unexpected server error
+ */
 router.get('/:provider', (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
   if (provider !== 'gitlab' && provider !== 'github') {
@@ -218,7 +348,23 @@ router.get('/:provider', (req, res) => {
   res.redirect(buildAuthorizeUrl(config, state));
 });
 
-// GET /api/auth/:provider/callback : exchange OAuth code, sign in or register user, redirect to client.
+/**
+ * @route GET /api/auth/:provider/callback
+ * @param {Object} req - Express request object
+ * @param {string} req.params.provider - 'gitlab' or 'github'
+ * @param {string} req.query.state - CSRF state token (validated against stored state)
+ * @param {string} [req.query.code] - Authorization code from provider
+ * @param {string} [req.query.error] - Error code from provider (user cancelled, etc.)
+ * @param {string} [req.query.error_description] - Human-readable error from provider
+ * @param {Object} res - Express response object
+ * @returns {302} Redirect to client (login/signup/oauth page) with exchange code or error query params
+ * @description Validates state, handles provider errors, exchanges code for user profile,
+ *   finds/creates user by provider ID or email, links provider ID, updates lastLoginAt,
+ *   creates exchange code, redirects to client with code for token exchange.
+ *   Added by c24059454 on 2026-11-19 (feat: add OAuth authentication support for GitHub and Cardiff GitLab)
+ * @throws {404} Unsupported provider
+ * @throws {500} Provider profile fetch failed, redirect with error
+ */
 router.get('/:provider/callback', async (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
   if (provider !== 'gitlab' && provider !== 'github') {
@@ -275,7 +421,9 @@ router.get('/:provider/callback', async (req, res) => {
       await user.save();
     }
 
-    const token = signToken(user);
+    // The client's OAuthCallback always exchanges with remember=true (localStorage),
+    // so sign this token as remembered to keep the token/session tiers in sync.
+    const token = signToken(user, { remember: true });
     const exchangeCode = createExchangeCode({ user: user.toPublic(), token });
     res.redirect(buildClientRedirect(config.clientUrl, 'oauth', { code: exchangeCode }));
   } catch (err) {
@@ -289,6 +437,14 @@ router.get('/:provider/callback', async (req, res) => {
 
 // Error handler for everything above (Express 5 forwards async errors here).
 // eslint-disable-next-line no-unused-vars
+/**
+ * @param {Error} err - Error thrown by route handlers (may have .status property)
+ * @param {Object} req - Express request object
+ * @param {Object} res - Express response object
+ * @param {Function} next - Express next middleware (unused, required for error handler signature)
+ * @returns {Object} err.status || 500 { ok: false, error: string }
+ * @description Logs unexpected errors (no .status) to console. Returns structured error envelope.
+ */
 router.use((err, req, res, next) => {
   if (!err.status) console.error(err);
   res.status(err.status || 500).json({
