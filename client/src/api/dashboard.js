@@ -40,3 +40,27 @@ export function acceptInvitation(projectId) {
 export function declineInvitation(projectId) {
   return api(`/my-invitations/${encodeURIComponent(projectId)}/decline`, { method: 'POST' });
 }
+
+// GET /api/dashboard/my-sent-invitations
+export function fetchMySentInvitations() {
+  return api('/my-sent-invitations');
+}
+
+// DELETE /api/projects/:projectId/members/invites/:email — cancels a
+// pending invite. Lives under /api/projects, not /api/dashboard (it's the
+// same endpoint the Members page's "Cancel invite" button uses), so this
+// one call bypasses the api() helper above and builds its own URL.
+export async function cancelSentInvitation(projectId, email) {
+  let response;
+  try {
+    response = await fetch(
+      `${API_URL}/api/projects/${encodeURIComponent(projectId)}/members/invites/${encodeURIComponent(email)}`,
+      { method: 'DELETE', headers: authHeaders() }
+    );
+  } catch {
+    throw new Error('Could not reach the server. Is it running?');
+  }
+  const json = await response.json();
+  if (!json.ok) throw new Error(json.error);
+  return json.data;
+}

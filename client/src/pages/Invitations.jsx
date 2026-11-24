@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FolderIcon } from '../components/dashboard/dashboardIcons'
-import { fetchMyInvitations, acceptInvitation, declineInvitation } from '../api/dashboard'
+import {
+  fetchMyInvitations,
+  acceptInvitation,
+  declineInvitation,
+  fetchMySentInvitations,
+  cancelSentInvitation,
+} from '../api/dashboard'
 
 // Cycled per avatar so a stack of initials reads as distinct people,
 // not one repeated accent-green blob.
@@ -247,6 +253,35 @@ function InvitationCard({ invitation, onAccept, onDecline, onPreview, busy }) {
   )
 }
 
+function SentInvitationRow({ invitation, onCancel, busy }) {
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-[14px] font-semibold text-[var(--text-h)]">{invitation.email}</p>
+        <p className="mt-0.5 text-[12.5px] text-[var(--text)]">
+          {invitation.projectName} · invited {invitation.invitedAgo}
+        </p>
+      </div>
+
+      <span
+        className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide uppercase"
+        style={{ borderColor: getRoleStyle(invitation.role).border, color: getRoleStyle(invitation.role).color }}
+      >
+        {formatRole(invitation.role)}
+      </span>
+
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => onCancel(invitation)}
+        className="shrink-0 inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-[13px] font-medium text-[var(--text-h)] transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+      >
+        Cancel invite
+      </button>
+    </li>
+  )
+}
+
 function Invitations() {
   const [received, setReceived] = useState([])
   const [status, setStatus] = useState('loading') // loading | ready | error
@@ -256,6 +291,10 @@ function Invitations() {
   const [message, setMessage] = useState('')
   const [previewInvitation, setPreviewInvitation] = useState(null)
   const [busyId, setBusyId] = useState(null)
+
+  const [sent, setSent] = useState([])
+  const [sentStatus, setSentStatus] = useState('loading') // loading | ready | error
+  const [sentBusyEmail, setSentBusyEmail] = useState(null)
 
   // .then()/.catch() rather than async/await (same style as
   // MainContent.jsx's checkProjects) so the setState calls happen inside
@@ -280,6 +319,43 @@ function Invitations() {
   useEffect(() => {
     load()
   }, [load])
+
+  const loadSent = useCallback(() => {
+    fetchMySentInvitations()
+      .then((data) => {
+        setSent(
+          data.map((item) => ({
+            ...item,
+            // Each sent invite's own project + email pair is its stable
+            // key — unlike received invites there's no single project id
+            // per row, since one project can have several pending invites.
+            key: `${item.projectId}:${item.email}`,
+            invitedAgo: timeAgo(item.invitedAt),
+          }))
+        )
+        setSentStatus('ready')
+      })
+      .catch(() => {
+        setSentStatus('error')
+      })
+  }, [])
+
+  useEffect(() => {
+    loadSent()
+  }, [loadSent])
+
+  async function handleCancelSent(invitation) {
+    setSentBusyEmail(invitation.key)
+    try {
+      await cancelSentInvitation(invitation.projectId, invitation.email)
+      setSent((current) => current.filter((item) => item.key !== invitation.key))
+      setMessage(`Cancelled the invitation to ${invitation.email}.`)
+    } catch (error) {
+      setMessage(error.message || 'Could not cancel that invitation.')
+    } finally {
+      setSentBusyEmail(null)
+    }
+  }
 
   async function handleAccept(invitation) {
     setBusyId(invitation.id)
@@ -323,6 +399,18 @@ function Invitations() {
   const search_ = search.trim().toLowerCase()
   const visibleReceived = received
     .filter((invitation) => invitation.projectName.toLowerCase().includes(search_))
+    .sort((a, b) =>
+      sortOrder === 'newest'
+        ? new Date(b.invitedAt) - new Date(a.invitedAt)
+        : new Date(a.invitedAt) - new Date(b.invitedAt)
+    )
+
+  const visibleSent = sent
+    .filter(
+      (invitation) =>
+        invitation.projectName.toLowerCase().includes(search_) ||
+        invitation.email.toLowerCase().includes(search_)
+    )
     .sort((a, b) =>
       sortOrder === 'newest'
         ? new Date(b.invitedAt) - new Date(a.invitedAt)
@@ -401,7 +489,7 @@ function Invitations() {
               : 'border-transparent text-[var(--text)] hover:text-[var(--text-h)]'
           }`}
         >
-          Sent (0)
+          Sent ({sent.length})
         </button>
       </div>
 
@@ -491,13 +579,43 @@ function Invitations() {
                 ))}
               </ul>
             )
-          ) : (
+          ) : sentStatus === 'loading' ? (
+            <div role="status" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
+              <p className="text-[15px] font-medium text-[var(--text-h)]">Loading sent invitations…</p>
+            </div>
+          ) : sentStatus === 'error' ? (
+            <div role="alert" className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
+              <p className="text-[15px] font-medium text-[var(--text-h)]">Could not load sent invitations</p>
+              <p className="text-sm text-[var(--text)]">Check that the backend is running, then try again.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSentStatus('loading')
+                  loadSent()
+                }}
+                className="mt-2 inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              >
+                Retry
+              </button>
+            </div>
+          ) : visibleSent.length === 0 ? (
             <div className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-14 text-center">
               <p className="text-[15px] font-medium text-[var(--text-h)]">No sent invitations</p>
               <p className="text-sm text-[var(--text)]">
                 Invitations you send to collaborators from a project's Members page will show up here.
               </p>
             </div>
+          ) : (
+            <ul className="mt-6 flex flex-col gap-3">
+              {visibleSent.map((invitation) => (
+                <SentInvitationRow
+                  key={invitation.key}
+                  invitation={invitation}
+                  onCancel={handleCancelSent}
+                  busy={sentBusyEmail === invitation.key}
+                />
+              ))}
+            </ul>
           )}
         </div>
 

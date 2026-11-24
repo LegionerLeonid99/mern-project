@@ -103,6 +103,34 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
     res.json({ ok: true, data });
   });
 
+  // GET /api/dashboard/my-sent-invitations
+  // Every pending invite across every project the current user owns — the
+  // "Sent" tab on the Invitations page. (Only owners can send invites —
+  // see memberRoutes.js's requireOwner — so "projects I own" is exactly
+  // "projects whose invites I sent".) Flattens project.inviteDetails
+  // across projects into one list, newest first.
+  router.get('/my-sent-invitations', async (req, res) => {
+    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
+    const projects = await Project.find(
+      { 'members.email': actorEmail, 'members.role': 'owner', archived: { $ne: true } },
+      'name inviteDetails'
+    ).lean();
+
+    const data = projects
+      .flatMap((project) =>
+        (project.inviteDetails || []).map((detail) => ({
+          projectId: String(project._id),
+          projectName: project.name,
+          email: detail.email,
+          role: detail.role,
+          invitedAt: detail.invitedAt,
+        }))
+      )
+      .sort((a, b) => new Date(b.invitedAt) - new Date(a.invitedAt));
+
+    res.json({ ok: true, data });
+  });
+
   function httpError(status, message) {
     const error = new Error(message);
     error.status = status;
