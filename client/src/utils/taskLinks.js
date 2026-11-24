@@ -13,6 +13,11 @@
 // 'kanban_pending_new_task' already uses for the "press N for a new task"
 // shortcut — since there's no router-level way to pass this through a
 // plain `#kanban` hash navigation in this app.
+//
+// The project selection here is incidental (the user asked to see a task,
+// not that project), so it's done with { logView: false } — KanbanPage.jsx
+// records the actual "recently viewed" entry once it opens the task itself,
+// rather than this also logging a project visit the user didn't make.
 import { recordProjectVisit } from './recentProjects';
 
 export const PENDING_OPEN_TASK_KEY = 'kanban_pending_open_task';
@@ -25,7 +30,7 @@ export function openTaskOnBoard(task) {
     // ignore storage errors — the board will just load without auto-opening
   }
   if (task.projectId) {
-    recordProjectVisit(task.projectId, task.projectName);
+    recordProjectVisit(task.projectId, task.projectName, { logView: false });
   }
   window.location.hash = '#kanban';
 }

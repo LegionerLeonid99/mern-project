@@ -3,6 +3,7 @@ import TaskRow from './TaskRow';
 import { CheckListIcon, MessageIcon, ClockIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
 import { authHeaders, getSession } from '../../api/auth';
+import { getRecentViews } from '../../utils/recentViews';
 
 // Same base URL rules as StatCardsRow.jsx / api/tasks.js.
 const API_BASE = (
@@ -81,15 +82,21 @@ function initialsFor(name) {
  * "Assigned to me" is real data: GET /api/tasks (same endpoint
  * StatCardsRow.jsx uses) filtered to tasks whose assigneeUserId matches
  * the signed-in user's email and that aren't done yet, sorted so overdue
- * and due-soon tasks surface first. "Mentions" and "Recently viewed"
- * still have no backend (no comments/mentions model, no visit log for
- * individual tasks) so they stay hardcoded for now.
+ * and due-soon tasks surface first. "Recently viewed" is also real now
+ * (see loadRecentViews below); "Mentions" still has no backend (no
+ * comments/mentions model) so it stays hardcoded for now.
  *
  * "Recently viewed" is a VISIT log, not a change log — it mixes tasks
  * and projects you've opened, worded "Viewed X ago", never "moved to" /
  * "marked Done" (those describe what someone else did, which belongs to
  * Recent Activity, not to your own browsing history). It also has no
- * avatar chips, since there's no "actor" for a page you looked at.
+ * avatar chips, since there's no "actor" for a page you looked at. Backed
+ * by utils/recentViews.js's localStorage log, which records a view every
+ * time a task's edit modal opens on the Kanban board (KanbanPage.jsx) or
+ * a project is actually visited (recordProjectVisit(), used across
+ * Menu.jsx/Header.jsx/ProjectProgressCard.jsx/KanbanDemo.jsx) — so, like
+ * "Assigned to me", this is per-device/per-browser state, not synced
+ * across the user's other devices.
  */
 const STATIC_TASKS_BY_TAB = {
   mentions: [
@@ -97,12 +104,40 @@ const STATIC_TASKS_BY_TAB = {
     { icon: MessageIcon, iconBg: BLUE_BG, iconColor: DASHBOARD_COLORS.accentBluePurpleMention, title: 'Chidi mentioned you in "Kanban drag and drop"', metaLabel: 'Mention', metaProject: 'CM6311 Group Project', timestamp: 'yesterday', avatarInitials: 'CH', ariaLabel: 'Chidi mentioned you in Kanban drag and drop, opens that task' },
     { icon: MessageIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Grace replied to your comment on "Invite flow"', metaLabel: 'Reply', metaProject: 'Design Systems Guild', timestamp: '2 days ago', avatarInitials: 'GR', ariaLabel: "Grace replied to your comment on Invite flow, opens the task's comment thread" },
   ],
-  updated: [
-    { icon: ClockIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Fix chart labels overlapping on phones', metaLabel: 'Task', metaProject: 'Project Alpha', timestamp: 'Viewed 10 min ago', ariaLabel: 'Fix chart labels overlapping on phones, Task in Project Alpha, viewed 10 minutes ago' },
-    { icon: FolderIcon, iconBg: GREEN_BG, iconColor: DASHBOARD_COLORS.accentGreen, title: 'Marketing Site Revamp', metaLabel: 'Project', timestamp: 'Viewed 1h ago', ariaLabel: 'Marketing Site Revamp, Project, viewed 1 hour ago' },
-    { icon: ClockIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Write API documentation', metaLabel: 'Task', metaProject: 'Portfolio Site', timestamp: 'Viewed yesterday', ariaLabel: 'Write API documentation, Task in Portfolio Site, viewed yesterday' },
-  ],
 };
+
+const EMPTY_TAB_MESSAGE = {
+  assigned: 'Nothing assigned to you right now.',
+  mentions: 'No mentions yet.',
+  updated: 'Nothing viewed recently.',
+};
+
+// Each log entry is either a task view (has projectId → links straight to
+// that task on the Kanban board, same as "Assigned to me"'s real rows —
+// see TaskRow.jsx) or a project view (metaLabel 'Project' → links to
+// #projects instead, same as the old hardcoded rows did). Module-level
+// (not a hook) since it's called both from useState's lazy initializer and
+// from the 'recentviewschange' event handler below.
+function buildRecentViewRows() {
+  return getRecentViews(MAX_ROWS).map((entry) => {
+    const isTask = entry.type === 'task';
+    const viewedAgo = timeAgo(new Date(entry.timestamp).toISOString());
+    return {
+      icon: isTask ? ClockIcon : FolderIcon,
+      iconBg: NEUTRAL_BG,
+      iconColor: DASHBOARD_COLORS.textMuted,
+      title: entry.title,
+      metaLabel: isTask ? 'Task' : 'Project',
+      metaProject: isTask ? entry.subtitle : undefined,
+      timestamp: `Viewed ${viewedAgo}`,
+      taskId: isTask ? entry.id : undefined,
+      projectId: isTask ? entry.projectId : undefined,
+      ariaLabel: isTask
+        ? `${entry.title}, Task in ${entry.subtitle}, viewed ${viewedAgo}, opens that task on the Kanban board`
+        : `${entry.title}, Project, viewed ${viewedAgo}`,
+    };
+  });
+}
 
 const TABS = [
   { key: 'assigned', label: 'Assigned to me' },
@@ -118,6 +153,7 @@ export default function ForYouSection() {
   const [activeTab, setActiveTab] = useState('assigned');
   const [assignedStatus, setAssignedStatus] = useState('loading'); // loading | ready | error
   const [assignedTasks, setAssignedTasks] = useState([]);
+  const [recentViews, setRecentViews] = useState(() => buildRecentViewRows());
 
   const loadAssigned = useCallback(() => {
     fetch(`${API_BASE}/api/tasks`, { headers: authHeaders() })
@@ -169,7 +205,19 @@ export default function ForYouSection() {
     };
   }, [loadAssigned]);
 
-  const tasks = activeTab === 'assigned' ? assignedTasks : STATIC_TASKS_BY_TAB[activeTab];
+  useEffect(() => {
+    // The initial rows come from the lazy useState initializer above, not
+    // from here (calling setState synchronously in an effect body is
+    // flagged by react-hooks/set-state-in-effect — see ForYouSection's
+    // loadAssigned/AGENTS.md note on this rule) — this effect only
+    // subscribes to later changes.
+    const refresh = () => setRecentViews(buildRecentViewRows());
+    window.addEventListener('recentviewschange', refresh);
+    return () => window.removeEventListener('recentviewschange', refresh);
+  }, []);
+
+  const tasks =
+    activeTab === 'assigned' ? assignedTasks : activeTab === 'updated' ? recentViews : STATIC_TASKS_BY_TAB[activeTab];
 
   // Always exactly MAX_ROWS slots, whatever is being shown — a loading
   // message, an error, an empty state, or real rows — so the card never
@@ -182,7 +230,7 @@ export default function ForYouSection() {
   } else if (activeTab === 'assigned' && assignedStatus === 'error') {
     slots = [{ type: 'message', text: "Couldn't load your tasks.", retry: true }];
   } else if (tasks.length === 0) {
-    slots = [{ type: 'message', text: 'Nothing assigned to you right now.' }];
+    slots = [{ type: 'message', text: EMPTY_TAB_MESSAGE[activeTab] || 'Nothing here yet.' }];
   } else {
     slots = tasks.map((task) => ({ type: 'task', task }));
   }
