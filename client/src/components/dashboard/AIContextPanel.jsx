@@ -1,8 +1,40 @@
+import { useCallback, useEffect, useState } from 'react';
+import { authHeaders, getSession } from '../../api/auth';
+
+// Same base URL rules as StatCardsRow.jsx / ForYouSection.jsx.
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
+).replace(/\/$/, '');
+
+function timeAgo(isoDate) {
+  if (!isoDate) return 'recently';
+  const diffMs = Date.now() - new Date(isoDate).getTime();
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`;
+  const months = Math.floor(days / 30);
+  return `${months} month${months === 1 ? '' : 's'} ago`;
+}
+
 /**
  * "AI Context" summary panel — the app's key differentiator: a running
- * count of how many of the user's tasks have an AI prompt logged
- * against them, a progress bar for that ratio, and a shortcut to the
- * two most recently logged ones.
+ * count of how many of the user's active tasks have an AI prompt logged
+ * against them (the task modal's own "context"/"contextTool" fields —
+ * see TaskModal.jsx, already a real, working per-task feature), a
+ * progress bar for that ratio, and a shortcut to the two most recently
+ * logged ones.
+ *
+ * Scoped to tasks assigned to the signed-in user (same scope as the
+ * dashboard's "My tasks"/"Assigned to me" widgets), not every task across
+ * every project — fetches GET /api/tasks (same endpoint those use) and
+ * filters client-side, rather than a new endpoint, since the data was
+ * already there.
  *
  * Rendered as a gradient-filled <section> with no border (unlike the
  * white bordered cards elsewhere on the dashboard), so it visually
@@ -16,24 +48,46 @@
  * lets it look designed in light mode (pastel card, dark navy text)
  * and still read cleanly in dark mode (deep gradient, white text)
  * instead of one look leaking into the other theme.
- *
- * activeTaskCount/totalTaskCount and the "most recent" task list are
- * hardcoded for now — there's no backend route for AI-context data yet
- * (see AGENTS.md), so this will be replaced with real API data once
- * that exists.
  */
-const DEFAULT_RECENT_TASKS = [
-  { title: 'Fix login validation bug', project: 'Project Alpha', loggedAgo: '1h ago' },
-  { title: 'Update onboarding wiki', project: 'CM6311 Group Project', loggedAgo: '1 day ago' },
-];
+export default function AIContextPanel({ onViewAllClick }) {
+  const [status, setStatus] = useState('loading'); // loading | ready | error
+  const [activeTaskCount, setActiveTaskCount] = useState(0);
+  const [totalTaskCount, setTotalTaskCount] = useState(0);
+  const [recentTasks, setRecentTasks] = useState([]);
 
-export default function AIContextPanel({
-  activeTaskCount = 3,
-  totalTaskCount = 5,
-  recentTasks = DEFAULT_RECENT_TASKS,
-  onViewAllClick,
-}) {
-  const percent = Math.round((activeTaskCount / totalTaskCount) * 100);
+  const load = useCallback(() => {
+    fetch(`${API_BASE}/api/tasks`, { headers: authHeaders() })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!json.ok) throw new Error(json.error || 'Failed to load tasks');
+        const email = getSession()?.user?.email || 'demo@example.com';
+        const mine = (json.data?.tasks || []).filter(
+          (t) => t.assigneeUserId === email && t.status !== 'done',
+        );
+        const withContext = mine.filter((t) => t.context && t.context.trim());
+        const recent = [...withContext]
+          .sort((a, b) => new Date(b.contextUpdatedAt || 0) - new Date(a.contextUpdatedAt || 0))
+          .slice(0, 2)
+          .map((t) => ({ title: t.title, project: t.projectName, loggedAgo: timeAgo(t.contextUpdatedAt) }));
+        setActiveTaskCount(withContext.length);
+        setTotalTaskCount(mine.length);
+        setRecentTasks(recent);
+        setStatus('ready');
+      })
+      .catch(() => setStatus('error'));
+  }, []);
+
+  useEffect(() => {
+    load();
+    window.addEventListener('taskschange', load);
+    window.addEventListener('projectschange', load);
+    return () => {
+      window.removeEventListener('taskschange', load);
+      window.removeEventListener('projectschange', load);
+    };
+  }, [load]);
+
+  const percent = totalTaskCount > 0 ? Math.round((activeTaskCount / totalTaskCount) * 100) : 0;
 
   return (
     <section
@@ -48,32 +102,57 @@ export default function AIContextPanel({
       <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ai-ctx-heading)' }}>AI context</h2>
       <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ai-ctx-text)' }}>Tasks with a prompt logged</p>
 
-      <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1 }}>
-        {activeTaskCount}{' '}
-        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} active tasks</span>
-      </p>
-
-      <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
-        <div
-          style={{ height: '100%', width: `${percent}%`, borderRadius: 3, background: 'linear-gradient(90deg, #C084FC 0%, #9333EA 100%)' }}
-        />
-      </div>
-
-      <div style={{ margin: '16px 0 0' }}>
-        <p style={{ margin: '0 0 3px', fontSize: 10, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--ai-ctx-label)' }}>
-          Most recent
+      {status === 'error' ? (
+        <p role="alert" style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--ai-ctx-text)' }}>
+          Couldn't load your tasks.{' '}
+          <button
+            type="button"
+            onClick={load}
+            style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+          >
+            Try again
+          </button>
         </p>
-        {recentTasks.map((task, index) => (
-          <div key={task.title} style={{ marginTop: index === 0 ? 0 : 10 }}>
-            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {task.title}
-            </p>
-            <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
-              {task.project} · logged {task.loggedAgo}
-            </p>
+      ) : status === 'loading' ? (
+        <p role="status" style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--ai-ctx-text)' }}>Loading…</p>
+      ) : totalTaskCount === 0 ? (
+        <p role="status" style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--ai-ctx-text)' }}>
+          No active tasks assigned to you yet.
+        </p>
+      ) : (
+        <>
+          <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1 }}>
+            {activeTaskCount}{' '}
+            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} active tasks</span>
+          </p>
+
+          <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
+            <div
+              style={{ height: '100%', width: `${percent}%`, borderRadius: 3, background: 'linear-gradient(90deg, #C084FC 0%, #9333EA 100%)' }}
+            />
           </div>
-        ))}
-      </div>
+
+          <div style={{ margin: '16px 0 0' }}>
+            <p style={{ margin: '0 0 3px', fontSize: 10, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--ai-ctx-label)' }}>
+              Most recent
+            </p>
+            {recentTasks.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>No AI context logged yet.</p>
+            ) : (
+              recentTasks.map((task, index) => (
+                <div key={task.title} style={{ marginTop: index === 0 ? 0 : 10 }}>
+                  <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {task.title}
+                  </p>
+                  <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
+                    {task.project} · logged {task.loggedAgo}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
 
       <a
         href="#"
