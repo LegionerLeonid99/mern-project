@@ -28,13 +28,16 @@ function httpError(status, message) {
   return error;
 }
 
-// Finds a project by id.
-async function findMyProject(id) {
+// Finds a project by id, but only if the person asking is a member of it.
+// Someone else's project gives the same "not found" as a project that does not exist,
+// so the error does not reveal which ids are real.
+async function findMyProject(id, req) {
   if (!mongoose.isValidObjectId(id)) {
     throw httpError(400, 'That project id is not valid.');
   }
   const project = await Project.findById(id);
-  if (!project) {
+  const isMember = project && project.members.some((member) => member.email === userEmail(req));
+  if (!isMember) {
     throw httpError(404, 'Project not found.');
   }
   return project;
@@ -62,37 +65,19 @@ async function getTaskCounts(projects) {
     return counts;
   }
 
-  // Link orphaned demo-project Kanban tasks/deliverables to the first database project.
-  const firstProjectId = String(projects[0]._id);
-  await Task.updateMany(
-    { [TASK_PROJECT_FIELD]: 'demo-project' },
-    { $set: { [TASK_PROJECT_FIELD]: firstProjectId } }
-  );
-  const Deliverable = mongoose.models.KanbanDeliverable;
-  if (Deliverable) {
-    const orphanedDeliverables = await Deliverable.find({ projectId: 'demo-project' }).lean();
-    for (const item of orphanedDeliverables) {
-      const exists = await Deliverable.exists({ projectId: firstProjectId, type: item.type });
-      if (!exists) {
-        await Deliverable.updateOne({ _id: item._id }, { $set: { projectId: firstProjectId } });
-      } else {
-        await Deliverable.deleteOne({ _id: item._id });
-      }
-    }
-  }
-
   projects.forEach((project) => counts.set(String(project._id), { total: 0, done: 0, overdue: 0 }));
 
   const tasks = await Task.find({
     [TASK_PROJECT_FIELD]: { $in: projects.map((p) => String(p._id)) },
   })
-    .select(`${TASK_PROJECT_FIELD} ${TASK_STATUS_FIELD} ${TASK_DUE_FIELD}`)
+    .select(`${TASK_PROJECT_FIELD} ${TASK_STATUS_FIELD} ${TASK_DUE_FIELD} archived`)
     .lean();
 
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 
   tasks.forEach((task) => {
+    if (task.archived) return; // archived tasks are off the board, so they are not counted
     const entry = counts.get(String(task[TASK_PROJECT_FIELD]));
     if (!entry) return;
 
@@ -129,6 +114,14 @@ async function formatOne(project) {
   return formatProject(project, counts.get(String(project._id)));
 }
 
+// The place at the bottom of the active list: one more than the highest order number in use.
+// Counting the projects does not work, because archiving leaves a gap in the order numbers
+// (A=0, B=1, C=2: archive A and the count is 2, which is the same place as C).
+async function nextOrder() {
+  const last = await Project.findOne({ archived: { $ne: true } }).sort({ order: -1 });
+  return last ? last.order + 1 : 0;
+}
+
 // Checks a project name (and optional description). Returns an error message or ''.
 function checkProjectText(name, description) {
   if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
@@ -140,6 +133,11 @@ function checkProjectText(name, description) {
   return '';
 }
 
+<<<<<<< HEAD
+// GET /api/projects : my non-archived projects (the ones I am a member of) in their saved order
+router.get('/', async (req, res) => {
+  const projects = await Project.find({ archived: { $ne: true }, 'members.email': userEmail(req) }).sort({
+=======
 // GET /api/projects : non-archived projects the acting user is a member of,
 // in their saved order. Scoped to membership (not the whole workspace) so a
 // new account with no projects yet sees an empty list, and signing up only
@@ -150,6 +148,7 @@ router.get('/', async (req, res) => {
     archived: { $ne: true },
     'members.email': userEmail(req),
   }).sort({
+>>>>>>> origin/development
     order: 1,
     createdAt: 1,
   });
@@ -180,15 +179,14 @@ router.post('/', async (req, res) => {
   const invited = cleanInviteEmails(invites, userEmail(req));
   if (invited.error) throw httpError(400, invited.error);
 
-  // New projects go to the bottom of the list.
-  const count = await Project.countDocuments({ archived: { $ne: true } });
-
   const project = await Project.create({
     name,
     description,
-    order: count,
+    order: await nextOrder(), // new projects go to the bottom of the list
     members: [{ name: userName(req), email: userEmail(req), role: 'owner' }],
     invites: invited.emails,
+    // The Members page reads the role of each invite from here, so every invite gets the default role.
+    inviteDetails: invited.emails.map((email) => ({ email, role: 'member' })),
   });
   res.status(201).json({ ok: true, data: await formatOne(project) });
 });
@@ -212,7 +210,7 @@ router.patch('/reorder', async (req, res) => {
 
 // PATCH /api/projects/:id : rename, change description, or archive / restore (archived: true / false)
 router.patch('/:id', async (req, res) => {
-  const project = await findMyProject(req.params.id);
+  const project = await findMyProject(req.params.id, req);
   const { name, description, archived } = req.body;
 
   if (name !== undefined || description !== undefined) {
@@ -227,8 +225,7 @@ router.patch('/:id', async (req, res) => {
       project.archive();
     } else {
       // A restored project goes to the bottom of the active list.
-      const count = await Project.countDocuments({ archived: { $ne: true } });
-      project.restore(count);
+      project.restore(await nextOrder());
     }
   }
 
@@ -238,7 +235,7 @@ router.patch('/:id', async (req, res) => {
 
 // DELETE /api/projects/:id : only when the delete rule allows it
 router.delete('/:id', async (req, res) => {
-  const project = await findMyProject(req.params.id);
+  const project = await findMyProject(req.params.id, req);
 
   const counts = (await getTaskCounts([project])).get(String(project._id));
   if (!project.canBeDeleted(counts)) {
@@ -250,7 +247,7 @@ router.delete('/:id', async (req, res) => {
 
 // POST /api/projects/:id/visit : remember that the project was just opened
 router.post('/:id/visit', async (req, res) => {
-  const project = await findMyProject(req.params.id);
+  const project = await findMyProject(req.params.id, req);
   const lastVisitedAt = new Date();
   // updateOne changes only this one field, so the rest of the project is not checked again.
   await Project.updateOne({ _id: project._id }, { lastVisitedAt });
@@ -259,7 +256,7 @@ router.post('/:id/visit', async (req, res) => {
 
 // POST /api/projects/:id/invite : save an invite for an email address (no email is sent yet)
 router.post('/:id/invite', async (req, res) => {
-  const project = await findMyProject(req.params.id);
+  const project = await findMyProject(req.params.id, req);
   const email = String(req.body.email || '').trim().toLowerCase();
 
   if (!EMAIL_PATTERN.test(email)) throw httpError(400, 'Please enter a valid email address.');
@@ -271,6 +268,7 @@ router.post('/:id/invite', async (req, res) => {
   }
 
   project.invites.push(email);
+  project.inviteDetails.push({ email, role: 'member' }); // same default role as the create route
   await project.save();
   res.status(201).json({ ok: true, data: await formatOne(project) });
 });

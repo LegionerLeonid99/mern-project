@@ -69,6 +69,13 @@ const calendarIcon = (
     </svg>
 );
 
+const promptsIcon = (
+    <svg {...iconProps} aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        <path d="M8 9h8M8 13h5" />
+    </svg>
+);
+
 const invitationsIcon = (
     <svg {...iconProps} aria-hidden="true">
         <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -118,6 +125,7 @@ const dashboardNavItems = [
     { id: "kanban", hash: "#kanban", label: "Kanban Board", icon: projectBoardIcon },
     { id: "tasksitems", hash: "#tasksitems", label: "Tasks Items", icon: tasksItemsIcon },
     { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
+    { id: "allprompts", hash: "#allprompts", label: "Prompt Library", icon: promptsIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
@@ -135,6 +143,9 @@ const HASH_TO_ACTIVE = {
     home: "home",
     projects: "projects",
     archived: "projects",
+    prompts: "projects",
+    taskarchive: "projects",
+    allprompts: "allprompts",
     kanban: "kanban",
     tasksitems: "tasksitems",
     tasksdone: "tasksdone",
@@ -228,6 +239,7 @@ function Menu() {
             if (
                 key === "projects" ||
                 key === "archived" ||
+                key === "allprompts" ||
                 key === "" ||
                 key === "home" ||
                 key === "preferences" ||
