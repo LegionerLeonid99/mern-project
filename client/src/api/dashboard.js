@@ -31,6 +31,12 @@ export function fetchMyTaskStats() {
   return api('/my-tasks');
 }
 
+// GET /api/dashboard/activity — backs the dashboard's "Recent activity"
+// card and the #activity page (RecentActivity.jsx / Activity.jsx).
+export function fetchRecentActivity(limit = 30) {
+  return api(`/activity?limit=${limit}`);
+}
+
 // GET /api/dashboard/my-invitations
 export function fetchMyInvitations() {
   return api('/my-invitations');

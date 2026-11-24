@@ -1,4 +1,8 @@
 const STAGES = ['todo', 'in-progress', 'review', 'done'];
+// Display labels for STAGES — used when logging a task move to the
+// activity feed (see utils/activityLog.js's callers), so a "moved to"
+// entry reads "Review", not the raw "review" status value.
+const STAGE_LABELS = { todo: 'To Do', 'in-progress': 'In Progress', review: 'Review', done: 'Done' };
 const DELIVERABLES = ['presentation', 'demo', 'report', 'documentation'];
 const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
 
@@ -88,4 +92,4 @@ function deliverableLinks(body) {
   });
 }
 
-module.exports = { STAGES, DELIVERABLES, taskFields, deliverableLinks };
+module.exports = { STAGES, STAGE_LABELS, DELIVERABLES, taskFields, deliverableLinks };

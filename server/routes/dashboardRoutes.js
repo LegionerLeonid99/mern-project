@@ -7,6 +7,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const { logActivity } = require('../utils/activityLog');
 
 // TEMPORARY: same demo-user stand-in as projectRoutes.js, until real
 // login exists. assigneeUserId on a Kanban task is a free-text string
@@ -17,7 +18,7 @@ const CURRENT_USER = { name: 'Demo User', email: 'demo@example.com' };
 // Dependency injection (same pattern as kanban/router.js) lets this be
 // unit tested without a real database or the Kanban teammate's model
 // having to exist yet.
-function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
+function createDashboardRouter({ getTaskModel, findMemberProjects, getActivityModel } = {}) {
   const router = express.Router();
 
   const resolveTaskModel = getTaskModel || (() => require('mongoose').models.KanbanTask);
@@ -25,6 +26,7 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
     findMemberProjects ||
     ((actorEmail) =>
       Project.find({ 'members.email': actorEmail, archived: { $ne: true } }, '_id').lean());
+  const resolveActivityModel = getActivityModel || (() => require('../models/ActivityLog'));
 
   // GET /api/dashboard/my-tasks
   // Tasks assigned to the current user, across every project they're a
@@ -131,6 +133,47 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
     res.json({ ok: true, data });
   });
 
+  // GET /api/dashboard/activity
+  // Backs the dashboard's "Recent activity" card and the #activity page
+  // (both were hardcoded demo data before — see RecentActivity.jsx and
+  // Activity.jsx's own comments). Newest first, across every project the
+  // acting user is a member of; `mine` lets the client do the "Everyone" /
+  // "Just me" split without a second request. `kind` is derived here
+  // rather than stored, since it's just a grouping of `verb` for the
+  // #activity page's type tabs.
+  router.get('/activity', async (req, res) => {
+    const actorEmail = req.user ? req.user.email : CURRENT_USER.email;
+    const projects = await resolveProjects(actorEmail);
+    const projectIds = projects.map((project) => String(project._id));
+
+    const ActivityLog = resolveActivityModel();
+    if (!ActivityLog || !projectIds.length) return res.json({ ok: true, data: [] });
+
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 100);
+    const entries = await ActivityLog.find({ projectId: { $in: projectIds } })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    const data = entries.map((entry) => ({
+      id: String(entry._id),
+      verb: entry.verb,
+      kind: entry.verb === 'joined_project' ? 'membership' : 'task',
+      targetType: entry.targetType,
+      targetTitle: entry.targetTitle,
+      projectName: entry.projectName,
+      detail: entry.detail || '',
+      actorEmail: entry.actorEmail,
+      actorName: entry.actorName,
+      inviterEmail: entry.inviterEmail || null,
+      inviterName: entry.inviterName || null,
+      createdAt: entry.createdAt,
+      mine: entry.actorEmail === actorEmail,
+    }));
+
+    res.json({ ok: true, data });
+  });
+
   function httpError(status, message) {
     const error = new Error(message);
     error.status = status;
@@ -164,6 +207,26 @@ function createDashboardRouter({ getTaskModel, findMemberProjects } = {}) {
     await project.save();
 
     res.json({ ok: true, data: { id: String(project._id), projectName: project.name, role } });
+
+    // The inviter (project owner) is stored alongside the accepter so the
+    // feed can read "<owner> added <accepter> to <project>" to everyone
+    // else, while the accepter's own ("Just me") feed reads "accepted the
+    // invitation to <project>" instead — see RecentActivity.jsx/
+    // Activity.jsx's activityFeed.js phrasing helper.
+    const owner = project.members.find((member) => member.role === 'owner' && member.email !== actorEmail);
+    logActivity({
+      projectId: String(project._id),
+      projectName: project.name,
+      verb: 'joined_project',
+      targetType: 'project',
+      targetId: String(project._id),
+      targetTitle: project.name,
+      detail: role,
+      actorEmail,
+      actorName,
+      inviterEmail: owner?.email || null,
+      inviterName: owner?.name || null,
+    });
   });
 
   // POST /api/dashboard/my-invitations/:projectId/decline

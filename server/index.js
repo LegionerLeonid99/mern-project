@@ -11,6 +11,8 @@ const Project = require('./models/Project');
 const authRoutes = require('./routes/authRoutes');
 const User = require('./models/User');
 const { attachUser } = require('./middleware/auth');
+const { logActivity } = require('./utils/activityLog');
+const { STAGE_LABELS } = require('./kanban/validation');
 
 const app = express();
 app.use(cors());
@@ -36,6 +38,39 @@ app.use('/api/dashboard', createDashboardRouter());
 const CURRENT_USER_EMAIL = 'demo@example.com';
 function userEmail(req) {
   return req.user ? req.user.email : CURRENT_USER_EMAIL;
+}
+function userName(req) {
+  return req.user ? req.user.name : 'Demo User';
+}
+
+// Fire-and-forget activity logging for the two task routes below (mirrors
+// server/kanban/router.js's own logTaskActivity — this is the OTHER place
+// task mutations happen: TaskWorkspace.jsx's "create work item" dialog and
+// status toggle call these global routes, not the per-project Kanban
+// board ones). projectId here is always a real ObjectId string (resolved
+// above in POST, or read straight off the task in PATCH).
+async function logGlobalTaskActivity(req, verb, task, { detail = '' } = {}) {
+  if (mongoose.connection.readyState !== 1) return;
+  try {
+    let projectName = task.projectName;
+    if (!projectName && mongoose.isValidObjectId(task.projectId)) {
+      const project = await Project.findById(task.projectId).select('name').lean();
+      projectName = project?.name || task.projectId;
+    }
+    await logActivity({
+      projectId: String(task.projectId),
+      projectName: projectName || String(task.projectId),
+      verb,
+      targetType: 'task',
+      targetId: String(task._id || task.id),
+      targetTitle: task.title,
+      detail,
+      actorEmail: userEmail(req),
+      actorName: userName(req),
+    });
+  } catch (err) {
+    console.error('Failed to log task activity:', err.message);
+  }
 }
 
 async function getWorkspaceSnapshot(email) {
@@ -155,6 +190,11 @@ app.post('/api/tasks', async (req, res) => {
         projectName: resolvedProjectName || obj.projectId,
       },
     });
+    logGlobalTaskActivity(req, 'created', {
+      ...obj,
+      projectId: resolvedProjectId,
+      projectName: resolvedProjectName,
+    });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -200,6 +240,8 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
   if (Object.keys(updates).length === 0) {
     return res.status(400).json({ ok: false, error: 'No valid fields supplied.' });
   }
+  const previous = await kanbanModels.Task.findById(req.params.taskId).lean();
+  if (!previous) return res.status(404).json({ ok: false, error: 'Task not found.' });
   const updated = await kanbanModels.Task.findByIdAndUpdate(
     req.params.taskId,
     { $set: updates },
@@ -207,6 +249,13 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
   ).lean();
   if (!updated) return res.status(404).json({ ok: false, error: 'Task not found.' });
   res.json({ ok: true, data: { ...updated, id: String(updated._id) } });
+  if (updates.status && updates.status !== previous.status) {
+    if (updates.status === 'done') logGlobalTaskActivity(req, 'marked_done', updated);
+    else logGlobalTaskActivity(req, 'moved', updated, { detail: STAGE_LABELS[updates.status] || updates.status });
+  }
+  if (updates.description !== undefined && updates.description !== previous.description) {
+    logGlobalTaskActivity(req, 'updated_description', updated);
+  }
 });
 
 app.delete('/api/tasks/:taskId', async (req, res) => {

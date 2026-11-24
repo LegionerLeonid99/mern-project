@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { fetchRecentActivity } from '../api/dashboard'
+import { activityPhrase, activityActionLabel, initialsFor, timeAgo } from '../utils/activityFeed'
 
 // Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
 // only ever shows the latest 6 items; this page is where "All activity"
@@ -9,15 +11,29 @@ import { useState } from 'react'
 // bordered panel holding a type-tab toolbar (with count pills, GitLab
 // status-tab style) and an Everyone/Just me scope toggle, a flat avatar-led
 // list inside that panel, the same centred-circle empty state, and a
-// live-status footer bar naming the endpoint this will read from.
+// live-status footer bar naming the endpoint this reads from.
 //
-// There's no backend activity-log route yet (see AGENTS.md), so this
-// starts empty rather than showing invented events for people/projects
-// this account may not even be able to see. The empty state below
-// ("No activity yet") already handles a zero-length feed; once a real
-// GET /api/activity (or similar) exists, fetch into this state instead
-// of hand-writing entries here.
-const ACTIVITY_FEED = []
+// Real data now: GET /api/dashboard/activity (see activityFeed.js for the
+// phrasing shared with RecentActivity.jsx's dashboard card). There's still
+// no comments model, so the "Comments" tab will always show 0 until that
+// ships — not a bug, just an honest reflection of what can be logged.
+function buildRows(entries) {
+  return entries.map((entry) => {
+    const phrase = activityPhrase(entry)
+    return {
+      id: entry.id,
+      actor: phrase.actor,
+      initials: initialsFor(phrase.actor === 'You' ? entry.actorName : phrase.actor),
+      action: activityActionLabel(entry),
+      bold: phrase.bold,
+      suffix: phrase.suffix,
+      meta: entry.targetType === 'project' ? '' : entry.projectName,
+      timestamp: timeAgo(entry.createdAt),
+      kind: entry.kind,
+      mine: entry.mine,
+    }
+  })
+}
 
 const TABS = [
   { key: 'all', label: 'All' },
@@ -61,7 +77,10 @@ function ActivityRow({ item }) {
           <p className="mt-1 text-[13.5px] leading-5 text-[var(--text-h)]">
             <span className="font-semibold text-[var(--accent)]">{item.bold}</span>
             {item.suffix}
-            <span className="text-[var(--text)]"> · {item.meta}</span>
+            {/* A membership event's meta is empty — the project name is
+                already the bolded part of the sentence above, so there's
+                nothing else to add after a dangling " · ". */}
+            {item.meta && <span className="text-[var(--text)]"> · {item.meta}</span>}
           </p>
         </div>
 
@@ -76,11 +95,32 @@ function ActivityRow({ item }) {
 function Activity() {
   const [tab, setTab] = useState('all')
   const [scope, setScope] = useState('everyone')
+  const [status, setStatus] = useState('loading') // loading | ready | error
+  const [items, setItems] = useState([])
+
+  const load = useCallback(() => {
+    fetchRecentActivity(100)
+      .then((data) => {
+        setItems(buildRows(data))
+        setStatus('ready')
+      })
+      .catch(() => setStatus('error'))
+  }, [])
+
+  useEffect(() => {
+    load()
+    window.addEventListener('taskschange', load)
+    window.addEventListener('projectschange', load)
+    return () => {
+      window.removeEventListener('taskschange', load)
+      window.removeEventListener('projectschange', load)
+    }
+  }, [load])
 
   // Scope first (Everyone / Just me), same two-stage filter shape as
   // TaskWorkspace's baseFilteredTasks → tab-filtered tasks, so tab counts
   // reflect the current scope.
-  const scopedItems = ACTIVITY_FEED.filter((item) => scope === 'everyone' || item.mine)
+  const scopedItems = items.filter((item) => scope === 'everyone' || item.mine)
   const tabCounts = {
     all: scopedItems.length,
     task: scopedItems.filter((item) => item.kind === 'task').length,
@@ -190,9 +230,26 @@ function Activity() {
             </div>
           </div>
 
-          {/* Activity Panel (List or Empty State) */}
+          {/* Activity Panel (List, Empty State, Loading, or Error) */}
           <div role="tabpanel" aria-label={`${TABS.find((t) => t.key === tab)?.label} activity`}>
-            {filtered.length > 0 ? (
+            {status === 'error' ? (
+              <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+                <p role="alert" className="!m-0 text-sm text-[var(--text)]">
+                  Couldn't load activity.{' '}
+                  <button
+                    type="button"
+                    onClick={load}
+                    className="font-semibold text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    Try again
+                  </button>
+                </p>
+              </div>
+            ) : status === 'loading' ? (
+              <p role="status" className="px-6 py-16 text-center text-sm text-[var(--text)]">
+                Loading activity…
+              </p>
+            ) : filtered.length > 0 ? (
               <ul className="relative m-0 list-none p-0">
                 {/* One continuous line behind every avatar, rather than a
                     separate segment per row — that's what keeps it unbroken
@@ -218,15 +275,15 @@ function Activity() {
                   </svg>
                 </div>
                 <h2 className="!m-0 !mt-5 !text-lg !font-semibold text-[var(--text-h)]">
-                  {ACTIVITY_FEED.length === 0
+                  {items.length === 0
                     ? 'No activity yet'
                     : tab === 'all'
                       ? 'Nothing to show'
                       : 'No activity matches this filter'}
                 </h2>
                 <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text)]">
-                  {ACTIVITY_FEED.length === 0
-                    ? "Task moves, comments, and project invites will show up here once there's something to log."
+                  {items.length === 0
+                    ? "Task moves and project invites will show up here once there's something to log."
                     : 'Switch tabs or scope to see other activity.'}
                 </p>
               </div>
@@ -246,7 +303,7 @@ function Activity() {
           Showing {filtered.length} activity {filtered.length === 1 ? 'item' : 'items'}.
         </span>
         <span className="tabular-nums">
-          Endpoint: <code>GET /api/activity (not built yet)</code>
+          Endpoint: <code>GET /api/dashboard/activity</code>
         </span>
       </div>
     </section>
