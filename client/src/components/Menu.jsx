@@ -3,6 +3,8 @@ import kardexLogo from "../assets/kardex-logo.png";
 import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 import { authHeaders, fetchMe, getSession, logout } from "../api/auth";
+import { api as projectsApi } from "../api/projects";
+import CreateProjectDialog from "./CreateProjectDialog";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import {
     MAX_SIDEBAR_PROJECTS,
@@ -204,6 +206,7 @@ function Menu() {
         return HASH_TO_ACTIVE[key] || "home";
     });
     const [projectsOpen, setProjectsOpen] = useState(true);
+    const [showCreateProject, setShowCreateProject] = useState(false);
     const [allProjects, setAllProjects] = useState([]);
     const [apiConnected, setApiConnected] = useState(false);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
@@ -436,6 +439,12 @@ function Menu() {
             window.removeEventListener("storage", onStorage);
         };
     }, []);
+
+    const handleCreateProject = async (fields) => {
+        await projectsApi("", { method: "POST", body: JSON.stringify(fields) });
+        setShowCreateProject(false);
+        window.dispatchEvent(new Event("projectschange"));
+    };
 
     const navigateDashboard = (id, hash) => {
         projectOpenedRef.current = false;
@@ -829,7 +838,7 @@ function Menu() {
                                     {apiConnected && projectsList.length === 0 ? (
                                         <button
                                             type="button"
-                                            onClick={() => navigateDashboard("home", "#setup")}
+                                            onClick={() => setShowCreateProject(true)}
                                             className="flex min-h-9 w-full items-center gap-2 py-2 pr-3 pl-9 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                         >
                                             <span>+ Create first project</span>
@@ -949,6 +958,12 @@ function Menu() {
                 </button>
             </div>
         </aside>
+        {showCreateProject && (
+            <CreateProjectDialog
+                onCreate={handleCreateProject}
+                onClose={() => setShowCreateProject(false)}
+            />
+        )}
         {logoutConfirmOpen && (
             <LogoutConfirmDialog
                 user={session?.user}

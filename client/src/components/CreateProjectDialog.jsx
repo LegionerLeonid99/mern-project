@@ -14,10 +14,10 @@ const button = `min-h-9 rounded-md border border-[var(--border-strong)] px-4 hov
 // Same simple email check as the server (something@something.something, no spaces).
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function CreateProjectDialog({ onCreate, onClose }) {
+export default function CreateProjectDialog({ onCreate, onClose, initialName = '', initialDescription = '' }) {
   const dialogRef = useDialog();
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [name, setName] = useState(initialName);
+  const [description, setDescription] = useState(initialDescription);
   const [emailInput, setEmailInput] = useState(''); // the email being typed
   const [invites, setInvites] = useState([]); // the emails already added to the list
   const [emailError, setEmailError] = useState('');

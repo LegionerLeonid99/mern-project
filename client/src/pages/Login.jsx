@@ -176,35 +176,48 @@ function readEmailFromHash() {
  * - Renders recent-login cards from this browser that prefill email and focus password input.
  * - Provides "Forgot password?" link to `#forgot` route.
  * - Renders OAuth buttons that redirect to `/api/auth/:provider?mode=login`.
- * - Displays status messages (errors, success) in an aria-live region.
+ * - Displays pop-in toast notifications (errors, success, info) in an aria-live region.
  */
 function Login() {
     // Check for existing session or prefilled ?email=... switch-account target on initial render.
     const existingSession = getSession(); // a saved session keeps you signed in
     const initialPrefillEmail = readEmailFromHash();
-    const initialOAuthError = readOAuthErrorFromHash();
     const [email, setEmail] = useState(initialPrefillEmail || existingSession?.user?.email || "");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
-    const [statusIsError, setStatusIsError] = useState(() => Boolean(initialOAuthError));
-    // Initial status: show OAuth error or ?email= switch prompt if present, else session state or welcome.
-    const [status, setStatus] = useState(() => {
-        if (initialOAuthError) return initialOAuthError;
+    const toastIdRef = useRef(1);
+    // Initial toast: surface OAuth error or ?email= switch prompt if present; otherwise stay hidden.
+    const [toast, setToast] = useState(() => {
+        const oauthError = readOAuthErrorFromHash();
+        if (oauthError) return { id: 1, message: oauthError, type: "error" };
         if (initialPrefillEmail) {
-            return `Enter the password for ${initialPrefillEmail} to switch accounts.`;
+            return {
+                id: 1,
+                message: `Enter the password for ${initialPrefillEmail} to switch accounts.`,
+                type: "info",
+            };
         }
-        return existingSession?.user
-            ? `You are already signed in as ${existingSession.user.name}. Sign in again to switch accounts.`
-            : "Sign in with your CM6311 account, or create a new one below.";
+        return null;
     });
+    const showToast = (message, type = "info") => {
+        toastIdRef.current += 1;
+        setToast({ id: toastIdRef.current, message, type });
+    };
     const [providers, setProviders] = useState(null);
     const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(3));
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
     const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
     const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
     const [theme, setTheme] = useState(getInitialTheme);
+
+    // Auto-dismiss pop-in toast after 5 seconds.
+    useEffect(() => {
+        if (!toast) return undefined;
+        const timer = setTimeout(() => setToast(null), 5000);
+        return () => clearTimeout(timer);
+    }, [toast]);
 
     // Clear OAuth error / email query params from hash on mount so they don't persist on refresh,
     // and focus the password input immediately when routed via #login?email=...
@@ -279,16 +292,14 @@ function Login() {
     const submitSignIn = async (e) => {
         e.preventDefault();
         setBusy(true);
-        setStatusIsError(false);
-        setStatus("Signing in…");
+        setToast(null);
         try {
             const { user, token } = await signIn({ email: email.trim(), password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
-            setStatus(`Signed in as ${user.name}. Opening home…`);
-            window.location.hash = "#home";
+            showToast(`Signed in as ${user.name}. Opening home…`, "success");
+            window.location.assign("#home");
         } catch (error) {
-            setStatusIsError(true);
-            setStatus(error.message || "Sign-in failed. Please try again.");
+            showToast(error.message || "Sign-in failed. Please try again.", "error");
         } finally {
             setBusy(false);
         }
@@ -307,6 +318,59 @@ function Login() {
 
     return (
         <div className="grid w-full flex-1 items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
+            {toast && (
+                <div
+                    key={toast.id}
+                    role={toast.type === "error" ? "alert" : "status"}
+                    aria-live={toast.type === "error" ? "assertive" : "polite"}
+                    className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${
+                        toast.type === "error"
+                            ? "border-[#b42318]/50 border-l-4 border-l-[#b42318]"
+                            : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
+                    }`}
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        width={18}
+                        height={18}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        className={`mt-0.5 shrink-0 ${
+                            toast.type === "error"
+                                ? "text-[light-dark(#b42318,#f87171)]"
+                                : "text-[var(--accent)]"
+                        }`}
+                    >
+                        {toast.type === "error" ? (
+                            <>
+                                <circle cx="12" cy="12" r="10" />
+                                <line x1="12" y1="8" x2="12" y2="12" />
+                                <line x1="12" y1="16" x2="12.01" y2="16" />
+                            </>
+                        ) : (
+                            <>
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="m9 12 2 2 4-4" />
+                            </>
+                        )}
+                    </svg>
+                    <p className="m-0 flex-1 text-xs leading-relaxed font-medium text-[var(--text-h)]">
+                        {toast.message}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => setToast(null)}
+                        aria-label="Dismiss notification"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-base leading-none text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
             {/* ---- Section: Left welcome & value-proposition panel (AnchorFlow reference) ----
                 Desktop-only: hidden below lg so mobile users land straight on the sign-in
                 section, which already carries its own KARDEX logo. */}
@@ -419,29 +483,27 @@ function Login() {
                                 (acct) => acct.user?.email?.toLowerCase() === user.email.toLowerCase()
                             );
                             const handleRecentClick = async () => {
-                                setStatusIsError(false);
                                 if (!isSavedSession) {
                                     setEmail(user.email);
-                                    setStatus(`Selected ${user.name}. Enter your password to sign in.`);
+                                    showToast(`Selected ${user.name}. Enter your password to sign in.`, "info");
                                     passwordInputRef.current?.focus();
                                     return;
                                 }
                                 setBusy(true);
-                                setStatus(`Switching to ${user.name}…`);
+                                setToast(null);
                                 try {
                                     const result = await verifyAndSwitchAccount(user.email);
                                     if (result.ok) {
-                                        setStatus(`Switched to ${result.user.name}. Opening home…`);
+                                        showToast(`Switched to ${result.user.name}. Opening home…`, "success");
                                         window.location.hash = "#home";
                                         return;
                                     }
                                     setEmail(user.email);
-                                    setStatusIsError(true);
-                                    setStatus("That session expired. Enter your password to sign in.");
+                                    showToast("That session expired. Enter your password to sign in.", "error");
                                     passwordInputRef.current?.focus();
                                 } catch {
                                     setEmail(user.email);
-                                    setStatus(`Selected ${user.name}. Enter your password to sign in.`);
+                                    showToast(`Selected ${user.name}. Enter your password to sign in.`, "info");
                                     passwordInputRef.current?.focus();
                                 } finally {
                                     setBusy(false);
@@ -456,8 +518,7 @@ function Login() {
                                 if (isSelected) {
                                     setEmail("");
                                 }
-                                setStatusIsError(false);
-                                setStatus(`Removed ${user.name} from recent logins on this browser.`);
+                                showToast(`Removed ${user.name} from recent logins on this browser.`, "info");
                             };
                             return (
                                 <li key={user.email} className="relative">
@@ -686,18 +747,6 @@ function Login() {
                             );
                         })}
                     </div>
-
-                    <p
-                        role={statusIsError ? "alert" : "status"}
-                        aria-live={statusIsError ? "assertive" : "polite"}
-                        className={`mt-4 rounded-sm border px-3 py-2 text-center text-sm text-[var(--text-h)] ${
-                            statusIsError
-                                ? "border-[#b42318]/40 bg-[#b42318]/10 font-medium"
-                                : "border-[var(--border)] bg-[var(--bg)]"
-                        }`}
-                    >
-                        {status}
-                    </p>
                 </div>
 
                 {/* Fine print (reference: legal line at the bottom). */}
