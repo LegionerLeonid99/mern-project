@@ -191,3 +191,23 @@ export function deleteTaskComment(projectId, taskId, commentId) {
     method: 'DELETE',
   });
 }
+
+export function loadTaskPromptRecords(projectId, taskId, signal) {
+  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/prompt-records`, { signal });
+}
+
+export function saveTaskPromptRecord(projectId, taskId, recordId, fields) {
+  const path = `/tasks/${encodeURIComponent(taskId)}/prompt-records`;
+  return request(projectId, recordId ? `${path}/${encodeURIComponent(recordId)}` : path, {
+    method: recordId ? 'PATCH' : 'POST',
+    body: fields,
+  });
+}
+
+export function deleteTaskPromptRecord(projectId, taskId, recordId) {
+  return request(
+    projectId,
+    `/tasks/${encodeURIComponent(taskId)}/prompt-records/${encodeURIComponent(recordId)}`,
+    { method: 'DELETE' },
+  );
+}

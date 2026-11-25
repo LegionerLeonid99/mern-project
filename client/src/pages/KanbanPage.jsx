@@ -5,7 +5,7 @@ import TaskModal from '../components/kanban/TaskModal.jsx';
 import { TaskPriority, TaskType } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
-import { EMPTY_FILTERS, STAGES, localDate } from '../utils/kanban.js';
+import { canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
 import { dateParts, deadlineState, getDeadline } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
 import { getSession } from '../api/auth.js';
@@ -21,7 +21,7 @@ const VIEWS = [
   { id: 'milestones', label: 'Milestones' },
 ];
 const headerButtonClass = 'inline-flex h-8 rounded-md border border-[var(--border-strong)] text-[13px] font-semibold sm:h-9';
-const filledButtonClass = 'bg-[var(--text-h)] text-[var(--bg)]';
+const filledButtonClass = 'kanban-primary kanban-filled-button';
 const MONTH_LABEL = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 const DATE_LABEL = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -32,7 +32,7 @@ const deadlineTextClass = {
   soon: 'text-[var(--kanban-due-warning)]',
 };
 
-function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
+function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit = false }) {
   const dialogRef = useDialog();
   const id = useId();
   const pending = useRef(false);
@@ -57,6 +57,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
 
   async function submit(event) {
     event.preventDefault();
+    if (!canEdit) return;
     if (pending.current) return;
     if (!confirming && !draft.title.trim()) {
       setTitleError('Enter a milestone title.');
@@ -100,7 +101,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
       <form onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy} className="min-w-0 space-y-4">
           <h2 id={`${id}-heading`}>
-            {confirming ? 'Delete milestone' : milestone ? 'Edit milestone' : 'Add milestone'}
+            {confirming ? 'Delete milestone' : milestone ? (canEdit ? 'Edit milestone' : 'View milestone') : 'Add milestone'}
           </h2>
           {confirming ? (
             <p className="break-words text-sm">
@@ -118,6 +119,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                   aria-invalid={!!titleError}
                   aria-describedby={titleError ? `${id}-title-error` : undefined}
                   value={draft.title}
+                  readOnly={!canEdit}
                   onChange={(event) => {
                     setDraft({ ...draft, title: event.target.value });
                     setTitleError('');
@@ -132,6 +134,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                   rows={3}
                   maxLength={10000}
                   value={draft.description}
+                  readOnly={!canEdit}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
                   className={formClass}
                 />
@@ -141,6 +144,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                 <input
                   type="date"
                   value={draft.targetDate}
+                  disabled={!canEdit}
                   onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
                   className={formClass}
                 />
@@ -157,6 +161,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                           <input
                             type="checkbox"
                             checked={draft.taskIds.includes(taskId)}
+                            disabled={!canEdit}
                             onChange={(event) => {
                               const checked = event.target.checked;
                               setDraft((current) => ({
@@ -179,7 +184,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
           )}
           {error && <p role="alert" className="text-sm">{error}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            {milestone && !confirming && (
+            {canEdit && milestone && !confirming && (
               <button
                 type="button"
                 onClick={() => {
@@ -191,10 +196,14 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                 Delete
               </button>
             )}
-            <button ref={cancelRef} type="button" onClick={cancel} className={actionClass}>Cancel</button>
-            <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
-              {busy ? (confirming ? 'Deleting…' : 'Saving…') : confirming ? 'Delete milestone' : 'Save milestone'}
+            <button ref={cancelRef} type="button" onClick={cancel} className={actionClass}>
+              {canEdit ? 'Cancel' : 'Close'}
             </button>
+            {canEdit && (
+              <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
+                {busy ? (confirming ? 'Deleting…' : 'Saving…') : confirming ? 'Delete milestone' : 'Save milestone'}
+              </button>
+            )}
           </div>
         </fieldset>
       </form>
@@ -202,7 +211,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
   );
 }
 
-function ProjectMilestones({ projectId, tasks }) {
+function ProjectMilestones({ projectId, tasks, canEdit = false }) {
   const [result, setResult] = useState({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(null);
@@ -274,24 +283,26 @@ function ProjectMilestones({ projectId, tasks }) {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setNotice('');
-            setEditing({ milestone: null });
-          }}
-          disabled={result.status !== 'success'}
-          className={`${buttonClass} ${filledButtonClass} disabled:opacity-50`}
-        >
-          Add Milestone
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => {
+              setNotice('');
+              setEditing({ milestone: null });
+            }}
+            disabled={result.status !== 'success'}
+            className={`${buttonClass} ${filledButtonClass} disabled:opacity-50`}
+          >
+            Add Milestone
+          </button>
+        )}
       </div>
       {result.status === 'success' && (
         <progress
           aria-label="Project milestone completion"
           max={100}
           value={percent}
-          className="mb-4 block h-2 w-full appearance-none overflow-hidden rounded-full bg-[var(--border)] [&::-moz-progress-bar]:bg-[var(--text-h)] [&::-webkit-progress-bar]:bg-[var(--border)] [&::-webkit-progress-value]:bg-[var(--text-h)]"
+          className="mb-4 block h-2 w-full appearance-none overflow-hidden rounded-full bg-[var(--border)] [&::-moz-progress-bar]:bg-[var(--kanban-green)] [&::-webkit-progress-bar]:bg-[var(--border)] [&::-webkit-progress-value]:bg-[var(--kanban-green)]"
         />
       )}
       <p role="status" className="sr-only">{notice}</p>
@@ -321,22 +332,29 @@ function ProjectMilestones({ projectId, tasks }) {
               const complete = milestone.status === 'complete';
               const updating = completionPending === milestone._id;
               return (
-                <li key={milestone._id} className="rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-                  <div className="space-y-3 p-4 [overflow-wrap:anywhere] sm:p-5">
+                <li
+                  key={milestone._id}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)]"
+                >
+                  <div className={`relative grid gap-3 rounded-t-lg p-4 [overflow-wrap:anywhere] sm:p-5 ${updating ? '' : 'hover:bg-[var(--accent-bg)]'}`}>
+                    <button
+                      type="button"
+                      aria-label={`${canEdit ? 'Edit' : 'View'} ${milestone.title}`}
+                      className="absolute inset-0 z-10 w-full rounded-t-lg"
+                      disabled={updating}
+                      onClick={() => {
+                        setNotice('');
+                        setEditing({ milestone });
+                      }}
+                    />
                     <div className="flex items-start justify-between gap-4">
                       <h4 className="min-w-0 text-base font-semibold">{milestone.title}</h4>
-                      <button
-                        type="button"
-                        aria-label={`Edit ${milestone.title}`}
-                        className="min-h-6 shrink-0 text-sm font-medium text-[var(--text)] enabled:hover:underline disabled:opacity-50"
-                        disabled={updating}
-                        onClick={() => {
-                          setNotice('');
-                          setEditing({ milestone });
-                        }}
+                      <span
+                        aria-hidden="true"
+                        className={`min-h-6 shrink-0 text-sm font-medium text-[var(--text)] ${updating ? 'opacity-50' : ''}`}
                       >
-                        Edit
-                      </button>
+                        {canEdit ? 'Edit' : 'View'}
+                      </span>
                     </div>
                     {milestone.description && <p className="whitespace-pre-wrap text-sm text-[var(--text)]">{milestone.description}</p>}
                     <p className="text-sm text-[var(--text)]">
@@ -360,26 +378,25 @@ function ProjectMilestones({ projectId, tasks }) {
                       )}
                     </div>
                   </div>
-                  <div className="border-t border-[var(--border)] px-4 py-2 sm:px-5">
-                    <div className="flex items-center gap-2">
-                      <label className="flex min-h-9 min-w-0 items-center gap-2 text-sm text-[var(--text-h)] [overflow-wrap:anywhere]">
-                        <input
-                          type="checkbox"
-                          checked={complete}
-                          disabled={completionPending !== null}
-                          onChange={(event) => changeCompletion(milestone, event.target.checked)}
-                          className="size-4 shrink-0 accent-[var(--text-h)]"
-                        />
-                        <span>Mark {milestone.title} complete</span>
-                      </label>
+                  <label className="block border-t border-[var(--border)] px-4 py-2 has-[:enabled]:cursor-pointer sm:px-5">
+                    <span className="flex min-h-9 min-w-0 items-center gap-2 text-sm text-[var(--text-h)] [overflow-wrap:anywhere]">
+                      <input
+                        type="checkbox"
+                        aria-label={`Mark ${milestone.title} complete`}
+                        checked={complete}
+                        disabled={!canEdit || completionPending !== null}
+                        onChange={(event) => changeCompletion(milestone, event.target.checked)}
+                        className="size-4 shrink-0 accent-[var(--kanban-green)]"
+                      />
+                      <span>Mark {milestone.title} complete</span>
                       <span role="status" className="w-12 shrink-0 whitespace-nowrap text-xs text-[var(--text)]">
                         {updating ? 'Saving…' : ''}
                       </span>
-                    </div>
+                    </span>
                     {completionError?.id === milestone._id && (
-                      <p role="alert" className="text-sm">{completionError.message}</p>
+                      <span role="alert" className="block text-sm">{completionError.message}</span>
                     )}
-                  </div>
+                  </label>
                 </li>
               );
             })}
@@ -395,6 +412,7 @@ function ProjectMilestones({ projectId, tasks }) {
           onSave={saveMilestone}
           onDelete={deleteMilestone}
           onClose={() => setEditing(null)}
+          canEdit={canEdit}
         />
       )}
     </section>
@@ -496,7 +514,12 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   const monthKey = localDate(month).slice(0, 7);
   const today = localDate(now);
   const tasksByDate = new Map();
-  const memberNames = new Map(members.map(({ id, name }) => [id, name]));
+  const memberNames = new Map();
+  for (const member of members) {
+    const email = memberEmail(member);
+    if (email) memberNames.set(email, member.name);
+    if (member.userId) memberNames.set(String(member.userId), member.name);
+  }
   const undatedTasks = [];
 
   for (const task of tasks) {
@@ -514,6 +537,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   const firstWeekday = (month.getDay() + 6) % 7;
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
   const weekCount = Math.ceil((firstWeekday + lastDay) / 7);
+  const mobileDateGroups = [...tasksByDate.entries()].sort(([first], [second]) => first.localeCompare(second));
   function moveMonth(offset) {
     setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
   }
@@ -549,7 +573,53 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
           </button>
         </div>
       </div>
-      <div role="region" aria-label="Monthly calendar" tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)]">
+      <div className="mb-3 flex justify-end md:hidden">
+        {onAddTask && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAddTask()}
+            className={`${controlClass} px-3 disabled:opacity-50`}
+          >
+            Add task
+          </button>
+        )}
+      </div>
+      <div role="region" aria-label="Monthly calendar list" className="md:hidden">
+        {mobileDateGroups.length ? (
+          <ol className="space-y-4">
+            {mobileDateGroups.map(([dateKey, dayTasks]) => {
+              const date = new Date(`${dateKey}T00:00:00`);
+              return (
+                <li key={dateKey} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+                  <h4 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
+                    <time dateTime={dateKey}>{DATE_LABEL.format(date)}</time>
+                  </h4>
+                  <ul className="mt-3 space-y-2">
+                    {dayTasks.map((task) => (
+                      <li key={task.id}>
+                        <CalendarTaskCard
+                          task={task}
+                          assignee={memberNames.get(task.assigneeUserId)}
+                          projectName={projectNames?.get(task.projectId)}
+                          now={now}
+                          onOpen={onOpenTask}
+                          busy={busy}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p role="status" className="rounded-lg border border-dashed border-[var(--border)] p-4 text-sm text-[var(--text)]">
+            No tasks with due dates in this month.
+          </p>
+        )}
+      </div>
+      <div role="region" aria-label="Monthly calendar" tabIndex={0} className="hidden overflow-x-auto rounded-lg border border-[var(--border)] md:block">
         <table aria-labelledby={headingId} className="w-full min-w-[49rem] table-fixed border-collapse text-left">
           <thead className="bg-[var(--code-bg)]">
             <tr>
@@ -675,8 +745,8 @@ export function PersonalCalendar() {
   const visibleTasks = filterTasks(tasks, filters, now);
   const team = projects.find(({ id }) => id === editing?.projectId)?.members ?? [];
   const currentAssignee = editing?.assigneeUserId;
-  const editorTeam = currentAssignee && !team.some(({ id }) => id === currentAssignee)
-    ? [...team, { id: currentAssignee, name: result.viewerName }]
+  const editorTeam = currentAssignee && !findMemberByAssignee(team, currentAssignee)
+    ? [...team, { id: currentAssignee, email: currentAssignee, name: result.viewerName }]
     : team;
 
   return (
@@ -787,7 +857,7 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
             tabIndex={view === key ? 0 : -1}
             onClick={() => onSelectView(key)}
             onKeyDown={(event) => navigateTabs(event, index)}
-            className={`${buttonClass} ${view === key ? filledButtonClass : 'bg-[var(--bg)] text-[var(--text-h)] hover:bg-[var(--code-bg)]'}`}
+            className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--code-bg)]'}`}
           >
             {label}
           </button>
@@ -798,34 +868,71 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
   );
 }
 
-export function KanbanHeading({ projectName, showBreadcrumb }) {
+const ROLE_BADGE_TYPES = {
+  owner: 'owner',
+  'project manager': 'manager',
+  developer: 'developer',
+  'senior developer': 'developer',
+  'junior developer': 'junior-developer',
+  designer: 'designer',
+  'ui designer': 'designer',
+  tester: 'tester',
+  observer: 'member',
+  member: 'member',
+};
+
+function ProjectRoleBadge({ role }) {
+  const roleKey = String(role || 'Member').trim().toLowerCase();
+  const badgeType = ROLE_BADGE_TYPES[roleKey] || 'member';
+  const label = roleKey === 'ui designer'
+    ? 'UI Designer'
+    : roleKey.replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+  return (
+    <span className={`kanban-role-badge kanban-role-${badgeType} inline-flex items-center rounded-md border p-1 font-mono text-xs/4`}>
+      {label}
+    </span>
+  );
+}
+
+export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) {
   return (
     <header className="mb-6 space-y-3">
-      {showBreadcrumb && (
-        <nav aria-label="Kanban breadcrumb">
-          <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
-            <li>
-              <a
-                href="#projects"
-                className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-              >
-                Projects
-              </a>
-            </li>
-            <li aria-hidden="true">/</li>
-            {projectName && (
-              <>
-                <li>{projectName}</li>
+      {(showBreadcrumb || currentUserRole) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {showBreadcrumb && (
+            <nav aria-label="Kanban breadcrumb">
+              <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+                <li>
+                  <a
+                    href="#projects"
+                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    Projects
+                  </a>
+                </li>
                 <li aria-hidden="true">/</li>
-              </>
-            )}
-            <li>
-              <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                Kanban Board
-              </span>
-            </li>
-          </ol>
-        </nav>
+                {projectName && (
+                  <>
+                    <li>{projectName}</li>
+                    <li aria-hidden="true">/</li>
+                  </>
+                )}
+                <li>
+                  <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+                    Kanban Board
+                  </span>
+                </li>
+              </ol>
+            </nav>
+          )}
+          {currentUserRole && (
+            <div className="ml-auto flex items-center gap-2 text-xs text-[var(--text)]">
+              Your project role:
+              <ProjectRoleBadge role={currentUserRole} />
+            </div>
+          )}
+        </div>
       )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -977,12 +1084,11 @@ function ProjectKanban({
   const [feedback, setFeedback] = useState(null);
   const [now, setNow] = useState(() => new Date());
 
-  // SPRINT 3 - Identify task ownership by authenticated user ID.
+  // SPRINT 4 - New assignments use email; legacy userId values remain readable until migration.
   const session = getSession();
 
   const currentUserId = String(session?.user?.id || session?.user?._id || '');
   const currentUserEmail = String(session?.user?.email || '').trim().toLowerCase();
-  const currentUserName = String(session?.user?.name || '').trim();
 
   // SPRINT 3 - Permissions come from the project backend.
   const hasPermission = (permission) =>
@@ -1007,8 +1113,8 @@ function ProjectKanban({
     const assignee = String(task.assigneeUserId);
     return Boolean(
       (currentUserId && assignee === currentUserId) ||
-        (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail) ||
-        (currentUserName && assignee.trim() === currentUserName),
+        (currentUserEmail && canonicalAssigneeEmail(assignee, members) === currentUserEmail) ||
+        (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail),
     );
   }
 
@@ -1406,13 +1512,6 @@ function ProjectKanban({
       return Promise.reject(new Error('You do not have permission to delete this task.'));
     }
 
-    if (
-      prefs.confirmBeforeDelete &&
-      !window.confirm('Are you sure you want to permanently delete this task?')
-    ) {
-      return Promise.resolve();
-    }
-
     return mutate(
       () => api.deleteTask(projectId, id),
       () => removeTaskFromBoard(id, 'Task deleted.'),
@@ -1520,7 +1619,7 @@ function ProjectKanban({
     );
   }
 
-  const visibleTasks = filterTasks(board.tasks, filters, now);
+  const visibleTasks = filterTasks(board.tasks, filters, now, members);
   const hasFilters = hasTaskFilters(filters);
   const canSwitchProjects = projects.length > 0 && Boolean(onSelectProject);
 
@@ -1540,16 +1639,7 @@ function ProjectKanban({
         Skip to content
       </a>
 
-      <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} />
-
-      {currentUserRole && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-[var(--text)]">
-          <span>Your project role:</span>
-          <span className="rounded-full border border-[var(--border-strong)] px-3 py-1 font-medium capitalize">
-            {currentUserRole}
-          </span>
-        </div>
-      )}
+      <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} currentUserRole={currentUserRole} />
 
       <KanbanViewControls
         id={viewId}
@@ -1682,7 +1772,9 @@ function ProjectKanban({
           aria-labelledby={`${viewId}-tab-milestones`}
           hidden={view !== 'milestones'}
         >
-          {view === 'milestones' && <ProjectMilestones projectId={projectId} tasks={board.tasks} />}
+          {view === 'milestones' && (
+            <ProjectMilestones projectId={projectId} tasks={board.tasks} canEdit={canCreateTasks} />
+          )}
         </div>
       </div>
 

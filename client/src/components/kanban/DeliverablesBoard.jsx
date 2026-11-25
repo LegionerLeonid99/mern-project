@@ -65,17 +65,6 @@ function DeliverableGroup({
     }
   }, [editingId, canEdit]);
 
-  // SPRINT 3 - Reset editing state if the user's
-  // permission is removed while viewing deliverables.
-  useEffect(() => {
-    if (!canEdit) {
-      setEditingId(null);
-      setUrl('');
-      setError('');
-      setFeedback('');
-    }
-  }, [canEdit]);
-
   function start(link) {
     // SPRINT 3 - Prevent unauthorised editing.
     if (!canEdit || busy || lock.current) return;
@@ -503,7 +492,7 @@ export default function DeliverablesBoard({
         <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {anchors.map((group) => (
             <DeliverableGroup
-              key={group.id}
+              key={`${group.id}-${canEdit}`}
               group={group}
               onSave={onSave}
               busy={busy}

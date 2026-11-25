@@ -9,20 +9,26 @@ const express = require('express');
 const { summarisePrompts } = require('../utils/promptEntries');
 const { findProjectForMember } = require('../utils/projectAccess');
 
-function createPromptRouter({ ProjectModel, TaskModel } = {}) {
+function createPromptRouter({ ProjectModel, TaskModel, PromptRecordModel } = {}) {
   // mergeParams lets this router see :projectId from the path it is mounted on in index.js.
   const router = express.Router({ mergeParams: true });
 
   router.get('/', async (req, res) => {
     const Project = ProjectModel || require('../models/Project');
-    const Task = TaskModel || require('../kanban/models').Task;
+    const kanbanModels = require('../kanban/models');
+    const Task = TaskModel || kanbanModels.Task;
+    const PromptRecord = PromptRecordModel || kanbanModels.TaskPromptRecord;
 
     // Only members can read a project's prompts (anyone else gets "not found").
     const project = await findProjectForMember(Project, req.params.projectId, req);
 
     // The board saves the project id as text on each task.
     const tasks = await Task.find({ projectId: String(project._id) }).lean();
-    res.json({ ok: true, data: { projectName: project.name, ...summarisePrompts(tasks) } });
+    const taskIds = tasks.map((task) => task._id);
+    const records = taskIds.length
+      ? await PromptRecord.find({ projectId: String(project._id), taskId: { $in: taskIds } }).lean()
+      : [];
+    res.json({ ok: true, data: { projectName: project.name, ...summarisePrompts(tasks, records) } });
   });
 
   // Express 5 sends errors from async routes here. It needs all 4 arguments to count as an error handler.

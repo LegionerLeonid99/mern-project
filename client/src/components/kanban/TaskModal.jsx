@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { TaskType } from './TaskCard.jsx';
 import useDialog from '../../utils/useKanbanDialog.js';
-import { CONTEXT_TEMPLATE, TASK_PRIORITIES, taskMarkdown } from '../../utils/kanban.js';
+import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
+import TaskPromptRecords from './TaskPromptRecords.jsx';
 
 function readableDate(value) {
   if (!value) return 'Not available';
@@ -83,9 +84,9 @@ function TaskComments({ projectId, taskId }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const buttonClass =
-    'min-h-9 rounded-md border border-[var(--border-strong)] px-3 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+    'min-h-9 rounded-md border border-[var(--border-strong)] p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
   const inlineAction =
-    'min-h-6 rounded-sm px-1 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+    'min-h-6 text-sm font-medium text-[var(--text)] enabled:hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -184,7 +185,9 @@ function TaskComments({ projectId, taskId }) {
 
   return (
     <section aria-labelledby={`${id}-heading`} className="mt-5 border-t border-[var(--border)] pt-4 text-sm">
-      <p id={`${id}-heading`}>Comments</p>
+      <h3 id={`${id}-heading`} className="text-base font-semibold text-[var(--text-h)]">
+        Comments
+      </h3>
       {data && (
         <p id={`${id}-hint`} className="mb-2 mt-1 text-xs leading-relaxed text-[var(--text)]">
           Type @ to mention a project member.
@@ -207,11 +210,11 @@ function TaskComments({ projectId, taskId }) {
         </div>
       )}
       {data && (
-        <>
+        <div className="flex flex-col">
           {data.comments.length > 0 && (
-            <ol className="my-4 space-y-3">
+            <ol className="order-2 mt-2 space-y-3">
               {data.comments.map((comment) => (
-                <li key={comment.id} className="space-y-2 rounded-md border border-[var(--border)] p-3">
+                <li key={comment.id} className="space-y-3 rounded-md border border-[var(--border)] p-3">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
                     <strong className="text-[var(--text-h)]">{comment.authorName}</strong>
                     <time dateTime={comment.createdAt} className="text-[var(--text)]">
@@ -298,7 +301,7 @@ function TaskComments({ projectId, taskId }) {
               ))}
             </ol>
           )}
-          <form onSubmit={submit} className="space-y-4">
+          <form onSubmit={submit} className="order-1 space-y-2">
             <textarea
               id={`${id}-text`}
               aria-label={editing ? 'Edit comment' : undefined}
@@ -306,6 +309,7 @@ function TaskComments({ projectId, taskId }) {
               ref={editor}
               rows={4}
               maxLength={5000}
+              placeholder="Write a comment"
               disabled={busy || deleting !== null}
               value={draft.text}
               onChange={(event) => {
@@ -354,7 +358,7 @@ function TaskComments({ projectId, taskId }) {
             )}
             <div className="flex flex-wrap gap-2">
               {editing && (
-                <button type="button" className={buttonClass} disabled={busy} onClick={resetEditor}>
+                <button type="button" className={taskButtonClass} disabled={busy} onClick={resetEditor}>
                   Cancel edit
                 </button>
               )}
@@ -370,7 +374,7 @@ function TaskComments({ projectId, taskId }) {
                   : notice}
             </p>
           </form>
-        </>
+        </div>
       )}
     </section>
   );
@@ -410,9 +414,14 @@ export default function TaskModal({
     contextTool: task?.contextTool ?? '',
   }));
 
-  const [action, setAction] = useState(null);
+  const [requestedAction, setAction] = useState(null);
   const [confirmation, setConfirmation] = useState('');
   const confirmationRef = useRef(null);
+  const action =
+    (requestedAction === 'delete' && !canDelete) ||
+    (requestedAction === 'archive' && !canEditContent)
+      ? null
+      : requestedAction;
   const deleting = action === 'delete';
   const archiving = action === 'archive';
   const actionLabel = deleting ? 'Delete task' : 'Archive task';
@@ -420,6 +429,7 @@ export default function TaskModal({
 
   const assignmentOnly = Boolean(task && !canEditContent && canAssign);
   const readOnly = !canEditContent && !canAssign;
+  const selectedAssignee = canonicalAssigneeEmail(draft.assigneeUserId, team) || draft.assigneeUserId;
 
   const taskNumberSuffix = task?.taskNumber ? ` #${String(task.taskNumber).padStart(2, '0')}` : '';
   const modalTitle = task
@@ -433,17 +443,6 @@ export default function TaskModal({
   useEffect(() => {
     if (action) confirmationRef.current?.focus();
   }, [action]);
-
-  useEffect(() => {
-    if (deleting && !canDelete) {
-      setAction(null);
-      setConfirmation('');
-    }
-    if (archiving && !canEditContent) {
-      setAction(null);
-      setConfirmation('');
-    }
-  }, [canDelete, canEditContent, deleting, archiving]);
 
   function confirmAction(nextAction) {
     if (nextAction === 'delete' && !canDelete) return;
@@ -464,8 +463,6 @@ export default function TaskModal({
   }
 
   const [error, setError] = useState('');
-  const [copyStatus, setCopyStatus] = useState('');
-  const copyRequest = useRef(0);
 
   function update(event) {
     const { name, value } = event.target;
@@ -483,32 +480,6 @@ export default function TaskModal({
 
     if (name === 'title') setError('');
 
-    if (['title', 'description', 'context'].includes(name)) {
-      copyRequest.current += 1;
-      setCopyStatus('');
-    }
-  }
-
-  async function copyContext() {
-    if (!draft.title.trim()) {
-      setError('Enter a task title before copying.');
-      dialogRef.current.querySelector('#task-title')?.focus();
-      return;
-    }
-
-    const request = ++copyRequest.current;
-    setCopyStatus('copying');
-
-    try {
-      await navigator.clipboard.writeText(taskMarkdown(draft));
-      if (request === copyRequest.current) {
-        setCopyStatus('success');
-      }
-    } catch {
-      if (request === copyRequest.current) {
-        setCopyStatus('error');
-      }
-    }
   }
 
   async function submit(event) {
@@ -640,8 +611,13 @@ export default function TaskModal({
                 <h2 id="task-modal-title" className="text-lg font-semibold">
                   {modalTitle}
                 </h2>
-                <button type="button" onClick={onClose} className={buttonClass}>
-                  Close
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close task dialog"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-2xl leading-none text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                >
+                  <span aria-hidden="true">×</span>
                 </button>
               </div>
 
@@ -702,6 +678,7 @@ export default function TaskModal({
                     value={draft.description}
                     onChange={update}
                     readOnly={!canEditContent}
+                    placeholder="Describe the task"
                     className={contentTextareaClass}
                   />
                 </label>
@@ -750,19 +727,18 @@ export default function TaskModal({
                     <select
                       id="task-assignee"
                       name="assigneeUserId"
-                      value={draft.assigneeUserId}
+                      value={selectedAssignee}
                       onChange={update}
                       disabled={!canAssign}
                       className={assignmentFieldClass}
                     >
                       <option value="">Unassigned</option>
                       {team.map((member) => (
-                        <option key={member.id} value={member.id}>
+                        <option key={memberEmail(member)} value={memberEmail(member)}>
                           {member.name}
                         </option>
                       ))}
-                      {draft.assigneeUserId &&
-                        !team.some((member) => String(member.id) === String(draft.assigneeUserId)) && (
+                      {draft.assigneeUserId && !canonicalAssigneeEmail(draft.assigneeUserId, team) && (
                           <option value={draft.assigneeUserId} disabled>
                             Previous assignee (unavailable)
                           </option>
@@ -811,77 +787,64 @@ export default function TaskModal({
                 )}
               </div>
 
-              <div className="mt-5 space-y-4 border-t border-[var(--border)] pt-4 text-sm">
-                <div>
+              <div className="mt-5 border-t border-[var(--border)] pt-4">
+                {task?.id && task.projectId ? (
+                <TaskPromptRecords
+                  key={task.id}
+                  projectId={task.projectId}
+                  taskId={task.id}
+                  contextSnapshot={draft.context}
+                  tool={draft.contextTool}
+                  contextUpdatedAt={task.contextUpdatedAt}
+                  canEditContext={canEditContent}
+                  onContextChange={update}
+                  contextClassName={contentTextareaClass}
+                  canEditTool={canEditContent}
+                  onToolChange={update}
+                />
+              ) : (
+                <section
+                  aria-labelledby="new-task-prompts-title"
+                  className="space-y-3 text-sm"
+                >
+                  <h3 id="new-task-prompts-title" className="text-base font-semibold text-[var(--text-h)]">
+                    AI prompt record
+                  </h3>
                   <label className="block" htmlFor="task-context">
                     Context / AI Briefing
+                    <span className="mt-1 block text-xs leading-relaxed text-[var(--text)]">
+                      The background for this prompt. It is saved with the prompt, and kept on the task for next time.
+                    </span>
+                    <textarea
+                      id="task-context"
+                      name="context"
+                      rows={4}
+                      value={draft.context}
+                      onChange={update}
+                      readOnly={!canEditContent}
+                      placeholder="Add context or an AI briefing"
+                      className={contentTextareaClass}
+                    />
                   </label>
-                  <p id="task-context-help" className="mb-2 mt-1 text-xs leading-relaxed text-[var(--text)]">
-                    Keep useful prompts, results, decisions and next steps here. Copy as Markdown
-                    includes the title, description and context.
-                  </p>
-                  <textarea
-                    id="task-context"
-                    name="context"
-                    rows={4}
-                    value={draft.context}
-                    onChange={update}
-                    readOnly={!canEditContent}
-                    aria-describedby="task-context-help"
-                    className={contentTextareaClass}
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={copyContext}
-                    disabled={copyStatus === 'copying'}
-                    className={`${buttonClass} min-h-11 disabled:cursor-not-allowed disabled:opacity-50`}
-                  >
-                    Copy as Markdown
-                  </button>
-
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
-                    className="text-xs leading-relaxed text-[var(--text)]"
-                  >
-                    {copyStatus === 'success' && 'Copied!'}
-                    {copyStatus === 'copying' && 'Copying…'}
-                    {copyStatus === 'error' &&
-                      'Could not copy. Check clipboard permissions, then try again.'}
-                  </p>
-                </div>
-
-                <label className="block" htmlFor="task-context-tool">
-                  AI Tool (optional)
-                  <select
-                    id="task-context-tool"
-                    name="contextTool"
-                    value={draft.contextTool}
-                    onChange={update}
-                    disabled={!canEditContent}
-                    className={contentFieldClass}
-                  >
-                    <option value="">None</option>
-                    {['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'].map((tool) => (
-                      <option key={tool} value={tool}>
-                        {tool}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {task?.contextUpdatedAt && (
-                  <p className="text-xs text-[var(--text)]">
-                    Context last saved:{' '}
-                    <time dateTime={task.contextUpdatedAt}>
-                      {readableDate(task.contextUpdatedAt)}
-                    </time>
-                  </p>
-                )}
+                  <label className="block" htmlFor="task-context-tool">
+                    AI Tool (optional)
+                    <select
+                      id="task-context-tool"
+                      name="contextTool"
+                      value={draft.contextTool}
+                      onChange={update}
+                      disabled={!canEditContent}
+                      className={contentFieldClass}
+                    >
+                      <option value="">None</option>
+                      {['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'].map((tool) => (
+                        <option key={tool} value={tool}>{tool}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="text-xs text-[var(--text)]">Save the task first to add prompts.</p>
+                </section>
+              )}
               </div>
             </>
           )}
@@ -936,9 +899,9 @@ export default function TaskModal({
               type="submit"
               form={formId}
               disabled={pending}
-              className={`${buttonClass} ml-auto bg-[var(--text-h)] text-[var(--bg)]`}
+              className={`${buttonClass} kanban-primary kanban-filled-button ml-auto`}
             >
-              {!task ? 'Create task' : assignmentOnly ? 'Save assignment' : 'Save changes'}
+              {!task ? 'Create task' : assignmentOnly ? 'Save assignment' : 'Save'}
             </button>
           ) : (
             <button type="button" onClick={onClose} className={`${buttonClass} ml-auto`}>
