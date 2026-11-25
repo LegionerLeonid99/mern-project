@@ -1500,13 +1500,6 @@ function ProjectKanban({
       return Promise.reject(new Error('You do not have permission to delete this task.'));
     }
 
-    if (
-      prefs.confirmBeforeDelete &&
-      !window.confirm('Are you sure you want to permanently delete this task?')
-    ) {
-      return Promise.resolve();
-    }
-
     return mutate(
       () => api.deleteTask(projectId, id),
       () => removeTaskFromBoard(id, 'Task deleted.'),
