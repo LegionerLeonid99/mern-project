@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { TaskType } from './TaskCard.jsx';
 import useDialog from '../../utils/useKanbanDialog.js';
-import { CONTEXT_TEMPLATE, TASK_PRIORITIES, taskMarkdown } from '../../utils/kanban.js';
+import { CONTEXT_TEMPLATE, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
 
@@ -86,7 +86,7 @@ function TaskComments({ projectId, taskId }) {
   const buttonClass =
     'min-h-9 rounded-md border border-[var(--border-strong)] p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
   const inlineAction =
-    'min-h-9 rounded-md p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+    'min-h-6 text-sm font-medium text-[var(--text)] enabled:hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -210,11 +210,11 @@ function TaskComments({ projectId, taskId }) {
         </div>
       )}
       {data && (
-        <>
+        <div className="flex flex-col">
           {data.comments.length > 0 && (
-            <ol className="my-4 space-y-3">
+            <ol className="order-2 mt-2 space-y-3">
               {data.comments.map((comment) => (
-                <li key={comment.id} className="space-y-2 rounded-md border border-[var(--border)] p-3">
+                <li key={comment.id} className="space-y-3 rounded-md border border-[var(--border)] p-3">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
                     <strong className="text-[var(--text-h)]">{comment.authorName}</strong>
                     <time dateTime={comment.createdAt} className="text-[var(--text)]">
@@ -301,7 +301,7 @@ function TaskComments({ projectId, taskId }) {
               ))}
             </ol>
           )}
-          <form onSubmit={submit} className="space-y-4">
+          <form onSubmit={submit} className="order-1 space-y-2">
             <textarea
               id={`${id}-text`}
               aria-label={editing ? 'Edit comment' : undefined}
@@ -309,6 +309,7 @@ function TaskComments({ projectId, taskId }) {
               ref={editor}
               rows={4}
               maxLength={5000}
+              placeholder="Write a comment"
               disabled={busy || deleting !== null}
               value={draft.text}
               onChange={(event) => {
@@ -357,7 +358,7 @@ function TaskComments({ projectId, taskId }) {
             )}
             <div className="flex flex-wrap gap-2">
               {editing && (
-                <button type="button" className={buttonClass} disabled={busy} onClick={resetEditor}>
+                <button type="button" className={taskButtonClass} disabled={busy} onClick={resetEditor}>
                   Cancel edit
                 </button>
               )}
@@ -373,7 +374,7 @@ function TaskComments({ projectId, taskId }) {
                   : notice}
             </p>
           </form>
-        </>
+        </div>
       )}
     </section>
   );
@@ -461,8 +462,6 @@ export default function TaskModal({
   }
 
   const [error, setError] = useState('');
-  const [copyStatus, setCopyStatus] = useState('');
-  const copyRequest = useRef(0);
 
   function update(event) {
     const { name, value } = event.target;
@@ -480,32 +479,6 @@ export default function TaskModal({
 
     if (name === 'title') setError('');
 
-    if (['title', 'description', 'context'].includes(name)) {
-      copyRequest.current += 1;
-      setCopyStatus('');
-    }
-  }
-
-  async function copyContext() {
-    if (!draft.title.trim()) {
-      setError('Enter a task title before copying.');
-      dialogRef.current.querySelector('#task-title')?.focus();
-      return;
-    }
-
-    const request = ++copyRequest.current;
-    setCopyStatus('copying');
-
-    try {
-      await navigator.clipboard.writeText(taskMarkdown(draft));
-      if (request === copyRequest.current) {
-        setCopyStatus('success');
-      }
-    } catch {
-      if (request === copyRequest.current) {
-        setCopyStatus('error');
-      }
-    }
   }
 
   async function submit(event) {
@@ -637,8 +610,13 @@ export default function TaskModal({
                 <h2 id="task-modal-title" className="text-lg font-semibold">
                   {modalTitle}
                 </h2>
-                <button type="button" onClick={onClose} className={buttonClass}>
-                  Close
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close task dialog"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-2xl leading-none text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                >
+                  <span aria-hidden="true">×</span>
                 </button>
               </div>
 
@@ -699,6 +677,7 @@ export default function TaskModal({
                     value={draft.description}
                     onChange={update}
                     readOnly={!canEditContent}
+                    placeholder="Describe the task"
                     className={contentTextareaClass}
                   />
                 </label>
@@ -843,6 +822,7 @@ export default function TaskModal({
                       value={draft.context}
                       onChange={update}
                       readOnly={!canEditContent}
+                      placeholder="Add context or an AI briefing"
                       className={contentTextareaClass}
                     />
                   </label>
@@ -892,20 +872,6 @@ export default function TaskModal({
       )}
       {!action && (
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={copyContext}
-            disabled={pending || copyStatus === 'copying'}
-            className={buttonClass}
-          >
-            Copy as Markdown
-          </button>
-          <p role="status" aria-live="polite" className="text-xs text-[var(--text)]">
-            {copyStatus === 'success' && 'Copied!'}
-            {copyStatus === 'copying' && 'Copying…'}
-            {copyStatus === 'error' &&
-              'Could not copy. Check clipboard permissions, then try again.'}
-          </p>
           {task && onDelete && canDelete && (
             <button
               type="button"
@@ -935,7 +901,7 @@ export default function TaskModal({
               disabled={pending}
               className={`${buttonClass} kanban-primary kanban-filled-button ml-auto`}
             >
-              {!task ? 'Create task' : assignmentOnly ? 'Save assignment' : 'Save changes'}
+              {!task ? 'Create task' : assignmentOnly ? 'Save assignment' : 'Save'}
             </button>
           ) : (
             <button type="button" onClick={onClose} className={`${buttonClass} ml-auto`}>

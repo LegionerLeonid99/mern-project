@@ -7,12 +7,14 @@ const express = require('express');
 const { summariseAllPrompts } = require('../utils/promptEntries');
 const { actorEmail } = require('../utils/projectAccess');
 
-function createAllPromptsRouter({ ProjectModel, TaskModel } = {}) {
+function createAllPromptsRouter({ ProjectModel, TaskModel, PromptRecordModel } = {}) {
   const router = express.Router();
 
   router.get('/', async (req, res) => {
     const Project = ProjectModel || require('../models/Project');
-    const Task = TaskModel || require('../kanban/models').Task;
+    const kanbanModels = require('../kanban/models');
+    const Task = TaskModel || kanbanModels.Task;
+    const PromptRecord = PromptRecordModel || kanbanModels.TaskPromptRecord;
 
     // Only the projects the person is a member of (archived ones too, their prompts are still worth finding).
     const projects = await Project.find({ 'members.email': actorEmail(req) }).lean();
@@ -21,7 +23,14 @@ function createAllPromptsRouter({ ProjectModel, TaskModel } = {}) {
     const tasks = projects.length
       ? await Task.find({ projectId: { $in: projects.map((project) => String(project._id)) } }).lean()
       : [];
-    res.json({ ok: true, data: summariseAllPrompts(projects, tasks) });
+    const taskIds = tasks.map((task) => task._id);
+    const records = taskIds.length
+      ? await PromptRecord.find({
+          projectId: { $in: projects.map((project) => String(project._id)) },
+          taskId: { $in: taskIds },
+        }).lean()
+      : [];
+    res.json({ ok: true, data: summariseAllPrompts(projects, tasks, records) });
   });
 
   // Express 5 sends errors from async routes here. It needs all 4 arguments to count as an error handler.

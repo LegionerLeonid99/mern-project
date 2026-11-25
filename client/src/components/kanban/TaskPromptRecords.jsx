@@ -15,7 +15,9 @@ const EMPTY_DRAFT = { prompt: '', outcome: '', note: '' };
 const fieldClass =
   'mt-1 min-h-11 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text-h)]';
 const buttonClass =
-  'inline-flex min-h-9 items-center justify-center rounded-md border border-[var(--border-strong)] px-3 py-1.5 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--accent-bg)] disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--border-strong)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--accent-bg)] disabled:cursor-not-allowed disabled:opacity-50';
+const textActionClass =
+  'min-h-6 text-sm font-medium text-[var(--text)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
 
 function readableDate(value) {
   const date = new Date(value);
@@ -24,6 +26,12 @@ function readableDate(value) {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
+}
+
+function readableDay(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Unknown date';
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 }
 
 function firstLine(value) {
@@ -61,6 +69,7 @@ export default function TaskPromptRecords({
   const [deletingId, setDeletingId] = useState(null);
   const [pendingAction, setPendingAction] = useState('');
   const [error, setError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,6 +93,38 @@ export default function TaskPromptRecords({
     const { name, value } = event.target;
     setDraft((current) => ({ ...current, [name]: value }));
     setError('');
+    setCopyStatus('');
+  }
+
+  function chooseOutcome(outcome) {
+    setDraft((current) => ({ ...current, outcome }));
+    setError('');
+    setCopyStatus('');
+  }
+
+  async function copyDraft() {
+    const outcome = OUTCOMES.find((item) => item.id === draft.outcome)?.label || 'Not selected';
+    const markdown = [
+      '## Context / AI Briefing',
+      contextSnapshot || 'No context provided.',
+      '',
+      '## AI Tool',
+      tool || 'None',
+      '',
+      '## Prompt',
+      draft.prompt || 'No prompt provided.',
+      '',
+      '## Outcome',
+      outcome,
+      ...(draft.note ? ['', draft.note] : []),
+    ].join('\n');
+    setCopyStatus('copying');
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopyStatus('success');
+    } catch {
+      setCopyStatus('error');
+    }
   }
 
   async function createRecord() {
@@ -203,6 +244,7 @@ export default function TaskPromptRecords({
             value={contextSnapshot}
             onChange={onContextChange}
             readOnly={!canEditContext}
+            placeholder="Add context or an AI briefing"
             className={contextClassName}
           />
         </label>
@@ -250,31 +292,46 @@ export default function TaskPromptRecords({
               maxLength={20000}
               value={draft.prompt}
               onChange={updateDraft}
+              placeholder="Write the AI prompt"
               className={fieldClass}
             />
           </label>
-          <label className="block" htmlFor={`${id}-outcome`}>
-            Outcome (required)
-            <select
+          <fieldset className="border-0 p-0">
+            <legend>Outcome result (required)</legend>
+            <div
               id={`${id}-outcome`}
-              name="outcome"
-              value={draft.outcome}
-              onChange={updateDraft}
-              className={fieldClass}
+              tabIndex={-1}
+              className="mt-1 flex gap-2"
             >
-              <option value="">Choose an outcome</option>
               {OUTCOMES.map((outcome) => (
-                <option key={outcome.id} value={outcome.id}>{outcome.label}</option>
+                <button
+                  key={outcome.id}
+                  type="button"
+                  name="outcome"
+                  aria-label={outcome.label}
+                  aria-pressed={draft.outcome === outcome.id}
+                  title={outcome.label}
+                  onClick={() => chooseOutcome(outcome.id)}
+                  className="inline-flex min-h-6 items-center rounded-md border bg-[var(--bg)] p-1 font-mono text-xs/4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  style={draft.outcome === outcome.id ? {
+                    color: outcome.colour,
+                    borderColor: outcome.colour,
+                    background: `color-mix(in srgb, ${outcome.colour} 12%, transparent)`,
+                  } : undefined}
+                >
+                  {outcome.label}
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
           <label className="block" htmlFor={`${id}-note`}>
-            Note (optional)
+            <span className="sr-only">Outcome details</span>
             <textarea
               id={`${id}-note`}
               name="note"
               rows={2}
               maxLength={5000}
+              placeholder="Describe the outcome"
               value={draft.note}
               onChange={updateDraft}
               className={fieldClass}
@@ -285,12 +342,23 @@ export default function TaskPromptRecords({
               type="button"
               disabled={Boolean(pendingAction)}
               onClick={createRecord}
-              className="kanban-primary kanban-filled-button inline-flex min-h-9 items-center justify-center rounded-md border px-3 py-1.5 text-sm font-semibold enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="kanban-primary kanban-filled-button inline-flex min-h-11 items-center justify-center rounded-md border px-4 py-2 text-sm font-semibold enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Save prompt
             </button>
+            <button
+              type="button"
+              disabled={copyStatus === 'copying'}
+              onClick={copyDraft}
+              className={buttonClass}
+            >
+              Copy as Markdown
+            </button>
             <p role="status" aria-live="polite" className="text-xs text-[var(--text)]">
               {pendingAction === 'create' ? 'Saving prompt…' : ''}
+              {copyStatus === 'success' && 'Copied!'}
+              {copyStatus === 'copying' && 'Copying…'}
+              {copyStatus === 'error' && 'Could not copy. Check clipboard permissions.'}
             </p>
           </div>
         </div>
@@ -316,24 +384,16 @@ export default function TaskPromptRecords({
                 <li key={record.id} className="rounded-md border border-[var(--border)] bg-[var(--bg)]">
                   <details>
                     <summary className="cursor-pointer rounded-md px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
-                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="font-medium text-[var(--text-h)]">{record.tool || 'No tool'}</span>
-                        <span
-                          className="rounded-md border px-1.5 py-0.5 text-xs font-medium"
-                          style={{
-                            color: outcome.colour,
-                            borderColor: outcome.colour,
-                            background: `color-mix(in srgb, ${outcome.colour} 12%, transparent)`,
-                          }}
-                        >
-                          {outcome.label}
+                      <span className="ml-1 inline-flex max-w-[calc(100%-1.5rem)] min-w-0 items-baseline align-middle text-sm">
+                        <span className="truncate text-[var(--text-h)]">
+                          {firstLine(record.contextSnapshot || '') || 'No context saved'}
                         </span>
-                        <time dateTime={record.createdAt} className="text-xs text-[var(--text)]">
-                          {readableDate(record.createdAt)}
+                        <span className="ml-2 shrink-0 text-[var(--text)]">
+                          · {record.tool || 'No tool'}
+                        </span>
+                        <time dateTime={record.createdAt} className="ml-2 shrink-0 text-[var(--text)]">
+                          · {readableDay(record.createdAt)}
                         </time>
-                        <span className="min-w-0 flex-1 truncate text-[var(--text)]">
-                          {firstLine(record.prompt)}
-                        </span>
                       </span>
                     </summary>
                     <div className="space-y-3 border-t border-[var(--border)] p-3">
@@ -347,17 +407,15 @@ export default function TaskPromptRecords({
                         <h4 className="font-semibold">Prompt</h4>
                         <p className="mt-1 whitespace-pre-wrap text-[var(--text)]">{record.prompt}</p>
                       </div>
-                      <p className="text-[var(--text)]">
-                        <strong className="text-[var(--text-h)]">Outcome:</strong> {outcome.label}
-                      </p>
-                      {record.note && (
-                        <div>
-                          <h4 className="font-semibold">Note</h4>
-                          <p className="mt-1 whitespace-pre-wrap text-[var(--text)]">{record.note}</p>
-                        </div>
-                      )}
+                      <div>
+                        <h4 className="font-semibold">Outcome</h4>
+                        <p className="mt-1 text-[var(--text)]">{outcome.label}</p>
+                        {record.note && (
+                          <p className="mt-3 whitespace-pre-wrap text-[var(--text)]">{record.note}</p>
+                        )}
+                      </div>
                       <p className="text-xs text-[var(--text)]">
-                        Saved by {record.authorName}{record.editedAt ? ' · edited' : ''}
+                        {readableDay(record.createdAt)} · Saved by {record.authorName}{record.editedAt ? ' · edited' : ''}
                       </p>
 
                       {editing && editDraft && (
@@ -382,26 +440,39 @@ export default function TaskPromptRecords({
                               maxLength={20000}
                               value={editDraft.prompt}
                               onChange={(event) => setEditDraft((current) => ({ ...current, prompt: event.target.value }))}
+                              placeholder="Write the AI prompt"
                               className={fieldClass}
                             />
                           </label>
-                          <label className="block" htmlFor={`${id}-${record.id}-outcome`}>
-                            Outcome (required)
-                            <select
-                              id={`${id}-${record.id}-outcome`}
-                              value={editDraft.outcome}
-                              onChange={(event) => setEditDraft((current) => ({ ...current, outcome: event.target.value }))}
-                              className={fieldClass}
-                            >
-                              {OUTCOMES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                            </select>
-                          </label>
+                          <fieldset className="border-0 p-0">
+                            <legend>Outcome result (required)</legend>
+                            <div className="mt-1 flex gap-2">
+                              {OUTCOMES.map((item) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  aria-label={item.label}
+                                  aria-pressed={editDraft.outcome === item.id}
+                                  onClick={() => setEditDraft((current) => ({ ...current, outcome: item.id }))}
+                                  className="inline-flex min-h-6 items-center rounded-md border bg-[var(--bg)] p-1 font-mono text-xs/4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                  style={editDraft.outcome === item.id ? {
+                                    color: item.colour,
+                                    borderColor: item.colour,
+                                    background: `color-mix(in srgb, ${item.colour} 12%, transparent)`,
+                                  } : undefined}
+                                >
+                                  {item.label}
+                                </button>
+                              ))}
+                            </div>
+                          </fieldset>
                           <label className="block" htmlFor={`${id}-${record.id}-note`}>
-                            Note (optional)
+                            <span className="sr-only">Outcome details</span>
                             <textarea
                               id={`${id}-${record.id}-note`}
                               rows={2}
                               maxLength={5000}
+                              placeholder="Describe the outcome"
                               value={editDraft.note}
                               onChange={(event) => setEditDraft((current) => ({ ...current, note: event.target.value }))}
                               className={fieldClass}
@@ -457,9 +528,9 @@ export default function TaskPromptRecords({
                       )}
 
                       {record.canEdit && !editing && !deleting && (
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => startEditing(record)} className={buttonClass}>
-                            Edit record
+                        <div className="flex flex-wrap items-center gap-2 pt-2">
+                          <button type="button" onClick={() => startEditing(record)} className={textActionClass}>
+                            Edit
                           </button>
                           <button
                             type="button"
@@ -469,9 +540,9 @@ export default function TaskPromptRecords({
                               setEditDraft(null);
                               setError('');
                             }}
-                            className={buttonClass}
+                            className={textActionClass}
                           >
-                            Delete record
+                            Delete
                           </button>
                         </div>
                       )}
