@@ -321,22 +321,29 @@ function ProjectMilestones({ projectId, tasks }) {
               const complete = milestone.status === 'complete';
               const updating = completionPending === milestone._id;
               return (
-                <li key={milestone._id} className="rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-                  <div className="space-y-3 p-4 [overflow-wrap:anywhere] sm:p-5">
+                <li
+                  key={milestone._id}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)]"
+                >
+                  <div className={`relative grid gap-3 rounded-t-lg p-4 [overflow-wrap:anywhere] sm:p-5 ${updating ? '' : 'hover:bg-[var(--accent-bg)]'}`}>
+                    <button
+                      type="button"
+                      aria-label={`Edit ${milestone.title}`}
+                      className="absolute inset-0 z-10 w-full rounded-t-lg"
+                      disabled={updating}
+                      onClick={() => {
+                        setNotice('');
+                        setEditing({ milestone });
+                      }}
+                    />
                     <div className="flex items-start justify-between gap-4">
                       <h4 className="min-w-0 text-base font-semibold">{milestone.title}</h4>
-                      <button
-                        type="button"
-                        aria-label={`Edit ${milestone.title}`}
-                        className="min-h-6 shrink-0 text-sm font-medium text-[var(--text)] enabled:hover:underline disabled:opacity-50"
-                        disabled={updating}
-                        onClick={() => {
-                          setNotice('');
-                          setEditing({ milestone });
-                        }}
+                      <span
+                        aria-hidden="true"
+                        className={`min-h-6 shrink-0 text-sm font-medium text-[var(--text)] ${updating ? 'opacity-50' : ''}`}
                       >
                         Edit
-                      </button>
+                      </span>
                     </div>
                     {milestone.description && <p className="whitespace-pre-wrap text-sm text-[var(--text)]">{milestone.description}</p>}
                     <p className="text-sm text-[var(--text)]">
@@ -360,26 +367,25 @@ function ProjectMilestones({ projectId, tasks }) {
                       )}
                     </div>
                   </div>
-                  <div className="border-t border-[var(--border)] px-4 py-2 sm:px-5">
-                    <div className="flex items-center gap-2">
-                      <label className="flex min-h-9 min-w-0 items-center gap-2 text-sm text-[var(--text-h)] [overflow-wrap:anywhere]">
-                        <input
-                          type="checkbox"
-                          checked={complete}
-                          disabled={completionPending !== null}
-                          onChange={(event) => changeCompletion(milestone, event.target.checked)}
-                          className="size-4 shrink-0 accent-[var(--text-h)]"
-                        />
-                        <span>Mark {milestone.title} complete</span>
-                      </label>
+                  <label className="block border-t border-[var(--border)] px-4 py-2 has-[:enabled]:cursor-pointer sm:px-5">
+                    <span className="flex min-h-9 min-w-0 items-center gap-2 text-sm text-[var(--text-h)] [overflow-wrap:anywhere]">
+                      <input
+                        type="checkbox"
+                        aria-label={`Mark ${milestone.title} complete`}
+                        checked={complete}
+                        disabled={completionPending !== null}
+                        onChange={(event) => changeCompletion(milestone, event.target.checked)}
+                        className="size-4 shrink-0 accent-[var(--text-h)]"
+                      />
+                      <span>Mark {milestone.title} complete</span>
                       <span role="status" className="w-12 shrink-0 whitespace-nowrap text-xs text-[var(--text)]">
                         {updating ? 'Saving…' : ''}
                       </span>
-                    </div>
+                    </span>
                     {completionError?.id === milestone._id && (
-                      <p role="alert" className="text-sm">{completionError.message}</p>
+                      <span role="alert" className="block text-sm">{completionError.message}</span>
                     )}
-                  </div>
+                  </label>
                 </li>
               );
             })}
@@ -798,34 +804,71 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
   );
 }
 
-export function KanbanHeading({ projectName, showBreadcrumb }) {
+const ROLE_BADGE_TYPES = {
+  owner: 'owner',
+  'project manager': 'manager',
+  developer: 'developer',
+  'senior developer': 'developer',
+  'junior developer': 'junior-developer',
+  designer: 'designer',
+  'ui designer': 'designer',
+  tester: 'tester',
+  observer: 'member',
+  member: 'member',
+};
+
+function ProjectRoleBadge({ role }) {
+  const roleKey = String(role || 'Member').trim().toLowerCase();
+  const badgeType = ROLE_BADGE_TYPES[roleKey] || 'member';
+  const label = roleKey === 'ui designer'
+    ? 'UI Designer'
+    : roleKey.replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+  return (
+    <span className={`kanban-role-badge kanban-role-${badgeType} inline-flex items-center rounded-md border p-1 font-mono text-xs/4`}>
+      {label}
+    </span>
+  );
+}
+
+export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) {
   return (
     <header className="mb-6 space-y-3">
-      {showBreadcrumb && (
-        <nav aria-label="Kanban breadcrumb">
-          <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
-            <li>
-              <a
-                href="#projects"
-                className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-              >
-                Projects
-              </a>
-            </li>
-            <li aria-hidden="true">/</li>
-            {projectName && (
-              <>
-                <li>{projectName}</li>
+      {(showBreadcrumb || currentUserRole) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {showBreadcrumb && (
+            <nav aria-label="Kanban breadcrumb">
+              <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+                <li>
+                  <a
+                    href="#projects"
+                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    Projects
+                  </a>
+                </li>
                 <li aria-hidden="true">/</li>
-              </>
-            )}
-            <li>
-              <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                Kanban Board
-              </span>
-            </li>
-          </ol>
-        </nav>
+                {projectName && (
+                  <>
+                    <li>{projectName}</li>
+                    <li aria-hidden="true">/</li>
+                  </>
+                )}
+                <li>
+                  <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+                    Kanban Board
+                  </span>
+                </li>
+              </ol>
+            </nav>
+          )}
+          {currentUserRole && (
+            <div className="ml-auto flex items-center gap-2 text-xs text-[var(--text)]">
+              Your project role:
+              <ProjectRoleBadge role={currentUserRole} />
+            </div>
+          )}
+        </div>
       )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -1540,16 +1583,7 @@ function ProjectKanban({
         Skip to content
       </a>
 
-      <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} />
-
-      {currentUserRole && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-[var(--text)]">
-          <span>Your project role:</span>
-          <span className="rounded-full border border-[var(--border-strong)] px-3 py-1 font-medium capitalize">
-            {currentUserRole}
-          </span>
-        </div>
-      )}
+      <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} currentUserRole={currentUserRole} />
 
       <KanbanViewControls
         id={viewId}

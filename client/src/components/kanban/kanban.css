@@ -60,6 +60,12 @@
 .prototype-dialog button:disabled {
   cursor: not-allowed;
 }
+.prototype-kanban .kanban-drag-handle:enabled {
+  cursor: grab;
+}
+.prototype-kanban .kanban-drag-handle:enabled:active {
+  cursor: grabbing;
+}
 .prototype-kanban [role='alert'],
 .prototype-dialog [role='alert'] {
   color: var(--kanban-bug);
@@ -157,6 +163,39 @@
   color: var(--kanban-priority-ink);
   border-color: var(--kanban-priority-ink);
   background: var(--kanban-priority-bg);
+}
+.prototype-kanban .kanban-role-owner {
+  --kanban-role-ink: light-dark(#603787, #d8b4fe);
+  --kanban-role-bg: light-dark(#ede6f3, #352052);
+}
+.prototype-kanban .kanban-role-manager {
+  --kanban-role-ink: light-dark(#27507c, #93c5fd);
+  --kanban-role-bg: light-dark(#e6edf4, #192d55);
+}
+.prototype-kanban .kanban-role-developer {
+  --kanban-role-ink: light-dark(#276749, #86efac);
+  --kanban-role-bg: light-dark(#e3f2e9, #153d2b);
+}
+.prototype-kanban .kanban-role-junior-developer {
+  --kanban-role-ink: light-dark(#176b68, #99f6e4);
+  --kanban-role-bg: light-dark(#dff3f0, #123d3b);
+}
+.prototype-kanban .kanban-role-designer {
+  --kanban-role-ink: light-dark(#9d275f, #f9a8d4);
+  --kanban-role-bg: light-dark(#f8e4ee, #4a1932);
+}
+.prototype-kanban .kanban-role-tester {
+  --kanban-role-ink: light-dark(#79431f, #fdba74);
+  --kanban-role-bg: light-dark(#f2e6da, #43290f);
+}
+.prototype-kanban .kanban-role-member {
+  --kanban-role-ink: light-dark(#4b5563, #d1d5db);
+  --kanban-role-bg: light-dark(#edf0f2, #303236);
+}
+.prototype-kanban .kanban-role-badge {
+  color: var(--kanban-role-ink);
+  border-color: var(--kanban-role-ink);
+  background: var(--kanban-role-bg);
 }
 @media (min-width: 640px) {
   .prototype-kanban .task-filters {

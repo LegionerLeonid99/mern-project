@@ -62,7 +62,7 @@ export function TaskPriority({ priority }) {
   const option = TASK_PRIORITIES.find(({ id }) => id === priority);
   if (!option) return null;
   return (
-    <span className={`kanban-priority-badge kanban-priority-${option.id} inline-flex shrink-0 rounded-md border p-1 font-mono text-xs`}>
+    <span className={`kanban-priority-badge kanban-priority-${option.id} inline-flex shrink-0 items-center rounded-md border p-1 font-mono text-xs/4`}>
       <span className="sr-only">Priority: </span>
       {option.label}
     </span>
@@ -226,18 +226,17 @@ export default function TaskCard({
         ? 'Manage task'
         : 'View task';
 
-  const cursorClass = busy
-    ? 'cursor-wait'
-    : draggable
-      ? 'cursor-grab active:cursor-grabbing'
-      : 'cursor-pointer';
-
   function handleDragStart(event) {
     if (!draggable) {
       event.preventDefault();
       return;
     }
     onDragStart?.(event);
+    if (!event.defaultPrevented) {
+      const card = event.currentTarget.closest('article');
+      const bounds = card.getBoundingClientRect();
+      event.dataTransfer.setDragImage(card, event.clientX - bounds.left, event.clientY - bounds.top);
+    }
   }
 
   async function copyContext() {
@@ -266,29 +265,50 @@ export default function TaskCard({
 
   return (
     <article
-      draggable={draggable}
-      onDragStart={handleDragStart}
-      onDragEnd={onDragEnd}
       className={`kanban-task-card relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] [overflow-wrap:anywhere] ${
         showDeadlineBadges ? `kanban-deadline-${state}` : ''
       } ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
     >
-      <div className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-4">
+      <div className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs tabular-nums text-[var(--text)]">
             {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
           </span>
-          <div className="flex min-w-0 flex-wrap justify-end gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <TaskPriority priority={task.priority} />
-            <span
-              className={`inline-flex shrink-0 rounded-md border p-1 ${
-                task.type === 'bug'
-                  ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
-                  : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
-              }`}
-            >
-              <TaskType type={task.type} />
-            </span>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <span
+                className={`inline-flex shrink-0 rounded-md border p-1 ${
+                  task.type === 'bug'
+                    ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
+                    : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
+                }`}
+              >
+                <TaskType type={task.type} />
+              </span>
+              {canMove && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  draggable={draggable}
+                  onDragStart={handleDragStart}
+                  onDragEnd={onDragEnd}
+                  onClick={() => onEdit(task)}
+                  aria-label={`Move task: ${task.title}`}
+                  title="Drag to move, or click to change status"
+                  className="kanban-drag-handle relative z-[1] -mr-3.5 grid h-8 w-6 shrink-0 place-items-center rounded-sm text-[var(--text)] enabled:hover:text-[var(--accent)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                >
+                  <svg aria-hidden="true" className="pointer-events-none size-4" viewBox="0 0 16 16" fill="currentColor">
+                    <circle cx="6" cy="3" r="1.3" />
+                    <circle cx="10" cy="3" r="1.3" />
+                    <circle cx="6" cy="8" r="1.3" />
+                    <circle cx="10" cy="8" r="1.3" />
+                    <circle cx="6" cy="13" r="1.3" />
+                    <circle cx="10" cy="13" r="1.3" />
+                  </svg>
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <h4 className="text-base font-semibold leading-snug">{task.title}</h4>
@@ -325,7 +345,7 @@ export default function TaskCard({
           }}
           aria-label={`${actionLabel}: ${task.title}`}
           title={`${actionLabel}: ${task.title}`}
-          className={`absolute inset-0 rounded-t-lg text-left ${cursorClass}`}
+          className="absolute inset-0 rounded-t-lg text-left enabled:cursor-pointer disabled:cursor-wait"
         >
           <span className="sr-only">{actionLabel}</span>
         </button>
@@ -337,7 +357,7 @@ export default function TaskCard({
           onClick={copyContext}
           aria-label={`Copy context for ${task.title}`}
           title="Copy context"
-          className="flex size-[3.25rem] items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
+          className="flex h-11 w-full items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
         >
           <svg
             aria-hidden="true"

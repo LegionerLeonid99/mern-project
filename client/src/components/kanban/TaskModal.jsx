@@ -410,9 +410,14 @@ export default function TaskModal({
     contextTool: task?.contextTool ?? '',
   }));
 
-  const [action, setAction] = useState(null);
+  const [requestedAction, setAction] = useState(null);
   const [confirmation, setConfirmation] = useState('');
   const confirmationRef = useRef(null);
+  const action =
+    (requestedAction === 'delete' && !canDelete) ||
+    (requestedAction === 'archive' && !canEditContent)
+      ? null
+      : requestedAction;
   const deleting = action === 'delete';
   const archiving = action === 'archive';
   const actionLabel = deleting ? 'Delete task' : 'Archive task';
@@ -433,17 +438,6 @@ export default function TaskModal({
   useEffect(() => {
     if (action) confirmationRef.current?.focus();
   }, [action]);
-
-  useEffect(() => {
-    if (deleting && !canDelete) {
-      setAction(null);
-      setConfirmation('');
-    }
-    if (archiving && !canEditContent) {
-      setAction(null);
-      setConfirmation('');
-    }
-  }, [canDelete, canEditContent, deleting, archiving]);
 
   function confirmAction(nextAction) {
     if (nextAction === 'delete' && !canDelete) return;
