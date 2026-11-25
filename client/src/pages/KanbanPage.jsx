@@ -525,6 +525,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   const firstWeekday = (month.getDay() + 6) % 7;
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
   const weekCount = Math.ceil((firstWeekday + lastDay) / 7);
+  const mobileDateGroups = [...tasksByDate.entries()].sort(([first], [second]) => first.localeCompare(second));
   function moveMonth(offset) {
     setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
   }
@@ -560,7 +561,53 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
           </button>
         </div>
       </div>
-      <div role="region" aria-label="Monthly calendar" tabIndex={0} className="overflow-x-auto rounded-lg border border-[var(--border)]">
+      <div className="mb-3 flex justify-end md:hidden">
+        {onAddTask && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAddTask()}
+            className={`${controlClass} px-3 disabled:opacity-50`}
+          >
+            Add task
+          </button>
+        )}
+      </div>
+      <div role="region" aria-label="Monthly calendar list" className="md:hidden">
+        {mobileDateGroups.length ? (
+          <ol className="space-y-4">
+            {mobileDateGroups.map(([dateKey, dayTasks]) => {
+              const date = new Date(`${dateKey}T00:00:00`);
+              return (
+                <li key={dateKey} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+                  <h4 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
+                    <time dateTime={dateKey}>{DATE_LABEL.format(date)}</time>
+                  </h4>
+                  <ul className="mt-3 space-y-2">
+                    {dayTasks.map((task) => (
+                      <li key={task.id}>
+                        <CalendarTaskCard
+                          task={task}
+                          assignee={memberNames.get(task.assigneeUserId)}
+                          projectName={projectNames?.get(task.projectId)}
+                          now={now}
+                          onOpen={onOpenTask}
+                          busy={busy}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p role="status" className="rounded-lg border border-dashed border-[var(--border)] p-4 text-sm text-[var(--text)]">
+            No tasks with due dates in this month.
+          </p>
+        )}
+      </div>
+      <div role="region" aria-label="Monthly calendar" tabIndex={0} className="hidden overflow-x-auto rounded-lg border border-[var(--border)] md:block">
         <table aria-labelledby={headingId} className="w-full min-w-[49rem] table-fixed border-collapse text-left">
           <thead className="bg-[var(--code-bg)]">
             <tr>
