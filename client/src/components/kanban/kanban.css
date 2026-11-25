@@ -94,6 +94,20 @@
 :is(.prototype-kanban, .prototype-dialog) button:not(.kanban-primary):not([aria-pressed='true']) {
   border-color: var(--border-strong);
 }
+:is(.prototype-kanban, .prototype-dialog) .kanban-filled-button {
+  border-color: light-dark(var(--text-h), var(--accent));
+  background: light-dark(var(--text-h), var(--accent));
+  color: light-dark(var(--bg), #001e2b);
+}
+:is(.prototype-kanban, .prototype-dialog) .kanban-filled-button:enabled:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.prototype-kanban .kanban-view-button:not(.kanban-filled-button) {
+  border-color: light-dark(var(--border-strong), var(--accent));
+  color: light-dark(var(--text-h), var(--accent));
+}
 .prototype-kanban input[type='checkbox'] {
   appearance: auto;
 }

@@ -3,6 +3,7 @@ import { TaskType } from './TaskCard.jsx';
 import useDialog from '../../utils/useKanbanDialog.js';
 import { CONTEXT_TEMPLATE, TASK_PRIORITIES, taskMarkdown } from '../../utils/kanban.js';
 import { deleteTaskComment, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
+import TaskPromptRecords from './TaskPromptRecords.jsx';
 
 function readableDate(value) {
   if (!value) return 'Not available';
@@ -83,9 +84,9 @@ function TaskComments({ projectId, taskId }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const buttonClass =
-    'min-h-9 rounded-md border border-[var(--border-strong)] px-3 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+    'min-h-9 rounded-md border border-[var(--border-strong)] p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
   const inlineAction =
-    'min-h-6 rounded-sm px-1 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+    'min-h-9 rounded-md p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -184,7 +185,9 @@ function TaskComments({ projectId, taskId }) {
 
   return (
     <section aria-labelledby={`${id}-heading`} className="mt-5 border-t border-[var(--border)] pt-4 text-sm">
-      <p id={`${id}-heading`}>Comments</p>
+      <h3 id={`${id}-heading`} className="text-base font-semibold text-[var(--text-h)]">
+        Comments
+      </h3>
       {data && (
         <p id={`${id}-hint`} className="mb-2 mt-1 text-xs leading-relaxed text-[var(--text)]">
           Type @ to mention a project member.
@@ -805,77 +808,63 @@ export default function TaskModal({
                 )}
               </div>
 
-              <div className="mt-5 space-y-4 border-t border-[var(--border)] pt-4 text-sm">
-                <div>
+              <div className="mt-5 border-t border-[var(--border)] pt-4">
+                {task?.id && task.projectId ? (
+                <TaskPromptRecords
+                  key={task.id}
+                  projectId={task.projectId}
+                  taskId={task.id}
+                  contextSnapshot={draft.context}
+                  tool={draft.contextTool}
+                  contextUpdatedAt={task.contextUpdatedAt}
+                  canEditContext={canEditContent}
+                  onContextChange={update}
+                  contextClassName={contentTextareaClass}
+                  canEditTool={canEditContent}
+                  onToolChange={update}
+                />
+              ) : (
+                <section
+                  aria-labelledby="new-task-prompts-title"
+                  className="space-y-3 text-sm"
+                >
+                  <h3 id="new-task-prompts-title" className="text-base font-semibold text-[var(--text-h)]">
+                    AI prompt record
+                  </h3>
                   <label className="block" htmlFor="task-context">
                     Context / AI Briefing
+                    <span className="mt-1 block text-xs leading-relaxed text-[var(--text)]">
+                      The background for this prompt. It is saved with the prompt, and kept on the task for next time.
+                    </span>
+                    <textarea
+                      id="task-context"
+                      name="context"
+                      rows={4}
+                      value={draft.context}
+                      onChange={update}
+                      readOnly={!canEditContent}
+                      className={contentTextareaClass}
+                    />
                   </label>
-                  <p id="task-context-help" className="mb-2 mt-1 text-xs leading-relaxed text-[var(--text)]">
-                    Keep useful prompts, results, decisions and next steps here. Copy as Markdown
-                    includes the title, description and context.
-                  </p>
-                  <textarea
-                    id="task-context"
-                    name="context"
-                    rows={4}
-                    value={draft.context}
-                    onChange={update}
-                    readOnly={!canEditContent}
-                    aria-describedby="task-context-help"
-                    className={contentTextareaClass}
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={copyContext}
-                    disabled={copyStatus === 'copying'}
-                    className={`${buttonClass} min-h-11 disabled:cursor-not-allowed disabled:opacity-50`}
-                  >
-                    Copy as Markdown
-                  </button>
-
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
-                    className="text-xs leading-relaxed text-[var(--text)]"
-                  >
-                    {copyStatus === 'success' && 'Copied!'}
-                    {copyStatus === 'copying' && 'Copying…'}
-                    {copyStatus === 'error' &&
-                      'Could not copy. Check clipboard permissions, then try again.'}
-                  </p>
-                </div>
-
-                <label className="block" htmlFor="task-context-tool">
-                  AI Tool (optional)
-                  <select
-                    id="task-context-tool"
-                    name="contextTool"
-                    value={draft.contextTool}
-                    onChange={update}
-                    disabled={!canEditContent}
-                    className={contentFieldClass}
-                  >
-                    <option value="">None</option>
-                    {['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'].map((tool) => (
-                      <option key={tool} value={tool}>
-                        {tool}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {task?.contextUpdatedAt && (
-                  <p className="text-xs text-[var(--text)]">
-                    Context last saved:{' '}
-                    <time dateTime={task.contextUpdatedAt}>
-                      {readableDate(task.contextUpdatedAt)}
-                    </time>
-                  </p>
-                )}
+                  <label className="block" htmlFor="task-context-tool">
+                    AI Tool (optional)
+                    <select
+                      id="task-context-tool"
+                      name="contextTool"
+                      value={draft.contextTool}
+                      onChange={update}
+                      disabled={!canEditContent}
+                      className={contentFieldClass}
+                    >
+                      <option value="">None</option>
+                      {['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'].map((tool) => (
+                        <option key={tool} value={tool}>{tool}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="text-xs text-[var(--text)]">Save the task first to add prompts.</p>
+                </section>
+              )}
               </div>
             </>
           )}
@@ -903,6 +892,20 @@ export default function TaskModal({
       )}
       {!action && (
         <div className="mt-5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={copyContext}
+            disabled={pending || copyStatus === 'copying'}
+            className={buttonClass}
+          >
+            Copy as Markdown
+          </button>
+          <p role="status" aria-live="polite" className="text-xs text-[var(--text)]">
+            {copyStatus === 'success' && 'Copied!'}
+            {copyStatus === 'copying' && 'Copying…'}
+            {copyStatus === 'error' &&
+              'Could not copy. Check clipboard permissions, then try again.'}
+          </p>
           {task && onDelete && canDelete && (
             <button
               type="button"
@@ -930,7 +933,7 @@ export default function TaskModal({
               type="submit"
               form={formId}
               disabled={pending}
-              className={`${buttonClass} ml-auto bg-[var(--text-h)] text-[var(--bg)]`}
+              className={`${buttonClass} kanban-primary kanban-filled-button ml-auto`}
             >
               {!task ? 'Create task' : assignmentOnly ? 'Save assignment' : 'Save changes'}
             </button>

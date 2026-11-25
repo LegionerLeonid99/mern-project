@@ -7,6 +7,7 @@ const {
   deliverableLinks,
   milestoneFields,
   commentFields,
+  promptRecordFields,
 } = require('./validation');
 const { logActivity } = require('../utils/activityLog');
 
@@ -82,6 +83,7 @@ function isValidAssignee(project, assigneeUserId) {
 function createKanbanRouter({
   Task,
   TaskComment,
+  TaskPromptRecord,
   Deliverable,
   Milestone,
   Project = require('../models/Project'),
@@ -151,6 +153,13 @@ function createKanbanRouter({
   router.param('commentId', (req, res, next, id) => {
     if (!mongoose.isObjectIdOrHexString(id)) {
       return res.status(400).json({ error: 'Invalid comment ID.' });
+    }
+    next();
+  });
+
+  router.param('promptRecordId', (req, res, next, id) => {
+    if (!mongoose.isObjectIdOrHexString(id)) {
+      return res.status(400).json({ error: 'Invalid prompt record ID.' });
     }
     next();
   });
@@ -387,6 +396,111 @@ function createKanbanRouter({
     }
   });
 
+  async function loadPromptRecordTask(req, res, next) {
+    const task = await Task.findOne({
+      _id: req.params.taskId,
+      projectId: req.params.projectId,
+    }).lean();
+    if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
+    req.promptRecordScope = {
+      projectId: req.params.projectId,
+      taskId: req.params.taskId,
+    };
+    next();
+  }
+
+  function canCreatePromptRecords(req) {
+    return hasPermission(req.currentMember?.role, 'create_tasks');
+  }
+
+  function isProjectOwner(req) {
+    return req.currentMember?.role?.trim().toLowerCase() === 'owner';
+  }
+
+  function promptRecordResponse(record, req) {
+    const {
+      _id,
+      authorId,
+      authorName,
+      contextSnapshot,
+      tool,
+      prompt,
+      outcome,
+      note,
+      createdAt,
+      updatedAt,
+      editedAt,
+    } = record;
+    const mine = authorId === String(req.user._id);
+    return {
+      id: String(_id),
+      authorName,
+      contextSnapshot,
+      tool,
+      prompt,
+      outcome,
+      note,
+      createdAt,
+      updatedAt,
+      editedAt,
+      mine,
+      canEdit: mine || isProjectOwner(req),
+    };
+  }
+
+  function editablePromptRecordQuery(req) {
+    return {
+      ...req.promptRecordScope,
+      _id: req.params.promptRecordId,
+      ...(isProjectOwner(req) ? {} : { authorId: String(req.user._id) }),
+    };
+  }
+
+  router
+    .route('/tasks/:taskId/prompt-records')
+    .all(requirePermission('view_tasks'), loadPromptRecordTask)
+    .get(async (req, res) => {
+      const records = await TaskPromptRecord.find(req.promptRecordScope)
+        .sort({ createdAt: -1, _id: -1 })
+        .lean();
+      res.json({
+        records: records.map((record) => promptRecordResponse(record, req)),
+        canCreate: canCreatePromptRecords(req),
+      });
+    })
+    .post(async (req, res) => {
+      if (!canCreatePromptRecords(req)) {
+        return forbidden(res, 'You do not have permission to save prompt records.');
+      }
+      const fields = promptRecordFields(req.body);
+      const record = await TaskPromptRecord.create({
+        ...req.promptRecordScope,
+        ...fields,
+        authorId: String(req.user._id),
+        authorName: req.user.name,
+      });
+      res.status(201).json(promptRecordResponse(record, req));
+    });
+
+  router
+    .route('/tasks/:taskId/prompt-records/:promptRecordId')
+    .all(requirePermission('view_tasks'), loadPromptRecordTask)
+    .patch(async (req, res) => {
+      const fields = promptRecordFields(req.body, true);
+      const record = await TaskPromptRecord.findOneAndUpdate(
+        editablePromptRecordQuery(req),
+        { $set: { ...fields, editedAt: new Date() } },
+        { new: true, runValidators: true },
+      );
+      if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      res.json(promptRecordResponse(record, req));
+    })
+    .delete(async (req, res) => {
+      const record = await TaskPromptRecord.findOneAndDelete(editablePromptRecordQuery(req));
+      if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      res.status(204).end();
+    });
+
   // SPRINT 3 - All authorised project roles can view non-archived tasks.
   router.get('/tasks', requirePermission('view_tasks'), async (req, res) => {
     // $ne keeps older tasks visible when they have no archived field.
@@ -566,6 +680,11 @@ function createKanbanRouter({
         error: 'Task not found or you do not have permission to delete it.',
       });
     }
+
+    await TaskPromptRecord.deleteMany({
+      projectId: req.params.projectId,
+      taskId: req.params.taskId,
+    });
 
     res.status(204).end();
   });

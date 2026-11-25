@@ -21,7 +21,7 @@ const VIEWS = [
   { id: 'milestones', label: 'Milestones' },
 ];
 const headerButtonClass = 'inline-flex h-8 rounded-md border border-[var(--border-strong)] text-[13px] font-semibold sm:h-9';
-const filledButtonClass = 'bg-[var(--text-h)] text-[var(--bg)]';
+const filledButtonClass = 'kanban-primary kanban-filled-button';
 const MONTH_LABEL = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 const DATE_LABEL = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -291,7 +291,7 @@ function ProjectMilestones({ projectId, tasks }) {
           aria-label="Project milestone completion"
           max={100}
           value={percent}
-          className="mb-4 block h-2 w-full appearance-none overflow-hidden rounded-full bg-[var(--border)] [&::-moz-progress-bar]:bg-[var(--text-h)] [&::-webkit-progress-bar]:bg-[var(--border)] [&::-webkit-progress-value]:bg-[var(--text-h)]"
+          className="mb-4 block h-2 w-full appearance-none overflow-hidden rounded-full bg-[var(--border)] [&::-moz-progress-bar]:bg-[var(--kanban-green)] [&::-webkit-progress-bar]:bg-[var(--border)] [&::-webkit-progress-value]:bg-[var(--kanban-green)]"
         />
       )}
       <p role="status" className="sr-only">{notice}</p>
@@ -375,7 +375,7 @@ function ProjectMilestones({ projectId, tasks }) {
                         checked={complete}
                         disabled={completionPending !== null}
                         onChange={(event) => changeCompletion(milestone, event.target.checked)}
-                        className="size-4 shrink-0 accent-[var(--text-h)]"
+                        className="size-4 shrink-0 accent-[var(--kanban-green)]"
                       />
                       <span>Mark {milestone.title} complete</span>
                       <span role="status" className="w-12 shrink-0 whitespace-nowrap text-xs text-[var(--text)]">
@@ -793,7 +793,7 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
             tabIndex={view === key ? 0 : -1}
             onClick={() => onSelectView(key)}
             onKeyDown={(event) => navigateTabs(event, index)}
-            className={`${buttonClass} ${view === key ? filledButtonClass : 'bg-[var(--bg)] text-[var(--text-h)] hover:bg-[var(--code-bg)]'}`}
+            className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--code-bg)]'}`}
           >
             {label}
           </button>
