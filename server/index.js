@@ -21,10 +21,27 @@ const User = require('./models/User');
 const { attachUser, requireAuth } = require('./middleware/auth');
 const { hasPermission } = require('./middleware/projectPermissions');
 const { logActivity } = require('./utils/activityLog');
+const httpError = require('./utils/httpError');
 const { taskFields, STAGE_LABELS } = require('./kanban/validation');
 
 const app = express();
-app.use(cors());
+const allowedOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+app.use(
+  process.env.NODE_ENV === 'production' && allowedOrigins.length > 0
+    ? cors({
+        origin(origin, callback) {
+          if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
+            return callback(null, true);
+          }
+          return callback(httpError(403, 'Not allowed by CORS.'));
+        },
+      })
+    : cors(),
+);
 app.use(express.json());
 
 // When a request carries "Authorization: Bearer ***", attach req.user.
@@ -48,13 +65,6 @@ const kanbanModels = require('./kanban/models');
 
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/dashboard', createDashboardRouter());
-
-// SPRINT 3 - Consistent HTTP errors for global task routes.
-function httpError(status, message) {
-  const error = new Error(message);
-  error.status = status;
-  return error;
-}
 
 // SPRINT 3 - Find the authenticated member of a project (matching userId first, email fallback).
 function findCurrentMember(project, user) {
@@ -202,9 +212,9 @@ async function getWorkspaceSnapshot(user) {
   };
 }
 
-// GET /api/users — public list of database users for task assignee pickers.
+// GET /api/users — authenticated list of database users for task assignee pickers.
 // Returns only safe fields via User.toPublic() (never passwordHash or reset tokens).
-app.get('/api/users', async (req, res) => {
+app.get('/api/users', requireAuth, async (req, res) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({ ok: false, error: 'Database is unavailable.' });
   }

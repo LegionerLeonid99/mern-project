@@ -13,6 +13,8 @@
 // comment on why both actorEmail/actorName (the accepter) and
 // inviterEmail/inviterName (the project owner) are stored.
 
+import { initialsFor as baseInitialsFor } from './assignees.js';
+
 export function timeAgo(isoDate) {
   if (!isoDate) return 'recently';
   const diffMs = Date.now() - new Date(isoDate).getTime();
@@ -28,9 +30,7 @@ export function timeAgo(isoDate) {
 }
 
 export function initialsFor(name) {
-  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return '?';
-  return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+  return baseInitialsFor(name, '?');
 }
 
 // { actor, text, bold, suffix } — the single-sentence inline phrase style

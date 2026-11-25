@@ -29,6 +29,7 @@ import {
     verifyAndSwitchAccount,
 } from "../api/auth";
 import { formatDateTime } from "../utils/formatDate";
+import { initialsFor } from "../utils/assignees";
 import { isMac } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
 
@@ -86,7 +87,7 @@ const THEME_OPTIONS = [
  * - colorblind-safe: Deuteranopia/Protanopia-safe Kanban status tokens
  *                    (replaces red/green with blue, amber, magenta).
  * Only the IDs are stored in preferences; the actual CSS variable swaps happen
- * in index.css via [data-contrast-theme="..."] attribute selectors on <html>.
+ * in index.css via [data-contrast="..."] attribute selectors on <html>.
  * Stored as `prefs.contrastTheme` via usePreferences().
  */
 const CONTRAST_OPTIONS = [
@@ -213,16 +214,6 @@ function SwitchRow({ id, label, description, checked, onToggle }) {
     );
 }
 
-function getInitials(name, email) {
-    const parts = String(name || "")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return String(email || "U").slice(0, 2).toUpperCase();
-}
-
 /**
  * Editable display-name and handle form keyed by the active profile identity so
  * switching accounts or editing from Header resets draft inputs cleanly without effects.
@@ -270,7 +261,7 @@ function AccountProfileForm({ profile, onSave }) {
                         className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] ${focusRing}`}
                     />
                     {error && (
-                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[#b42318]">
+                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[var(--danger)]">
                             {error}
                         </p>
                     )}
@@ -397,9 +388,7 @@ function Preferences() {
     return (
         <section
             aria-labelledby={headingId}
-            className={`layout-container mx-auto w-full space-y-8 text-left ${
-                prefs.layoutWidth === "fluid" ? "max-w-full" : "max-w-6xl"
-            }`}
+            className="layout-container mx-auto w-full max-w-6xl space-y-8 text-left"
         >
             {/* ---- Section: Header & Breadcrumb ---- */}
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-5">
@@ -482,7 +471,7 @@ function Preferences() {
                         aria-hidden="true"
                         className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-sm font-bold text-[var(--accent)]"
                     >
-                        {getInitials(profile.name, profile.email)}
+                        {initialsFor(profile.name, "U", profile.email)}
                     </span>
                     <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -553,7 +542,7 @@ function Preferences() {
                                                     aria-hidden="true"
                                                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-bold text-[var(--accent)]"
                                                 >
-                                                    {getInitials(acct.user.name, acctEmail)}
+                                                    {initialsFor(acct.user.name, "U", acctEmail)}
                                                 </span>
                                                 <div className="min-w-0">
                                                     <p className="truncate text-xs font-semibold text-[var(--text-h)]">
@@ -607,7 +596,7 @@ function Preferences() {
                                                 aria-hidden="true"
                                                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-xs font-semibold text-[var(--text-h)]"
                                             >
-                                                {getInitials(u.name, u.email)}
+                                                {initialsFor(u.name, "U", u.email)}
                                             </span>
                                             <div className="min-w-0">
                                                 <p className="truncate text-xs font-semibold text-[var(--text-h)]">
@@ -668,7 +657,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`relative flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`relative flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -736,7 +725,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -991,7 +980,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -1054,7 +1043,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"

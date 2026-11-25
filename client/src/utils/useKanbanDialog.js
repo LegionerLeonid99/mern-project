@@ -4,12 +4,13 @@ export default function useDialog() {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
+    if (!dialog) return undefined;
     const previous = document.activeElement;
     const overflow = document.body.style.overflow;
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     document.body.style.overflow = 'hidden';
     return () => {
-      dialog.close();
+      if (dialog.open) dialog.close();
       document.body.style.overflow = overflow;
       if (previous?.isConnected) previous.focus();
       else {

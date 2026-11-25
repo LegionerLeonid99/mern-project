@@ -1,3 +1,5 @@
+import { initialsFor as baseInitialsFor } from './assignees.js';
+
 export const STAGES = [
   { id: 'todo', label: 'To Do' },
   { id: 'in-progress', label: 'In Progress' },
@@ -37,13 +39,7 @@ export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 export function initials(name) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  return baseInitialsFor(name, '');
 }
 export function emptyLinks(projectId) {
   return DELIVERABLES.map((item) => ({ ...item, projectId, type: item.id, links: [] }));

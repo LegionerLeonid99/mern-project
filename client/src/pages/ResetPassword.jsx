@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSession, resetPassword } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Shared Tailwind class string for form inputs.
@@ -50,18 +51,6 @@ const iconProps = {
   strokeLinecap: "round",
   strokeLinejoin: "round",
 };
-
-// Light/dark preference lives in localStorage and on <html data-theme>, exactly
-// like Login.jsx, Signup.jsx and Menu.jsx.
-function getInitialTheme() {
-  try {
-    const saved = localStorage.getItem("theme");
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
 
 /**
  * Extracts the `token` query parameter from the URL hash.
@@ -102,21 +91,21 @@ function ResetPassword() {
   const [busy, setBusy] = useState(false);
   // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
-  // Light/dark toggle state — persisted to localStorage + <html data-theme> like Login/Signup.
-  const [theme, setTheme] = useState(getInitialTheme);
+  // Light/dark toggle state — unified with workspace preferences.
+  const [prefs, updatePrefs] = usePreferences();
+  const theme = resolveEffectiveTheme(prefs.theme);
   // Ref to the password input for auto-focus on mount.
   const passwordInputRef = useRef(null);
 
-  // Apply theme to document root and persist to localStorage on every change
-  // (same effect as Login/Signup so the brand-row toggle behaves identically).
+  // Sync token if user navigates to a new #resetpassword?token=... while mounted.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem("theme", theme);
-    } catch {
-      // ignore storage errors
-    }
-  }, [theme]);
+    const onHashChange = () => {
+      const next = readTokenFromHash();
+      if (next) setToken(next);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   // Focus the password field on mount for better UX.
   // Runs once after initial render (empty dependency array).
@@ -174,7 +163,7 @@ function ResetPassword() {
         </a>
         <button
           type="button"
-          onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >

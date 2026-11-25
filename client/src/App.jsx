@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import Menu from './components/Menu'
-import './App.css'
 import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
@@ -60,7 +59,7 @@ const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'all
 // transition (index.css kardex-page-in-*): moving to a later entry slides the
 // new page in from the right, an earlier entry from the left. Pages not listed
 // (auth flows) fall back to the neutral forward slide.
-const PAGE_FLOW = ['home', 'projects', 'archived', 'setup', 'kanban', 'members', 'invitations', 'activity', 'tasksitems', 'tasksdone', 'tasksdue', 'preferences']
+const PAGE_FLOW = ['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'setup', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity', 'tasksitems', 'tasksdone', 'tasksdue', 'preferences']
 
 function pageFlowDirection(prevKey, nextKey) {
   if (prevKey === nextKey) return 'forward'
@@ -213,7 +212,7 @@ function App() {
   if (chromeHidden) {
     return (
       <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
-        <main className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
+        <main id="main-content" className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
           {/* Keyed wrapper re-mounts on route change so the enter transition replays
               on the standalone auth screens too (transitions pref / reduced motion
               are honoured purely in CSS via the <html> data attributes). */}
@@ -232,7 +231,7 @@ function App() {
         <Menu />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
-          <main className={`flex min-w-0 flex-1 flex-col items-stretch justify-start ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
+          <main id="main-content" className={`flex min-w-0 flex-1 flex-col items-stretch justify-start ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
             {/* Keyed wrapper: fresh mount per route change replays the CSS page-enter
                 animation; layout classes keep pages stretching exactly as before. */}
             <div key={pageView.key} className={`flex min-w-0 flex-1 flex-col items-stretch ${pageTransitionClass}`}>

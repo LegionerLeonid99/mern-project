@@ -1,6 +1,6 @@
 /**
  * client/src/pages/OAuthCallback.jsx
- * OAuth callback landing page (#login?code=... or #signup?code=...) — redeems the single-use
+ * OAuth callback landing page (#oauth?code=...) — redeems the single-use
  * exchange code from the server redirect (GitHub or Cardiff GitLab), stores the returned JWT
  * via exchangeOAuthCode(), then navigates to #home on success or shows an error with a
  * "Back to sign in" link on failure.
@@ -104,7 +104,7 @@ function OAuthCallback() {
                     <h1 className="!m-0 !text-xl !font-semibold text-[var(--text-h)]">Sign-in failed</h1>
                     <p
                         role="alert"
-                        className="rounded-sm border border-[#b42318]/40 bg-[#b42318]/10 px-3 py-2 text-sm text-[var(--text-h)]"
+                        className="rounded-sm border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-sm text-[var(--text-h)]"
                     >
                         {error}
                     </p>

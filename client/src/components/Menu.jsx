@@ -2,22 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
-import { authHeaders, fetchMe, getSession, logout } from "../api/auth";
+import { API_BASE, authHeaders, fetchMe, getSession, logout } from "../api/auth";
 import { api as projectsApi } from "../api/projects";
 import CreateProjectDialog from "./CreateProjectDialog";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
+import { initialsFor } from "../utils/assignees";
 import {
     MAX_SIDEBAR_PROJECTS,
     getProjectVisitMap,
     recordProjectVisit,
     sortAndLimitRecentProjects,
 } from "../utils/recentProjects";
-
-const API_BASE = (
-    import.meta.env.VITE_API_BASE_URL ||
-    import.meta.env.VITE_API_URL ||
-    "http://localhost:5001"
-).replace(/\/$/, "");
 
 // Line icons, 16px, stroke inherits currentColor (Toolfolio.com sidebar style)
 const iconProps = {
@@ -186,17 +181,6 @@ function getHashView() {
     return new URLSearchParams(query || "").get("view");
 }
 
-// "Rhys Meredith" -> "RM" (for the small avatar in the sidebar footer)
-function getInitials(name) {
-    return (name || "")
-        .split(/\s+/)
-        .map((part) => part[0])
-        .filter(Boolean)
-        .slice(0, 2)
-        .join("")
-        .toUpperCase();
-}
-
 function Menu() {
     // Sidebar highlight/tab state derived from the URL, incl. the Kanban view
     // param (#kanban?view=calendar → "Calendar" entry/tab instead of the project "Board" entry).
@@ -208,6 +192,8 @@ function Menu() {
     const [projectsOpen, setProjectsOpen] = useState(true);
     const [showCreateProject, setShowCreateProject] = useState(false);
     const [allProjects, setAllProjects] = useState([]);
+    const allProjectsRef = useRef([]);
+    const projectsAbortRef = useRef(null);
     const [apiConnected, setApiConnected] = useState(false);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
@@ -270,7 +256,7 @@ function Menu() {
             return;
         }
         if (
-            !["kanban", "members"].includes(key) &&
+            !["kanban", "members", "prompts", "taskarchive"].includes(key) &&
             !(key === "projects" && projectOpenedRef.current)
         ) {
             return;
@@ -303,10 +289,23 @@ function Menu() {
 
     const loadSidebarProjects = useCallback(
         async (signal) => {
+            if (!getSession()?.token) {
+                setApiConnected(false);
+                allProjectsRef.current = [];
+                setAllProjects([]);
+                setSelectedProject(null);
+                return;
+            }
+            const activeController = signal ? null : new AbortController();
+            if (activeController) {
+                projectsAbortRef.current?.abort();
+                projectsAbortRef.current = activeController;
+            }
+            const effectiveSignal = signal || activeController.signal;
             try {
                 const response = await fetch(`${API_BASE}/api/projects`, {
                     headers: authHeaders(),
-                    signal,
+                    signal: effectiveSignal,
                 });
                 const json = await response.json();
                 if (!response.ok || !json.ok || !Array.isArray(json.data)) {
@@ -316,15 +315,17 @@ function Menu() {
                 const projects = json.data.map((p) => ({
                     id: p.id || p._id,
                     name: p.name,
-                    badge: (p.name || "P").trim()[0].toUpperCase(),
+                    badge: ((p.name || "").trim()[0] || "P").toUpperCase(),
                     lastVisitedAt: p.lastVisitedAt,
                     createdAt: p.createdAt,
                 }));
+                allProjectsRef.current = projects;
                 setAllProjects(projects);
                 syncSelectedProject(projects);
             } catch (error) {
                 if (error.name !== "AbortError") {
                     setApiConnected(false);
+                    allProjectsRef.current = [];
                     setAllProjects([]);
                     setSelectedProject(null);
                 }
@@ -338,7 +339,10 @@ function Menu() {
         queueMicrotask(() => {
             if (!controller.signal.aborted) loadSidebarProjects(controller.signal);
         });
-        return () => controller.abort();
+        return () => {
+            controller.abort();
+            projectsAbortRef.current?.abort();
+        };
     }, [loadSidebarProjects]);
 
     useEffect(() => {
@@ -346,7 +350,7 @@ function Menu() {
         const onProjectVisit = () => {
             setVisitMap(getProjectVisitMap());
             const key = getHashKey();
-            if (["projects", "kanban", "members"].includes(key)) {
+            if (["projects", "kanban", "members", "prompts", "taskarchive"].includes(key)) {
                 projectOpenedRef.current = true;
                 const query = window.location.hash.split("?")[1];
                 const view = new URLSearchParams(query).get("view");
@@ -358,7 +362,7 @@ function Menu() {
                           : "home",
                 );
             }
-            loadSidebarProjects();
+            syncSelectedProject(allProjectsRef.current);
         };
         const onHashChange = () => {
             const key = getHashKey();
@@ -397,7 +401,7 @@ function Menu() {
                     setProjectTab("members");
                 }
             }
-            loadSidebarProjects();
+            syncSelectedProject(allProjectsRef.current);
         };
         window.addEventListener("hashchange", onHashChange);
         window.addEventListener("projectschange", onRefresh);
@@ -411,7 +415,7 @@ function Menu() {
             window.removeEventListener("activeprojectchange", onRefresh);
             window.removeEventListener("projectvisitschange", onProjectVisit);
         };
-    }, [loadSidebarProjects]);
+    }, [loadSidebarProjects, syncSelectedProject]);
 
     useEffect(() => {
         const syncSession = () => setSession(getSession());
@@ -483,13 +487,11 @@ function Menu() {
     const handleBackToProjects = () => {
         projectOpenedRef.current = false;
         selectedProjectIdRef.current = "";
-        if (getHashKey() === "projects") {
-            window.location.reload();
-            return;
-        }
         setSelectedProject(null);
         setActive("projects");
-        window.location.hash = "#projects";
+        if (getHashKey() !== "projects") {
+            window.location.hash = "#projects";
+        }
     };
 
     const toggleTheme = () => {
@@ -607,8 +609,14 @@ function Menu() {
                     if (event.propertyName === "width") setAnimateWidth(false);
                 }}
                 onClick={(event) => {
-                    // A link/button press inside the drawer means the user navigated — dismiss it.
-                    if (drawerMode && mobileOpen && event.target.closest("a, button")) {
+                    // A link/button press inside the drawer means the user navigated — dismiss it,
+                    // except for disclosure toggles marked data-keep-drawer-open="true".
+                    if (
+                        drawerMode &&
+                        mobileOpen &&
+                        event.target.closest("a, button") &&
+                        !event.target.closest('[data-keep-drawer-open="true"]')
+                    ) {
                         closeMobileDrawer({ restoreFocus: false });
                     }
                 }}
@@ -817,10 +825,11 @@ function Menu() {
                                 </button>
                                 <button
                                     type="button"
+                                    data-keep-drawer-open="true"
                                     onClick={() => setProjectsOpen((o) => !o)}
                                     aria-label={projectsOpen ? "Collapse projects list" : "Expand projects list"}
                                     aria-expanded={projectsOpen}
-                                    className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
+                                    className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                 >
                                     <svg
                                         {...iconProps}
@@ -886,7 +895,7 @@ function Menu() {
                                 aria-hidden="true"
                                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
                             >
-                                {getInitials(session.user.name)}
+                                {initialsFor(session.user.name, "", session.user.email)}
                             </span>
                             {effectiveCollapsed ? <span className="sr-only">{session.user.name}</span> : (
                                 <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>

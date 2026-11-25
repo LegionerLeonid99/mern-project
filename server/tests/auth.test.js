@@ -32,11 +32,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const mongoose = require('mongoose');
 const User = require('../models/User');
+const authRoutes = require('../routes/authRoutes');
 const {
   signToken,
   verifyToken,
+  attachUser,
+  requireAuth,
   BOOT_ID,
+  getJwtSecret,
   hashBrowserId,
   readBrowserId,
   isUserSessionActive,
@@ -131,7 +136,6 @@ test('toPublic: never includes the password hash', () => {
  */
 test('email is lowercased and trimmed before saving', () => {
   const user = makeUser({ email: '  MixedCase@Cardiff.AC.UK ' });
-  user.$validateSync && user.$validateSync();
   assert.equal(user.email, 'mixedcase@cardiff.ac.uk');
 });
 
@@ -264,10 +268,10 @@ test('oauth state & exchange codes: single-use and provider-scoped', () => {
   assert.deepEqual(consumeState(validState, 'gitlab'), { provider: 'gitlab', returnTo: 'signup' });
   assert.equal(consumeState(validState, 'gitlab'), null); // single-use
 
-  const code = createExchangeCode({ user: { id: '1', email: 'a@cardiff.ac.uk' }, token: 'jwt' });
+  const code = createExchangeCode({ userId: '1', user: { id: '1', email: 'a@cardiff.ac.uk' } });
   assert.deepEqual(consumeExchangeCode(code), {
+    userId: '1',
     user: { id: '1', email: 'a@cardiff.ac.uk' },
-    token: 'jwt',
   });
   assert.equal(consumeExchangeCode(code), null); // single-use
 });
@@ -445,11 +449,348 @@ test('validateActiveSessionForRequest: enforces sid and X-Browser-Id, rejects co
   clearUserSession(user);
   assert.equal(validateActiveSessionForRequest(user, payload, reqA), false);
 
-  // Non-browser scripts (no browserId) get no bh claim and validate when sid matches.
+  // Non-browser scripts (no browserId) get no bh claim and validate when sid matches and no X-Browser-Id is sent.
   const { token: scriptToken } = bindUserSession(user, { remember: false, browserId: '' });
   const scriptPayload = verifyToken(scriptToken);
   assert.equal(scriptPayload.bh, undefined);
   assert.equal(validateActiveSessionForRequest(user, scriptPayload, { headers: {} }), true);
+  // Replaying a script token with an X-Browser-Id header is rejected.
+  assert.equal(validateActiveSessionForRequest(user, scriptPayload, { headers: { 'x-browser-id': browserA } }), false);
   // A browser cannot log in while the non-browser session is active.
   assert.equal(canBrowserStartSession(user, browserA), false);
+});
+
+// --- Additional security & regression tests ---
+
+test('User model: setResetToken/hashResetToken and input guards', async () => {
+  const user = makeUser();
+  user.setResetToken('raw-reset-token');
+  assert.equal(user.resetPasswordToken, User.hashResetToken('raw-reset-token'));
+  assert.ok(user.resetPasswordExpires instanceof Date);
+  assert.ok(user.resetPasswordExpires.getTime() > Date.now());
+
+  assert.throws(() => User.hashResetToken(null), TypeError);
+  assert.throws(() => User.hashResetToken(''), TypeError);
+  await assert.rejects(() => user.setPassword(''), TypeError);
+  await assert.rejects(() => user.setPassword(null), TypeError);
+  assert.match(User.checkSignupFields(), /name/i);
+});
+
+test('getJwtSecret: throws in production when JWT_SECRET is missing', () => {
+  const prevEnv = process.env.NODE_ENV;
+  const prevSecret = process.env.JWT_SECRET;
+  process.env.NODE_ENV = 'production';
+  delete process.env.JWT_SECRET;
+  try {
+    assert.throws(() => getJwtSecret(), /JWT_SECRET must be set in production/i);
+  } finally {
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+    if (prevSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevSecret;
+  }
+});
+
+test('fetchProviderProfile: rejects unverified GitHub emails and inactive/unconfirmed GitLab accounts', async () => {
+  const githubConfig = getOAuthConfig('github');
+  const unverifiedGithubFetch = async (url) => {
+    if (url.includes('/login/oauth/access_token')) {
+      return { ok: true, async json() { return { access_token: 'gh-tok' }; } };
+    }
+    if (url.endsWith('/user')) {
+      return { ok: true, async json() { return { id: 77, login: 'octodev', email: null }; } };
+    }
+    return {
+      ok: true,
+      async json() {
+        return [{ email: 'unverified@example.com', primary: true, verified: false }];
+      },
+    };
+  };
+  await assert.rejects(
+    () => fetchProviderProfile('github', githubConfig, 'gh-code', unverifiedGithubFetch),
+    /verified email/i
+  );
+
+  const gitlabConfig = getOAuthConfig('gitlab');
+  const blockedGitlabFetch = async (url) => {
+    if (url.endsWith('/oauth/token')) {
+      return { ok: true, async json() { return { access_token: 'gl-tok' }; } };
+    }
+    return {
+      ok: true,
+      async json() {
+        return { id: 901, name: 'Blocked User', email: 'blocked@cardiff.ac.uk', state: 'blocked' };
+      },
+    };
+  };
+  await assert.rejects(
+    () => fetchProviderProfile('gitlab', gitlabConfig, 'gl-code', blockedGitlabFetch),
+    /not active/i
+  );
+
+  const unconfirmedGitlabFetch = async (url) => {
+    if (url.endsWith('/oauth/token')) {
+      return { ok: true, async json() { return { access_token: 'gl-tok' }; } };
+    }
+    return {
+      ok: true,
+      async json() {
+        return { id: 902, name: 'Unconfirmed', email: 'u@cardiff.ac.uk', state: 'active', confirmed_at: null };
+      },
+    };
+  };
+  await assert.rejects(
+    () => fetchProviderProfile('gitlab', gitlabConfig, 'gl-code', unconfirmedGitlabFetch),
+    /email-confirmed/i
+  );
+});
+
+test('attachUser: guards DB readiness, invalid ObjectId sub, and lookup errors', async () => {
+  const origDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  const setReadyState = (val) => {
+    Object.defineProperty(mongoose.connection, 'readyState', {
+      configurable: true,
+      get: () => val,
+    });
+  };
+
+  try {
+    // 1. Disconnected DB -> skips lookup, leaves req.user unset
+    setReadyState(0);
+    let findCalled = false;
+    const fakeUserModel = {
+      findById() {
+        findCalled = true;
+        throw new Error('should not query');
+      },
+    };
+    const validToken = signToken(makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' }));
+    const req1 = { headers: { authorization: `Bearer ${validToken}` } };
+    let nextCalled = false;
+    await attachUser(fakeUserModel)(req1, {}, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.equal(findCalled, false);
+    assert.equal(req1.user, undefined);
+
+    // 2. Invalid ObjectId sub -> skips lookup
+    setReadyState(1);
+    const badIdToken = signToken({ _id: 'not-an-object-id', email: 'test@example.com' });
+    const req2 = { headers: { authorization: `Bearer ${badIdToken}` } };
+    nextCalled = false;
+    await attachUser(fakeUserModel)(req2, {}, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.equal(findCalled, false);
+    assert.equal(req2.user, undefined);
+
+    // 3. DB error during findById -> swallowed gracefully, req.user stays unset
+    const throwingModel = {
+      findById() {
+        return {
+          select() {
+            return {
+              async lean() {
+                throw new Error('db failure');
+              },
+            };
+          },
+        };
+      },
+    };
+    const req3 = { headers: { authorization: `Bearer ${validToken}` } };
+    nextCalled = false;
+    await attachUser(throwingModel)(req3, {}, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.equal(req3.user, undefined);
+  } finally {
+    if (origDescriptor) {
+      Object.defineProperty(mongoose.connection, 'readyState', origDescriptor);
+    } else {
+      delete mongoose.connection.readyState;
+    }
+  }
+});
+
+// Helper to invoke Express router in-process without opening a socket.
+async function runAuthRoute(method, path, { body = {}, headers = {}, query = {}, user = undefined } = {}) {
+  const req = {
+    method: method.toUpperCase(),
+    url: path,
+    originalUrl: `/api/auth${path}`,
+    headers: { ...headers },
+    body,
+    query,
+    user,
+  };
+  return new Promise((resolve) => {
+    const res = {
+      statusCode: 200,
+      headers: {},
+      body: undefined,
+      redirectUrl: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(payload) {
+        this.body = payload;
+        resolve(this);
+        return this;
+      },
+      redirect(url) {
+        this.statusCode = 302;
+        this.redirectUrl = url;
+        resolve(this);
+        return this;
+      },
+    };
+    authRoutes.handle(req, res, (err) => {
+      if (err) {
+        res.statusCode = err.status || 500;
+        res.body = { ok: false, error: err.status ? err.message : 'Something went wrong on the server.' };
+      }
+      resolve(res);
+    });
+  });
+}
+
+test('authRoutes: DB readiness returns 503 on DB routes while /providers stays 200', async () => {
+  const origDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  Object.defineProperty(mongoose.connection, 'readyState', { configurable: true, get: () => 0 });
+  try {
+    const providersRes = await runAuthRoute('GET', '/providers');
+    assert.equal(providersRes.statusCode, 200);
+    assert.equal(providersRes.body.ok, true);
+
+    const loginRes = await runAuthRoute('POST', '/login', {
+      body: { email: 'a@b.com', password: 'password123' },
+    });
+    assert.equal(loginRes.statusCode, 503);
+    assert.equal(loginRes.body.ok, false);
+  } finally {
+    if (origDescriptor) Object.defineProperty(mongoose.connection, 'readyState', origDescriptor);
+    else delete mongoose.connection.readyState;
+  }
+});
+
+test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, and OAuth linking protections', async () => {
+  const origDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  Object.defineProperty(mongoose.connection, 'readyState', { configurable: true, get: () => 1 });
+
+  const origFindOne = User.findOne;
+  const origFindById = User.findById;
+  const origFindOneAndUpdate = User.findOneAndUpdate;
+  const prevEnv = process.env.NODE_ENV;
+  const prevSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-secret-for-routes';
+
+  try {
+    // 1. GET /me uses toPublic shape
+    const meRes = await runAuthRoute('GET', '/me', {
+      user: { _id: '64f0a0a0a0a0a0a0a0a0a0a0', name: 'Alice', email: 'alice@cardiff.ac.uk', lastLoginAt: null, createdAt: null },
+    });
+    assert.equal(meRes.statusCode, 200);
+    assert.deepEqual(meRes.body.data.user, {
+      id: '64f0a0a0a0a0a0a0a0a0a0a0',
+      name: 'Alice',
+      email: 'alice@cardiff.ac.uk',
+      lastLoginAt: null,
+      createdAt: null,
+    });
+
+    // 2. Origin header without X-Browser-Id returns 400 on /login
+    const missingBrowserRes = await runAuthRoute('POST', '/login', {
+      headers: { origin: 'http://localhost:5173' },
+      body: { email: 'alice@cardiff.ac.uk', password: 'password123' },
+    });
+    assert.equal(missingBrowserRes.statusCode, 400);
+    assert.match(missingBrowserRes.body.error, /browser session/i);
+
+    // 3. POST /forgot-password omits resetToken in production
+    const storedUser = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk' });
+    storedUser.save = async () => storedUser;
+    User.findOne = async () => storedUser;
+
+    process.env.NODE_ENV = 'production';
+    const forgotProd = await runAuthRoute('POST', '/forgot-password', {
+      body: { email: 'alice@cardiff.ac.uk' },
+    });
+    assert.equal(forgotProd.statusCode, 200);
+    assert.deepEqual(forgotProd.body.data, { sent: true });
+
+    process.env.NODE_ENV = 'test';
+    const forgotDev = await runAuthRoute('POST', '/forgot-password', {
+      body: { email: 'alice@cardiff.ac.uk' },
+    });
+    assert.equal(forgotDev.statusCode, 200);
+    assert.equal(forgotDev.body.data.sent, true);
+    assert.ok(typeof forgotDev.body.data.resetToken === 'string' && forgotDev.body.data.resetToken.length > 0);
+
+    // 4. POST /reset-password validates password length BEFORE DB lookup
+    let dbQueried = false;
+    User.findOne = () => {
+      dbQueried = true;
+      return { select: async () => null };
+    };
+    const shortPwRes = await runAuthRoute('POST', '/reset-password', {
+      body: { token: 'abc', password: 'short' },
+    });
+    assert.equal(shortPwRes.statusCode, 400);
+    assert.equal(dbQueried, false);
+
+    // 5. POST /reset-password returns 409 if locked by another browser without burning token
+    const lockedUser = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk' });
+    bindUserSession(lockedUser, { remember: true, browserId: 'browser-a' });
+    User.findOne = () => ({ select: async () => lockedUser });
+    let updateCalled = false;
+    User.findOneAndUpdate = async () => {
+      updateCalled = true;
+      return lockedUser;
+    };
+    const resetLockedRes = await runAuthRoute('POST', '/reset-password', {
+      headers: { 'x-browser-id': 'browser-b' },
+      body: { token: 'valid-token', password: 'newpassword123' },
+    });
+    assert.equal(resetLockedRes.statusCode, 409);
+    assert.equal(updateCalled, false);
+
+    // 6. POST /reset-password returns 400 if atomic findOneAndUpdate returns null (race lost)
+    User.findOneAndUpdate = async () => null;
+    const resetRaceRes = await runAuthRoute('POST', '/reset-password', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { token: 'valid-token', password: 'newpassword123' },
+    });
+    assert.equal(resetRaceRes.statusCode, 400);
+
+    // 7. POST /login returns 409 if atomic findOneAndUpdate returns null (concurrent login race)
+    const loginUser = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk' });
+    await loginUser.setPassword('password123');
+    User.findOne = () => ({ select: async () => loginUser });
+    User.findOneAndUpdate = async () => null;
+    const loginRaceRes = await runAuthRoute('POST', '/login', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { email: 'alice@cardiff.ac.uk', password: 'password123' },
+    });
+    assert.equal(loginRaceRes.statusCode, 409);
+
+    // 8. POST /oauth/exchange returns 409 if atomic findOneAndUpdate returns null
+    const exCode = createExchangeCode({ userId: '64f0a0a0a0a0a0a0a0a0a0a0', user: loginUser.toPublic() });
+    User.findById = () => ({ select: async () => loginUser });
+    User.findOneAndUpdate = async () => null;
+    const exchangeRaceRes = await runAuthRoute('POST', '/oauth/exchange', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { code: exCode },
+    });
+    assert.equal(exchangeRaceRes.statusCode, 409);
+  } finally {
+    User.findOne = origFindOne;
+    User.findById = origFindById;
+    User.findOneAndUpdate = origFindOneAndUpdate;
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+    if (prevSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevSecret;
+    if (origDescriptor) Object.defineProperty(mongoose.connection, 'readyState', origDescriptor);
+    else delete mongoose.connection.readyState;
+  }
 });

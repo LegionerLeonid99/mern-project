@@ -11,7 +11,7 @@ import {
 } from '../utils/recentLogins.js';
 
 // Same base URL rules as api/tasks.js; VITE_API_BASE_URL wins when set.
-const API_BASE = (
+export const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
   'http://localhost:5001'
@@ -254,6 +254,51 @@ export async function verifyAndSwitchAccount(email) {
   }
 
   try {
+    const browserId = getBrowserId();
+    // Hold the transition overlay briefly so the switch feels intentional rather than flickering.
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
+    const verifyRequest = (async () => {
+      let response;
+      try {
+        response = await fetch(`${API_BASE}/api/auth/me`, {
+          headers: {
+            ...(browserId && { 'X-Browser-Id': browserId }),
+            Authorization: `Bearer ${target.token}`,
+          },
+        });
+      } catch (error) {
+        if (error.name === 'AbortError') throw error;
+        throw new Error('Cannot reach the server. Check that the backend is running.', { cause: error });
+      }
+      if (response.status === 401) {
+        return { expired: true, user: null };
+      }
+      let envelope;
+      try {
+        envelope = await response.json();
+      } catch {
+        throw new Error('The server returned an unexpected response.');
+      }
+      if (!response.ok || envelope.ok === false) {
+        const err = new Error(envelope.error || 'The request failed. Please try again.');
+        err.status = response.status;
+        throw err;
+      }
+      return { expired: false, user: envelope.data?.user || null };
+    })();
+
+    const [verification] = await Promise.all([verifyRequest, minDelay]);
+
+    if (verification.expired || !verification.user) {
+      deleteSavedAccountByEmail(email);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sessionchange', { detail: getSession() }));
+        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+      }
+      return { ok: false, expired: true, email };
+    }
+
+    const freshUser = verification.user;
     const switched = switchAccount(email);
     if (!switched) {
       if (typeof window !== 'undefined') {
@@ -261,17 +306,7 @@ export async function verifyAndSwitchAccount(email) {
       }
       return { ok: false, notFound: true, email };
     }
-
-    // Hold the transition overlay briefly so the switch feels intentional rather than flickering.
-    const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
-    const [freshUser] = await Promise.all([fetchMe(), minDelay]);
-
-    if (!freshUser) {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
-      }
-      return { ok: false, expired: true, email };
-    }
+    saveSession({ user: freshUser, token: target.token }, target.remember);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('projectschange'));
@@ -415,9 +450,8 @@ export async function exchangeOAuthCode(code, remember = true) {
       saveSession({ user: data.user, token: data.token }, remember);
       return data;
     })
-    .catch((err) => {
-      inFlightExchanges.delete(code);
-      throw err;
+    .finally(() => {
+      setTimeout(() => inFlightExchanges.delete(code), 5000);
     });
   inFlightExchanges.set(code, promise);
   return promise;

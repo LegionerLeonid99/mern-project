@@ -7,6 +7,8 @@ export function filterArchivedTasks(tasks, search = '') {
   const text = search.trim().toLowerCase();
   if (!text) return tasks;
   return tasks.filter(
-    (task) => task.title.toLowerCase().includes(text) || task.description.toLowerCase().includes(text)
+    (task) =>
+      (task.title || '').toLowerCase().includes(text) ||
+      (task.description || '').toLowerCase().includes(text)
   );
 }
