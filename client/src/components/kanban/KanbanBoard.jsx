@@ -185,7 +185,7 @@ export default function KanbanBoard({
   }
 
   return (
-    <div className="grid w-full min-w-[960px] grid-cols-4 gap-6">
+    <div className="grid w-full min-w-0 grid-cols-1 gap-6 md:min-w-[960px] md:grid-cols-4">
       {STAGES.map((stage) => {
         const columnTasks = tasks.filter((task) => task.status === stage.id);
         const collapsed = collapsedColumns.includes(stage.id);

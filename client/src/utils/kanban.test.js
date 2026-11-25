@@ -2,7 +2,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deadlineState } from './deadline.js';
 import { filterTasks } from './taskFilters.js';
-import { taskContextMarkdown, taskMarkdown } from './kanban.js';
+import {
+  canonicalAssigneeEmail,
+  findMemberByAssignee,
+  memberEmail,
+  taskContextMarkdown,
+  taskMarkdown,
+} from './kanban.js';
+
+test('assignee helpers use lowercase email and resolve legacy userId without matching names', () => {
+  const members = [{ userId: 'user-1', email: 'MEMBER@Example.com', name: 'Same Name' }];
+  assert.equal(memberEmail(members[0]), 'member@example.com');
+  assert.equal(findMemberByAssignee(members, 'user-1'), members[0]);
+  assert.equal(findMemberByAssignee(members, 'MEMBER@example.com'), members[0]);
+  assert.equal(findMemberByAssignee(members, 'Same Name'), undefined);
+  assert.equal(canonicalAssigneeEmail('user-1', members), 'member@example.com');
+});
 
 test('card context copy includes the saved comments in order', () => {
   assert.equal(
@@ -82,6 +97,18 @@ test('filters combine without changing the source array', () => {
   assert.deepEqual(
     tasks.map((item) => item.id),
     ['1', '2', '3'],
+  );
+});
+
+test('assignee filtering uses email while matching legacy userId tasks', () => {
+  const members = [{ userId: 'legacy-id', email: 'person@example.com', name: 'Person' }];
+  const tasks = [
+    { id: 'legacy', title: 'Legacy', assigneeUserId: 'legacy-id' },
+    { id: 'email', title: 'Email', assigneeUserId: 'person@example.com' },
+  ];
+  assert.deepEqual(
+    filterTasks(tasks, { assignee: 'person@example.com' }, undefined, members).map(({ id }) => id),
+    ['legacy', 'email'],
   );
 });
 

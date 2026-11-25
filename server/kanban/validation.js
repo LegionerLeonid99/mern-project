@@ -22,6 +22,7 @@ const STAGE_LABELS = {
 const PRIORITIES = ['low', 'medium', 'high'];
 const DELIVERABLES = ['presentation', 'demo', 'report', 'documentation'];
 const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
+const PROMPT_OUTCOMES = ['worked', 'partly', 'didnt_work'];
 
 // Helper: throws a 400-status error with the given message.
 function invalid(message) {
@@ -199,13 +200,44 @@ function commentFields(body, members, previousMentions = []) {
   return { text: content, mentions };
 }
 
+function promptRecordFields(body, partial = false) {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    invalid('Expected a prompt record object.');
+  if (partial && 'contextSnapshot' in body)
+    invalid('Context snapshot cannot be changed.');
+
+  const fields = {};
+  if (!partial) {
+    fields.contextSnapshot = text(body.contextSnapshot ?? '', 'Context snapshot', 50000);
+  }
+  if ('tool' in body || !partial) {
+    if (body.tool && !TOOLS.includes(body.tool)) invalid('Invalid AI tool.');
+    fields.tool = body.tool || null;
+  }
+  if ('prompt' in body || !partial) {
+    fields.prompt = text(body.prompt, 'Prompt', 20000, true).trim();
+  }
+  if ('outcome' in body || !partial) {
+    if (!PROMPT_OUTCOMES.includes(body.outcome)) invalid('Invalid prompt outcome.');
+    fields.outcome = body.outcome;
+  }
+  if ('note' in body || !partial) {
+    fields.note = text(body.note ?? '', 'Note', 5000).trim();
+  }
+  if (partial && !Object.keys(fields).length) invalid('No editable prompt record fields supplied.');
+  return fields;
+}
+
 module.exports = {
   STAGES,
   STAGE_LABELS,
   PRIORITIES,
   DELIVERABLES,
+  TOOLS,
+  PROMPT_OUTCOMES,
   taskFields,
   deliverableLinks,
   milestoneFields,
   commentFields,
+  promptRecordFields,
 };

@@ -1,5 +1,5 @@
 // client/src/pages/Prompts.jsx
-// The Prompt Library. It shows every task that has a prompt written in its "Context / AI Briefing" box.
+// The Prompt Library. It shows saved prompt records plus legacy task context entries.
 // Two scopes use this same page:
 //   the project that is open (#prompts, opened from a project's popup), and
 //   all the projects the user is a member of (#allprompts, opened from the sidebar, see AllPrompts.jsx).
@@ -11,8 +11,15 @@ import { api } from '../api/projects';
 import { loadAllPrompts } from '../api/prompts';
 import { getSession } from '../api/auth';
 import { formatDateTime } from '../utils/formatDate';
-import { STAGES, taskMarkdown } from '../utils/kanban';
-import { filterPrompts, toolOptions, projectOptions } from '../utils/promptView';
+import { STAGES } from '../utils/kanban';
+import {
+  OUTCOME_LABELS,
+  filterPrompts,
+  outcomeOptions,
+  projectOptions,
+  promptRecordMarkdown,
+  toolOptions,
+} from '../utils/promptView';
 import './Projects.css'; // the page reuses the scoped styles of the Projects page
 
 const focusRing =
@@ -60,6 +67,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
   const [message, setMessage] = useState(''); // read out by screen readers
   const [search, setSearch] = useState('');
   const [tool, setTool] = useState('all');
+  const [outcome, setOutcome] = useState('all');
   const [project, setProject] = useState('all'); // only used when isAll
   const [onlyMine, setOnlyMine] = useState(false); // only used when isAll
 
@@ -82,11 +90,11 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
     return () => controller.abort();
   }, [canLoad, isAll, projectId]);
 
-  // Copies one prompt as Markdown, using the same function as the "Copy as Markdown" button on the board.
+  // Copies this library entry only, including the record's saved context snapshot.
   const handleCopy = async (prompt) => {
     setError('');
     try {
-      await navigator.clipboard.writeText(taskMarkdown(prompt));
+      await navigator.clipboard.writeText(promptRecordMarkdown(prompt));
       setMessage(`Copied "${prompt.title}" as Markdown.`);
     } catch {
       setError('Could not copy. Check the clipboard permission of the browser and try again.');
@@ -94,7 +102,9 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
   };
 
   const projectName = data && data.projectName ? data.projectName : fallbackName;
-  const visible = data ? filterPrompts(data.prompts, { search, tool, project, assignee: onlyMine ? myEmail : '' }) : [];
+  const visible = data
+    ? filterPrompts(data.prompts, { search, tool, outcome, project, assignee: onlyMine ? myEmail : '' })
+    : [];
   const statusLabel = (status) => STAGES.find((stage) => stage.id === status)?.label || status;
 
   const trail = isAll
@@ -112,7 +122,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
       <h1>{isAll ? 'Prompt library, all projects' : 'Prompt library'}</h1>
       {data && (
         <p className="project-meta">
-          {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task has' : 'tasks have'} a prompt saved
+          {data.stats.totalEntries} {data.stats.totalEntries === 1 ? 'entry' : 'entries'} from {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task' : 'tasks'}
           {isAll && ` across ${data.projects.length} ${data.projects.length === 1 ? 'project' : 'projects'}`}.
         </p>
       )}
@@ -121,7 +131,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="min-w-48 flex-1">
             <label htmlFor="prompt-search" className="sr-only">
-              Search prompts by task title, prompt text{isAll ? ' or project name' : ''}
+              Search prompts by task title, context, prompt or note{isAll ? ', or project name' : ''}
             </label>
             <input
               id="prompt-search"
@@ -146,6 +156,14 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
             <label htmlFor="prompt-tool">AI tool</label>
             <select id="prompt-tool" value={tool} onChange={(event) => setTool(event.target.value)} className={control}>
               {toolOptions(data.stats.byTool).map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="prompt-outcome">Outcome</label>
+            <select id="prompt-outcome" value={outcome} onChange={(event) => setOutcome(event.target.value)} className={control}>
+              {outcomeOptions(data.stats.byOutcome).map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
@@ -175,7 +193,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
           {isAll
             ? 'No prompts yet in any of your projects. '
             : 'No prompts yet. '}
-          Write one in the "Context / AI Briefing" box of a task on the Kanban board and it will show up here.
+          Save an AI prompt record on a Kanban task and it will show up here.
         </p>
       )}
       {data && data.prompts.length > 0 && visible.length === 0 && (
@@ -184,7 +202,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
 
       <ul aria-label="Prompts" className="m-0 mt-6 list-none p-0">
         {visible.map((prompt) => (
-          <li key={prompt.taskId} className="border-b border-[var(--border)] py-5 first:pt-0 last:border-b-0 last:pb-0">
+          <li key={prompt.entryId} className="border-b border-[var(--border)] py-5 first:pt-0 last:border-b-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-strong)] pb-1">
               <span className="break-words text-base text-[var(--text-h)]">{prompt.title}</span>
               <div className="flex items-center gap-3">
@@ -204,21 +222,34 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
             <p className="project-meta">
               {isAll && <>{prompt.projectName} · </>}
               {statusLabel(prompt.status)} · {prompt.type === 'bug' ? 'Bug' : 'Feature'}
-              {prompt.updatedAt && (
+              {' '}· {prompt.outcome ? OUTCOME_LABELS[prompt.outcome] || prompt.outcome : 'Context only'}
+              {' '}· {prompt.authorName || 'Author unavailable'}
+              {prompt.savedAt && (
                 <>
-                  {' '}· Saved <time dateTime={prompt.updatedAt}>{formatDateTime(prompt.updatedAt)}</time>
+                  {' '}· Saved <time dateTime={prompt.savedAt}>{formatDateTime(prompt.savedAt)}</time>
                 </>
               )}
             </p>
             {/* details / summary is built into the browser, so it already works with the keyboard */}
             <details className="mt-2">
               <summary className={`cursor-pointer text-[var(--accent)] ${focusRing}`}>
-                Show prompt<span className="sr-only"> for {prompt.title}</span>
+                Show context<span className="sr-only"> for {prompt.title}</span>
               </summary>
               <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-h)]">
-                {prompt.context}
+                {prompt.contextSnapshot}
               </pre>
             </details>
+            {prompt.prompt && (
+              <details className="mt-2">
+                <summary className={`cursor-pointer text-[var(--accent)] ${focusRing}`}>
+                  Show prompt<span className="sr-only"> for {prompt.title}</span>
+                </summary>
+                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-h)]">
+                  {prompt.prompt}
+                </pre>
+              </details>
+            )}
+            {prompt.note && <p className="project-meta">Note: {prompt.note}</p>}
           </li>
         ))}
       </ul>

@@ -180,12 +180,12 @@ export default function KanbanDemo() {
   const currentUserRole = activeDbProject.currentUserRole || '';
 
   const projectMembers = (activeDbProject.members || [])
-    .filter((member) => member.userId || member.email || member.name)
+    .filter((member) => member.email)
     .map((member) => ({
-      id: String(member.userId || member.email || member.name),
+      id: String(member.email).trim().toLowerCase(),
       userId: member.userId ? String(member.userId) : '',
       name: member.name,
-      email: member.email,
+      email: String(member.email).trim().toLowerCase(),
       role: member.role,
     }));
 

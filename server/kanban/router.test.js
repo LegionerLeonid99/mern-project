@@ -127,11 +127,22 @@ function models() {
         const index = records.findIndex((item) => matches(item, query));
         return index < 0 ? null : records.splice(index, 1)[0];
       },
+      deleteMany: async (query) => {
+        let deletedCount = 0;
+        for (let index = records.length - 1; index >= 0; index -= 1) {
+          if (matches(records[index], query)) {
+            records.splice(index, 1);
+            deletedCount += 1;
+          }
+        }
+        return { deletedCount };
+      },
     };
   }
   return {
     Task: projectRecords(),
     TaskComment: projectRecords({ withTimestamps: true }),
+    TaskPromptRecord: projectRecords({ withTimestamps: true }),
     Milestone: projectRecords(),
     Deliverable: {
       find: (query) => lean(groups.filter((item) => matches(item, query))),
@@ -154,9 +165,11 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const viewer = { _id: 'viewer-id', name: 'Calendar Viewer', email: 'viewer@example.com' };
   const member = { userId: viewer._id, name: viewer.name, email: viewer.email, role: 'owner' };
   const otherMember = { userId: 'other-id', name: 'Another Member', email: 'other@example.com', role: 'owner' };
+  const authorMember = { userId: 'author-id', name: 'Prompt Author', email: 'author@example.com', role: 'developer' };
+  const observerMember = { userId: 'observer-id', name: 'Project Observer', email: 'observer@example.com', role: 'observer' };
   const [alpha, beta, outside] = ['a'.repeat(24), 'b'.repeat(24), 'c'.repeat(24)];
   const projects = [
-    { _id: alpha, name: 'Alpha', members: [member, otherMember] },
+    { _id: alpha, name: 'Alpha', members: [member, otherMember, authorMember, observerMember] },
     { _id: beta, name: 'Beta', members: [member] },
     { _id: outside, name: 'Outside', members: [otherMember] },
   ];
@@ -172,10 +185,15 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     if (req.headers.authorization === 'Bearer calendar-test') req.user = viewer;
     if (req.headers.authorization === 'Bearer teammate-test')
       req.user = { ...otherMember, _id: otherMember.userId };
+    if (req.headers.authorization === 'Bearer author-test')
+      req.user = { ...authorMember, _id: authorMember.userId };
+    if (req.headers.authorization === 'Bearer observer-test')
+      req.user = { ...observerMember, _id: observerMember.userId };
     next();
   });
   let ready = true;
-  app.use('/api/projects/:projectId', createKanbanRouter({ ...models(), Project, isReady: () => ready }));
+  const kanbanModels = models();
+  app.use('/api/projects/:projectId', createKanbanRouter({ ...kanbanModels, Project, isReady: () => ready }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(
@@ -326,6 +344,19 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const secondLink = await createLinkedMilestone('Second goal');
   assert.equal(firstLink.status, 201);
   assert.equal(secondLink.status, 201);
+  assert.equal((await request(alpha, '/milestones', 'GET', undefined, 'observer-test')).status, 200);
+  assert.equal(
+    (await request(alpha, '/milestones', 'POST', { title: 'Observer milestone' }, 'observer-test')).status,
+    403,
+  );
+  assert.equal(
+    (await request(alpha, `/milestones/${firstLink.data._id}`, 'PUT', { title: 'Observer edit' }, 'observer-test')).status,
+    403,
+  );
+  assert.equal(
+    (await request(alpha, `/milestones/${firstLink.data._id}`, 'DELETE', undefined, 'observer-test')).status,
+    403,
+  );
   assert.deepEqual(firstLink.data.taskIds, [task._id]);
   assert.equal(firstLink.data.linkedTasks[0].status, 'done');
   assert.equal(firstLink.data.status, 'incomplete');
@@ -365,10 +396,17 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   }
   const first = await createAssignedTask(alpha, 'My Alpha task', viewer.email);
   const second = await createAssignedTask(beta, 'My Beta task', viewer._id);
-  const legacy = await createAssignedTask(beta, 'My legacy task', viewer.name);
+  assert.equal(first.assigneeUserId, viewer.email);
+  assert.equal(second.assigneeUserId, viewer.email);
+  const nameAssignment = await request(beta, '/tasks', 'POST', {
+    title: 'Names are not assignee identifiers',
+    assigneeUserId: viewer.name,
+  });
+  assert.equal(nameAssignment.status, 400);
   const other = await createAssignedTask(alpha, 'Someone else’s task', otherMember.email);
   const privateTask = await createAssignedTask(outside, 'Outside project', otherMember.email, {}, 'teammate-test');
-  await createAssignedTask(alpha, 'Archived task', viewer.email, { archived: true });
+  const emailCase = await createAssignedTask(alpha, 'Archived task', viewer.email.toUpperCase(), { archived: true });
+  assert.equal(emailCase.assigneeUserId, viewer.email);
   const calendar = (authenticated) => request('personal-calendar', '/assigned-tasks', 'GET', undefined, authenticated);
   assert.equal((await calendar(false)).status, 401);
   assert.equal((await request(alpha, '/tasks', 'GET', undefined, false)).status, 401);
@@ -376,7 +414,15 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const schedule = await calendar(true);
   assert.equal(schedule.status, 200);
   assert.deepEqual(schedule.data.projects.map(({ id }) => id), [alpha, beta]);
-  assert.deepEqual(schedule.data.tasks.map(({ _id }) => _id), [first._id, second._id, legacy._id]);
+  assert.deepEqual(schedule.data.tasks.map(({ _id }) => _id), [first._id, second._id]);
+  const reassigned = await request(beta, `/tasks/${second._id}`, 'PATCH', {
+    assigneeUserId: 'VIEWER@EXAMPLE.COM',
+  });
+  assert.equal(reassigned.status, 200);
+  assert.equal(reassigned.data.assigneeUserId, viewer.email);
+  const unassigned = await request(beta, `/tasks/${second._id}`, 'PATCH', { assigneeUserId: null });
+  assert.equal(unassigned.status, 200);
+  assert.equal(unassigned.data.assigneeUserId, null);
   const changeDueDate = (id, item, authenticated = true) =>
     request(id, `/assigned-tasks/${item._id}`, 'PATCH', { dueDate: '2026-11-30' }, authenticated);
   assert.equal((await changeDueDate(alpha, first, false)).status, 401);
@@ -414,7 +460,12 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     [posted.data.id, false], [reply.data.id, true],
   ]);
   assert.deepEqual(teammateThread.data.comments[0].mentions, posted.data.mentions);
-  assert.deepEqual(teammateThread.data.members.map(({ id }) => id), [viewer.email, otherMember.email]);
+  assert.deepEqual(teammateThread.data.members.map(({ id }) => id), [
+    viewer.email,
+    otherMember.email,
+    authorMember.email,
+    observerMember.email,
+  ]);
   assert.deepEqual((await request(alpha, anotherTaskPath, 'GET', undefined, true)).data.comments, []);
   const commentPath = `${commentsPath}/${posted.data.id}`;
   assert.equal((await request(alpha, commentPath, 'PATCH', { text: 'Not mine' }, 'teammate-test')).status, 404);
@@ -426,6 +477,88 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.ok(Date.parse(editedComment.data.editedAt));
   assert.equal((await request(alpha, commentPath, 'DELETE', undefined, true)).status, 204);
   assert.deepEqual((await request(alpha, commentsPath, 'GET', undefined, true)).data.comments.map(({ id }) => id), [reply.data.id]);
+
+  const promptRecordsPath = `/tasks/${first._id}/prompt-records`;
+  const observerRecords = await request(alpha, promptRecordsPath, 'GET', undefined, 'observer-test');
+  assert.equal(observerRecords.status, 200);
+  assert.equal(observerRecords.data.canCreate, false);
+  assert.deepEqual(observerRecords.data.records, []);
+  assert.equal((await request(alpha, promptRecordsPath, 'POST', {
+    prompt: 'Observer prompt',
+    outcome: 'worked',
+  }, 'observer-test')).status, 403);
+  assert.equal((await request(alpha, promptRecordsPath, 'POST', {
+    outcome: 'worked',
+  }, 'author-test')).status, 400);
+  assert.equal((await request(alpha, promptRecordsPath, 'POST', {
+    prompt: 'Missing outcome',
+  }, 'author-test')).status, 400);
+
+  const firstPromptRecord = await request(alpha, promptRecordsPath, 'POST', {
+    contextSnapshot: 'Original task context',
+    tool: 'ChatGPT',
+    prompt: 'Generate an implementation outline.',
+    outcome: 'partly',
+    note: 'Needed a second pass.',
+  }, 'author-test');
+  assert.equal(firstPromptRecord.status, 201);
+  assert.equal(firstPromptRecord.data.authorName, authorMember.name);
+  assert.equal(firstPromptRecord.data.canEdit, true);
+  assert.equal(firstPromptRecord.data.contextSnapshot, 'Original task context');
+
+  const firstPromptRecordPath = `${promptRecordsPath}/${firstPromptRecord.data.id}`;
+  assert.equal((await request(alpha, firstPromptRecordPath, 'PATCH', {
+    contextSnapshot: 'Changed snapshot',
+  }, 'author-test')).status, 400);
+  const editedPromptRecord = await request(alpha, firstPromptRecordPath, 'PATCH', {
+    tool: 'Claude',
+    prompt: 'Generate a smaller implementation outline.',
+    outcome: 'worked',
+    note: 'This version was usable.',
+  }, 'author-test');
+  assert.equal(editedPromptRecord.status, 200);
+  assert.equal(editedPromptRecord.data.contextSnapshot, 'Original task context');
+  assert.equal(editedPromptRecord.data.tool, 'Claude');
+  assert.equal(editedPromptRecord.data.outcome, 'worked');
+  assert.ok(Date.parse(editedPromptRecord.data.editedAt));
+
+  const authorList = await request(alpha, promptRecordsPath, 'GET', undefined, 'author-test');
+  assert.equal(authorList.data.canCreate, true);
+  assert.deepEqual(authorList.data.records.map(({ id }) => id), [firstPromptRecord.data.id]);
+  assert.equal((await request(alpha, firstPromptRecordPath, 'DELETE', undefined, 'author-test')).status, 204);
+
+  const ownerDeletesRecord = await request(alpha, promptRecordsPath, 'POST', {
+    contextSnapshot: 'Owner delete snapshot',
+    tool: null,
+    prompt: 'Record for owner deletion.',
+    outcome: 'didnt_work',
+    note: '',
+  }, 'author-test');
+  assert.equal(ownerDeletesRecord.status, 201);
+  const ownerList = await request(alpha, promptRecordsPath, 'GET', undefined, true);
+  assert.equal(ownerList.data.records[0].canEdit, true);
+  assert.equal((await request(
+    alpha,
+    `${promptRecordsPath}/${ownerDeletesRecord.data.id}`,
+    'DELETE',
+    undefined,
+    true,
+  )).status, 204);
+
+  const cascadedRecord = await request(alpha, promptRecordsPath, 'POST', {
+    contextSnapshot: 'Delete with task',
+    tool: 'Cursor',
+    prompt: 'This record should be removed with its task.',
+    outcome: 'worked',
+  }, 'author-test');
+  assert.equal(cascadedRecord.status, 201);
+  assert.equal((await request(alpha, `/tasks/${first._id}`, 'DELETE')).status, 204);
+  const remainingPromptRecords = await kanbanModels.TaskPromptRecord
+    .find({ projectId: alpha, taskId: first._id })
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+  assert.deepEqual(remainingPromptRecords, []);
+
   ready = false;
   assert.equal((await request('a', '/tasks')).status, 503);
   assert.equal((await request('a', '/milestones')).status, 503);

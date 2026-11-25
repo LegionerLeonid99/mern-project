@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { STAGES, PRIORITIES, DELIVERABLES } = require('./validation');
+const { STAGES, PRIORITIES, DELIVERABLES, TOOLS, PROMPT_OUTCOMES } = require('./validation');
 
 const taskSchema = new mongoose.Schema(
   {
@@ -146,9 +146,29 @@ const taskCommentSchema = new mongoose.Schema(
 );
 taskCommentSchema.index({ projectId: 1, taskId: 1, createdAt: 1, _id: 1 });
 
+const taskPromptRecordSchema = new mongoose.Schema(
+  {
+    projectId: { type: String, required: true },
+    taskId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    authorId: { type: String, required: true },
+    authorName: { type: String, required: true },
+    contextSnapshot: { type: String, default: '', maxlength: 50000 },
+    tool: { type: String, enum: TOOLS, default: null },
+    prompt: { type: String, required: true, maxlength: 20000 },
+    outcome: { type: String, enum: PROMPT_OUTCOMES, required: true },
+    note: { type: String, default: '', maxlength: 5000 },
+    editedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'taskPromptRecords' },
+);
+taskPromptRecordSchema.index({ projectId: 1, taskId: 1, createdAt: -1, _id: -1 });
+
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),
   TaskComment: mongoose.models.KanbanTaskComment || mongoose.model('KanbanTaskComment', taskCommentSchema),
+  TaskPromptRecord:
+    mongoose.models.KanbanTaskPromptRecord ||
+    mongoose.model('KanbanTaskPromptRecord', taskPromptRecordSchema),
   Milestone: mongoose.models.KanbanMilestone || mongoose.model('KanbanMilestone', milestoneSchema),
   Deliverable:
     mongoose.models.KanbanDeliverable || mongoose.model('KanbanDeliverable', deliverableSchema),
