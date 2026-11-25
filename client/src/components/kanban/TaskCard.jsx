@@ -19,6 +19,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 import { useEffect, useId, useRef, useState } from 'react';
 import { loadTaskComments } from '../../api/tasks.js';
 import { deadlineState, getDeadline } from '../../utils/deadline.js';
+import { canonicalAssigneeEmail, findMemberByAssignee, memberEmail } from '../../utils/kanban.js';
 import { initials, TASK_PRIORITIES, taskContextMarkdown } from '../../utils/kanban.js';
 
 // Lucide Bug and Sparkles icons (ISC license), rendered locally without a runtime dependency.
@@ -70,14 +71,7 @@ export function TaskPriority({ priority }) {
 }
 
 function findAssignee(members, assigneeUserId) {
-  if (!assigneeUserId) return undefined;
-  const target = String(assigneeUserId);
-  return members.find(
-    (member) =>
-      String(member.id) === target ||
-      (member.userId && String(member.userId) === target) ||
-      (member.email && member.email === target),
-  );
+  return findMemberByAssignee(members, assigneeUserId);
 }
 
 function CardAssignee({ task, members, busy, canAssign, onAssign }) {
@@ -86,6 +80,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   const popover = useRef(null);
   const [open, setOpen] = useState(false);
   const assignee = findAssignee(members, task.assigneeUserId);
+  const selectedEmail = canonicalAssigneeEmail(task.assigneeUserId, members);
   const name = assignee?.name ?? (task.assigneeUserId ? 'Unavailable assignee' : 'Unassigned');
 
   useEffect(() => {
@@ -113,7 +108,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   function choose(value) {
     popover.current.hidePopover();
     trigger.current.focus({ preventScroll: true });
-    if (!busy && canAssign && onAssign && (task.assigneeUserId || '') !== value) {
+    if (!busy && canAssign && onAssign && selectedEmail !== value) {
       onAssign(task.id, value || null);
     }
   }
@@ -174,18 +169,22 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
         onToggle={(event) => setOpen(event.newState === 'open')}
         className="fixed inset-auto m-0 max-h-[min(14rem,calc(100dvh-1rem))] w-52 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-lg"
       >
-        {[{ id: '', name: 'Unassigned' }, ...members].map(({ id: value, name: label }) => (
+        {[{ email: '', name: 'Unassigned' }, ...members].map((member) => {
+          const value = memberEmail(member);
+          const label = member.name;
+          return (
           <button
             key={value}
             type="button"
-            aria-current={(task.assigneeUserId || '') === value || undefined}
+            aria-current={selectedEmail === value || undefined}
             onClick={() => choose(value)}
             className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--accent-bg)]"
           >
             <span className="min-w-0 break-words">{label}</span>
-            {(task.assigneeUserId || '') === value && <span aria-hidden="true">✓</span>}
+            {selectedEmail === value && <span aria-hidden="true">✓</span>}
           </button>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

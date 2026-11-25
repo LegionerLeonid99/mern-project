@@ -1,4 +1,4 @@
-import { EMPTY_FILTERS, TASK_PRIORITIES } from '../../utils/kanban.js';
+import { EMPTY_FILTERS, TASK_PRIORITIES, memberEmail } from '../../utils/kanban.js';
 import { hasTaskFilters } from '../../utils/taskFilters.js';
 const control =
   'min-h-11 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2 text-sm';
@@ -30,7 +30,7 @@ export default function TaskFilters({ filters, members = [], projects, onChange 
           <option value="*">{projects ? 'All projects' : 'All members'}</option>
           {!projects && <option value="">Unassigned</option>}
           {(projects ?? members).map((item) => (
-            <option key={item.id} value={item.id}>
+            <option key={projects ? item.id : memberEmail(item)} value={projects ? item.id : memberEmail(item)}>
               {item.name}
             </option>
           ))}

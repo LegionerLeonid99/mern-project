@@ -5,7 +5,7 @@ import TaskModal from '../components/kanban/TaskModal.jsx';
 import { TaskPriority, TaskType } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
-import { EMPTY_FILTERS, STAGES, localDate } from '../utils/kanban.js';
+import { canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
 import { dateParts, deadlineState, getDeadline } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
 import { getSession } from '../api/auth.js';
@@ -502,7 +502,12 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   const monthKey = localDate(month).slice(0, 7);
   const today = localDate(now);
   const tasksByDate = new Map();
-  const memberNames = new Map(members.map(({ id, name }) => [id, name]));
+  const memberNames = new Map();
+  for (const member of members) {
+    const email = memberEmail(member);
+    if (email) memberNames.set(email, member.name);
+    if (member.userId) memberNames.set(String(member.userId), member.name);
+  }
   const undatedTasks = [];
 
   for (const task of tasks) {
@@ -681,8 +686,8 @@ export function PersonalCalendar() {
   const visibleTasks = filterTasks(tasks, filters, now);
   const team = projects.find(({ id }) => id === editing?.projectId)?.members ?? [];
   const currentAssignee = editing?.assigneeUserId;
-  const editorTeam = currentAssignee && !team.some(({ id }) => id === currentAssignee)
-    ? [...team, { id: currentAssignee, name: result.viewerName }]
+  const editorTeam = currentAssignee && !findMemberByAssignee(team, currentAssignee)
+    ? [...team, { id: currentAssignee, email: currentAssignee, name: result.viewerName }]
     : team;
 
   return (
@@ -1020,12 +1025,11 @@ function ProjectKanban({
   const [feedback, setFeedback] = useState(null);
   const [now, setNow] = useState(() => new Date());
 
-  // SPRINT 3 - Identify task ownership by authenticated user ID.
+  // SPRINT 4 - New assignments use email; legacy userId values remain readable until migration.
   const session = getSession();
 
   const currentUserId = String(session?.user?.id || session?.user?._id || '');
   const currentUserEmail = String(session?.user?.email || '').trim().toLowerCase();
-  const currentUserName = String(session?.user?.name || '').trim();
 
   // SPRINT 3 - Permissions come from the project backend.
   const hasPermission = (permission) =>
@@ -1050,8 +1054,8 @@ function ProjectKanban({
     const assignee = String(task.assigneeUserId);
     return Boolean(
       (currentUserId && assignee === currentUserId) ||
-        (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail) ||
-        (currentUserName && assignee.trim() === currentUserName),
+        (currentUserEmail && canonicalAssigneeEmail(assignee, members) === currentUserEmail) ||
+        (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail),
     );
   }
 
@@ -1563,7 +1567,7 @@ function ProjectKanban({
     );
   }
 
-  const visibleTasks = filterTasks(board.tasks, filters, now);
+  const visibleTasks = filterTasks(board.tasks, filters, now, members);
   const hasFilters = hasTaskFilters(filters);
   const canSwitchProjects = projects.length > 0 && Boolean(onSelectProject);
 

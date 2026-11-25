@@ -50,33 +50,34 @@ function findProjectMember(project, user) {
   );
 }
 
-// Collect all valid assignee identifiers belonging to the authenticated user within a project.
+// Collect email plus legacy userId identifiers belonging to the authenticated user.
 function assignmentKeys(project, user) {
   const member = findProjectMember(project, user);
   if (!member) return [];
   const userId = user._id ? String(user._id) : null;
-  const keys = [userId, member.userId && String(member.userId), user.email, member.email];
-  // Older Tasks Items records may store a unique member display name as the assignee.
-  if (member.name && project.members.filter(({ name }) => name === member.name).length === 1) {
-    keys.push(member.name);
-  }
+  const keys = [
+    userId,
+    member.userId && String(member.userId),
+    user.email,
+    user.email && user.email.trim().toLowerCase(),
+    member.email,
+    member.email && member.email.trim().toLowerCase(),
+  ];
   return [...new Set(keys.filter(Boolean))];
 }
 
-// Only allow assignments to registered members of this project (by userId, email, or unique legacy name).
-// Unassigned tasks (null) remain supported.
-function isValidAssignee(project, assigneeUserId) {
-  if (assigneeUserId === null) return true;
+// Resolve a project member userId/email to the canonical lowercase email stored on tasks.
+// Undefined means the value is not a project member. null remains unassigned.
+function canonicalAssignee(project, assigneeUserId) {
+  if (assigneeUserId === null) return null;
   const target = String(assigneeUserId).trim();
   const targetLower = target.toLowerCase();
-  return project.members.some(
+  const member = project.members.find(
     (member) =>
       (member.userId && String(member.userId) === target) ||
-      (member.email && member.email.trim().toLowerCase() === targetLower) ||
-      (member.name &&
-        member.name === target &&
-        project.members.filter(({ name }) => name === member.name).length === 1),
+      (member.email && member.email.trim().toLowerCase() === targetLower),
   );
+  return member?.email ? member.email.trim().toLowerCase() : undefined;
 }
 
 // Dependency injection lets the HTTP contract be tested without writing to the team's database.
@@ -206,8 +207,9 @@ function createKanbanRouter({
           name: project.name,
           permissions: getPermissions(role),
           members: project.members.map(({ userId, email, name: memberName }) => ({
-            id: userId ? String(userId) : email,
-            email,
+            id: email.trim().toLowerCase(),
+            userId: userId ? String(userId) : '',
+            email: email.trim().toLowerCase(),
             name: memberName,
           })),
         };
@@ -241,11 +243,13 @@ function createKanbanRouter({
       if (!canAssign) {
         return forbidden(res, 'You do not have permission to change task assignments.');
       }
-      if (!isValidAssignee(project, fields.assigneeUserId)) {
+      const assigneeEmail = canonicalAssignee(project, fields.assigneeUserId);
+      if (assigneeEmail === undefined) {
         return res.status(400).json({
           error: 'The assignee must be a registered member of this project.',
         });
       }
+      fields.assigneeUserId = assigneeEmail;
     }
 
     const query = {
@@ -517,11 +521,13 @@ function createKanbanRouter({
       return forbidden(res, 'You do not have permission to assign tasks.');
     }
 
-    if (!isValidAssignee(req.project, fields.assigneeUserId)) {
+    const assigneeEmail = canonicalAssignee(req.project, fields.assigneeUserId);
+    if (assigneeEmail === undefined) {
       return res.status(400).json({
         error: 'The assignee must be a registered member of this project.',
       });
     }
+    fields.assigneeUserId = assigneeEmail;
 
     const now = new Date();
     const task = await Task.create({
@@ -557,6 +563,19 @@ function createKanbanRouter({
       return res.status(404).json({ error: 'Task not found in this project.' });
     }
 
+    if (Object.hasOwn(fields, 'assigneeUserId')) {
+      if (!canAssign) {
+        return forbidden(res, 'You do not have permission to change task assignments.');
+      }
+      const assigneeEmail = canonicalAssignee(req.project, fields.assigneeUserId);
+      if (assigneeEmail === undefined) {
+        return res.status(400).json({
+          error: 'The assignee must be a registered member of this project.',
+        });
+      }
+      fields.assigneeUserId = assigneeEmail;
+    }
+
     const viewerKeys = assignmentKeys(req.project, req.user);
     const previousAssignee =
       previous.assigneeUserId == null ? null : String(previous.assigneeUserId);
@@ -586,17 +605,6 @@ function createKanbanRouter({
 
     if (contentChanged && !canEditAll && !(canEditOwn && isAssignedToCurrentUser)) {
       return forbidden(res, 'You can only edit the content of tasks assigned to you.');
-    }
-
-    if (assignmentChanged) {
-      if (!canAssign) {
-        return forbidden(res, 'You do not have permission to change task assignments.');
-      }
-      if (!isValidAssignee(req.project, changedFields.assigneeUserId)) {
-        return res.status(400).json({
-          error: 'The assignee must be a registered member of this project.',
-        });
-      }
     }
 
     // If nothing changed (including repeated archive: true), return the existing task unchanged.

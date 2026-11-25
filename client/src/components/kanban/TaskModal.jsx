@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { TaskType } from './TaskCard.jsx';
 import useDialog from '../../utils/useKanbanDialog.js';
-import { CONTEXT_TEMPLATE, TASK_PRIORITIES } from '../../utils/kanban.js';
+import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
 
@@ -429,6 +429,7 @@ export default function TaskModal({
 
   const assignmentOnly = Boolean(task && !canEditContent && canAssign);
   const readOnly = !canEditContent && !canAssign;
+  const selectedAssignee = canonicalAssigneeEmail(draft.assigneeUserId, team) || draft.assigneeUserId;
 
   const taskNumberSuffix = task?.taskNumber ? ` #${String(task.taskNumber).padStart(2, '0')}` : '';
   const modalTitle = task
@@ -726,19 +727,18 @@ export default function TaskModal({
                     <select
                       id="task-assignee"
                       name="assigneeUserId"
-                      value={draft.assigneeUserId}
+                      value={selectedAssignee}
                       onChange={update}
                       disabled={!canAssign}
                       className={assignmentFieldClass}
                     >
                       <option value="">Unassigned</option>
                       {team.map((member) => (
-                        <option key={member.id} value={member.id}>
+                        <option key={memberEmail(member)} value={memberEmail(member)}>
                           {member.name}
                         </option>
                       ))}
-                      {draft.assigneeUserId &&
-                        !team.some((member) => String(member.id) === String(draft.assigneeUserId)) && (
+                      {draft.assigneeUserId && !canonicalAssigneeEmail(draft.assigneeUserId, team) && (
                           <option value={draft.assigneeUserId} disabled>
                             Previous assignee (unavailable)
                           </option>

@@ -18,6 +18,21 @@ export const TASK_PRIORITIES = [
   { id: 'high', label: 'High' },
 ];
 export const EMPTY_FILTERS = { search: '', assignee: '*', project: '*', type: 'all', due: 'all', priority: 'all' };
+export function memberEmail(member) {
+  return typeof member?.email === 'string' ? member.email.trim().toLowerCase() : '';
+}
+export function findMemberByAssignee(members, assigneeUserId) {
+  if (!assigneeUserId || !Array.isArray(members)) return undefined;
+  const target = String(assigneeUserId).trim();
+  const targetLower = target.toLowerCase();
+  return members.find((member) =>
+    memberEmail(member) === targetLower ||
+    (member?.userId && String(member.userId) === target),
+  );
+}
+export function canonicalAssigneeEmail(assigneeUserId, members) {
+  return memberEmail(findMemberByAssignee(members, assigneeUserId));
+}
 export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }

@@ -383,10 +383,17 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   }
   const first = await createAssignedTask(alpha, 'My Alpha task', viewer.email);
   const second = await createAssignedTask(beta, 'My Beta task', viewer._id);
-  const legacy = await createAssignedTask(beta, 'My legacy task', viewer.name);
+  assert.equal(first.assigneeUserId, viewer.email);
+  assert.equal(second.assigneeUserId, viewer.email);
+  const nameAssignment = await request(beta, '/tasks', 'POST', {
+    title: 'Names are not assignee identifiers',
+    assigneeUserId: viewer.name,
+  });
+  assert.equal(nameAssignment.status, 400);
   const other = await createAssignedTask(alpha, 'Someone else’s task', otherMember.email);
   const privateTask = await createAssignedTask(outside, 'Outside project', otherMember.email, {}, 'teammate-test');
-  await createAssignedTask(alpha, 'Archived task', viewer.email, { archived: true });
+  const emailCase = await createAssignedTask(alpha, 'Archived task', viewer.email.toUpperCase(), { archived: true });
+  assert.equal(emailCase.assigneeUserId, viewer.email);
   const calendar = (authenticated) => request('personal-calendar', '/assigned-tasks', 'GET', undefined, authenticated);
   assert.equal((await calendar(false)).status, 401);
   assert.equal((await request(alpha, '/tasks', 'GET', undefined, false)).status, 401);
@@ -394,7 +401,15 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const schedule = await calendar(true);
   assert.equal(schedule.status, 200);
   assert.deepEqual(schedule.data.projects.map(({ id }) => id), [alpha, beta]);
-  assert.deepEqual(schedule.data.tasks.map(({ _id }) => _id), [first._id, second._id, legacy._id]);
+  assert.deepEqual(schedule.data.tasks.map(({ _id }) => _id), [first._id, second._id]);
+  const reassigned = await request(beta, `/tasks/${second._id}`, 'PATCH', {
+    assigneeUserId: 'VIEWER@EXAMPLE.COM',
+  });
+  assert.equal(reassigned.status, 200);
+  assert.equal(reassigned.data.assigneeUserId, viewer.email);
+  const unassigned = await request(beta, `/tasks/${second._id}`, 'PATCH', { assigneeUserId: null });
+  assert.equal(unassigned.status, 200);
+  assert.equal(unassigned.data.assigneeUserId, null);
   const changeDueDate = (id, item, authenticated = true) =>
     request(id, `/assigned-tasks/${item._id}`, 'PATCH', { dueDate: '2026-11-30' }, authenticated);
   assert.equal((await changeDueDate(alpha, first, false)).status, 401);
