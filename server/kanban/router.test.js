@@ -344,6 +344,19 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const secondLink = await createLinkedMilestone('Second goal');
   assert.equal(firstLink.status, 201);
   assert.equal(secondLink.status, 201);
+  assert.equal((await request(alpha, '/milestones', 'GET', undefined, 'observer-test')).status, 200);
+  assert.equal(
+    (await request(alpha, '/milestones', 'POST', { title: 'Observer milestone' }, 'observer-test')).status,
+    403,
+  );
+  assert.equal(
+    (await request(alpha, `/milestones/${firstLink.data._id}`, 'PUT', { title: 'Observer edit' }, 'observer-test')).status,
+    403,
+  );
+  assert.equal(
+    (await request(alpha, `/milestones/${firstLink.data._id}`, 'DELETE', undefined, 'observer-test')).status,
+    403,
+  );
   assert.deepEqual(firstLink.data.taskIds, [task._id]);
   assert.equal(firstLink.data.linkedTasks[0].status, 'done');
   assert.equal(firstLink.data.status, 'incomplete');

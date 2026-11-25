@@ -32,7 +32,7 @@ const deadlineTextClass = {
   soon: 'text-[var(--kanban-due-warning)]',
 };
 
-function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
+function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit = false }) {
   const dialogRef = useDialog();
   const id = useId();
   const pending = useRef(false);
@@ -57,6 +57,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
 
   async function submit(event) {
     event.preventDefault();
+    if (!canEdit) return;
     if (pending.current) return;
     if (!confirming && !draft.title.trim()) {
       setTitleError('Enter a milestone title.');
@@ -100,7 +101,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
       <form onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy} className="min-w-0 space-y-4">
           <h2 id={`${id}-heading`}>
-            {confirming ? 'Delete milestone' : milestone ? 'Edit milestone' : 'Add milestone'}
+            {confirming ? 'Delete milestone' : milestone ? (canEdit ? 'Edit milestone' : 'View milestone') : 'Add milestone'}
           </h2>
           {confirming ? (
             <p className="break-words text-sm">
@@ -118,6 +119,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                   aria-invalid={!!titleError}
                   aria-describedby={titleError ? `${id}-title-error` : undefined}
                   value={draft.title}
+                  readOnly={!canEdit}
                   onChange={(event) => {
                     setDraft({ ...draft, title: event.target.value });
                     setTitleError('');
@@ -132,6 +134,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                   rows={3}
                   maxLength={10000}
                   value={draft.description}
+                  readOnly={!canEdit}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
                   className={formClass}
                 />
@@ -141,6 +144,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                 <input
                   type="date"
                   value={draft.targetDate}
+                  disabled={!canEdit}
                   onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
                   className={formClass}
                 />
@@ -157,6 +161,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                           <input
                             type="checkbox"
                             checked={draft.taskIds.includes(taskId)}
+                            disabled={!canEdit}
                             onChange={(event) => {
                               const checked = event.target.checked;
                               setDraft((current) => ({
@@ -179,7 +184,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
           )}
           {error && <p role="alert" className="text-sm">{error}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            {milestone && !confirming && (
+            {canEdit && milestone && !confirming && (
               <button
                 type="button"
                 onClick={() => {
@@ -191,10 +196,14 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
                 Delete
               </button>
             )}
-            <button ref={cancelRef} type="button" onClick={cancel} className={actionClass}>Cancel</button>
-            <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
-              {busy ? (confirming ? 'Deleting…' : 'Saving…') : confirming ? 'Delete milestone' : 'Save milestone'}
+            <button ref={cancelRef} type="button" onClick={cancel} className={actionClass}>
+              {canEdit ? 'Cancel' : 'Close'}
             </button>
+            {canEdit && (
+              <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
+                {busy ? (confirming ? 'Deleting…' : 'Saving…') : confirming ? 'Delete milestone' : 'Save milestone'}
+              </button>
+            )}
           </div>
         </fieldset>
       </form>
@@ -202,7 +211,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose }) {
   );
 }
 
-function ProjectMilestones({ projectId, tasks }) {
+function ProjectMilestones({ projectId, tasks, canEdit = false }) {
   const [result, setResult] = useState({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(null);
@@ -274,17 +283,19 @@ function ProjectMilestones({ projectId, tasks }) {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setNotice('');
-            setEditing({ milestone: null });
-          }}
-          disabled={result.status !== 'success'}
-          className={`${buttonClass} ${filledButtonClass} disabled:opacity-50`}
-        >
-          Add Milestone
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => {
+              setNotice('');
+              setEditing({ milestone: null });
+            }}
+            disabled={result.status !== 'success'}
+            className={`${buttonClass} ${filledButtonClass} disabled:opacity-50`}
+          >
+            Add Milestone
+          </button>
+        )}
       </div>
       {result.status === 'success' && (
         <progress
@@ -328,7 +339,7 @@ function ProjectMilestones({ projectId, tasks }) {
                   <div className={`relative grid gap-3 rounded-t-lg p-4 [overflow-wrap:anywhere] sm:p-5 ${updating ? '' : 'hover:bg-[var(--accent-bg)]'}`}>
                     <button
                       type="button"
-                      aria-label={`Edit ${milestone.title}`}
+                      aria-label={`${canEdit ? 'Edit' : 'View'} ${milestone.title}`}
                       className="absolute inset-0 z-10 w-full rounded-t-lg"
                       disabled={updating}
                       onClick={() => {
@@ -342,7 +353,7 @@ function ProjectMilestones({ projectId, tasks }) {
                         aria-hidden="true"
                         className={`min-h-6 shrink-0 text-sm font-medium text-[var(--text)] ${updating ? 'opacity-50' : ''}`}
                       >
-                        Edit
+                        {canEdit ? 'Edit' : 'View'}
                       </span>
                     </div>
                     {milestone.description && <p className="whitespace-pre-wrap text-sm text-[var(--text)]">{milestone.description}</p>}
@@ -373,7 +384,7 @@ function ProjectMilestones({ projectId, tasks }) {
                         type="checkbox"
                         aria-label={`Mark ${milestone.title} complete`}
                         checked={complete}
-                        disabled={completionPending !== null}
+                        disabled={!canEdit || completionPending !== null}
                         onChange={(event) => changeCompletion(milestone, event.target.checked)}
                         className="size-4 shrink-0 accent-[var(--kanban-green)]"
                       />
@@ -401,6 +412,7 @@ function ProjectMilestones({ projectId, tasks }) {
           onSave={saveMilestone}
           onDelete={deleteMilestone}
           onClose={() => setEditing(null)}
+          canEdit={canEdit}
         />
       )}
     </section>
@@ -1760,7 +1772,9 @@ function ProjectKanban({
           aria-labelledby={`${viewId}-tab-milestones`}
           hidden={view !== 'milestones'}
         >
-          {view === 'milestones' && <ProjectMilestones projectId={projectId} tasks={board.tasks} />}
+          {view === 'milestones' && (
+            <ProjectMilestones projectId={projectId} tasks={board.tasks} canEdit={canCreateTasks} />
+          )}
         </div>
       </div>
 
