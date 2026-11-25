@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 import { authHeaders, clearSession, fetchMe, getSession } from "../api/auth";
+import { api as projectsApi } from "../api/projects";
+import CreateProjectDialog from "./CreateProjectDialog";
 import {
     MAX_SIDEBAR_PROJECTS,
     getProjectVisitMap,
@@ -204,6 +206,7 @@ function Menu() {
     });
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
+    const [showCreateProject, setShowCreateProject] = useState(false);
     const [allProjects, setAllProjects] = useState([]);
     const [apiConnected, setApiConnected] = useState(false);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
@@ -217,7 +220,7 @@ function Menu() {
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
 
-    const projectsList = sortAndLimitRecentProjects(allProjects, visitMap, MAX_SIDEBAR_PROJECTS);
+    const projectsList = sortAndLimitRecentProjects(allProjects, MAX_SIDEBAR_PROJECTS, visitMap);
 
     const syncSelectedProject = useCallback((projects) => {
         const key = getHashKey();
@@ -419,6 +422,12 @@ function Menu() {
             window.removeEventListener("storage", onStorage);
         };
     }, []);
+
+    const handleCreateProject = async (fields) => {
+        await projectsApi("", { method: "POST", body: JSON.stringify(fields) });
+        setShowCreateProject(false);
+        window.dispatchEvent(new Event("projectschange"));
+    };
 
     const navigateDashboard = (id, hash) => {
         projectOpenedRef.current = false;
@@ -822,7 +831,7 @@ function Menu() {
                                     {apiConnected && projectsList.length === 0 ? (
                                         <button
                                             type="button"
-                                            onClick={() => navigateDashboard("home", "#setup")}
+                                            onClick={() => setShowCreateProject(true)}
                                             className="flex min-h-9 w-full items-center gap-2 py-2 pr-3 pl-9 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                         >
                                             <span>+ Create first project</span>
@@ -945,6 +954,12 @@ function Menu() {
                     )}
                 </button>
             </div>
+            {showCreateProject && (
+                <CreateProjectDialog
+                    onCreate={handleCreateProject}
+                    onClose={() => setShowCreateProject(false)}
+                />
+            )}
         </aside>
         </>
     );

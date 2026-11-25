@@ -7,7 +7,7 @@ import AIContextPanel from './AIContextPanel';
 import ProjectProgressCard from './ProjectProgressCard';
 import UpcomingCard from './UpcomingCard';
 import RecentActivity from './RecentActivity';
-import FirstTimeDashboard from './FirstTimeDashboard';
+import NewUserSetupCard from '../NewUserSetupCard';
 import { useUserProfile } from '../../utils/preferences';
 import { api as fetchProjects } from '../../api/projects';
 import { fetchMyInvitations } from '../../api/dashboard';
@@ -101,7 +101,9 @@ export default function MainContent() {
     return (
       <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
         <WelcomeStrip greeting="Welcome" userName={greetingName} statusLine="Let's get your workspace set up." />
-        <FirstTimeDashboard onProjectCreated={() => setHasProjects(true)} />
+        <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px' }}>
+          <NewUserSetupCard compact onCreated={() => setHasProjects(true)} />
+        </div>
       </div>
     );
   }
