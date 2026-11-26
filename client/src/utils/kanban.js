@@ -6,6 +6,23 @@ export const STAGES = [
 ];
 export const CONTEXT_TEMPLATE =
   '## Background\n\n## Constraints\n\n## Tried so far\n\n## Pick up\n';
+
+// A task's "context" field starts out as CONTEXT_TEMPLATE above — just the
+// four section headings, nothing written under any of them yet. Counting
+// that as "AI context logged" (as a plain `context && context.trim()` check
+// does) is wrong: every new task would count as logged before anyone typed
+// a word. This strips out heading lines (## ...) and blank lines first, so
+// it only counts as logged once there's actual content under a heading (or
+// anywhere else in the field).
+export function hasLoggedContext(context) {
+  if (!context) return false;
+  const withoutHeadings = String(context)
+    .split('\n')
+    .filter((line) => !/^\s*##\s/.test(line))
+    .join('\n')
+    .trim();
+  return withoutHeadings.length > 0;
+}
 export const DELIVERABLES = [
   { id: 'presentation', label: 'Presentation' },
   { id: 'demo', label: 'Demo' },

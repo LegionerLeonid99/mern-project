@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders, getSession } from '../../api/auth';
 import { openTaskOnBoard } from '../../utils/taskLinks';
+import { hasLoggedContext } from '../../utils/kanban.js';
 
 // Same base URL rules as StatCardsRow.jsx / ForYouSection.jsx.
 const API_BASE = (
@@ -65,7 +66,12 @@ export default function AIContextPanel({ onViewAllClick }) {
         const mine = (json.data?.tasks || []).filter(
           (t) => t.assigneeUserId === email && t.status !== 'done',
         );
-        const withContext = mine.filter((t) => t.context && t.context.trim());
+        // A brand-new task's context field starts out as the untouched
+        // CONTEXT_TEMPLATE (just the "## Background" etc. headings), so a
+        // plain non-empty check would count it as "logged" before anyone
+        // wrote anything under those headings — hasLoggedContext() checks
+        // for actual content instead.
+        const withContext = mine.filter((t) => hasLoggedContext(t.context));
         const recent = [...withContext]
           .sort((a, b) => new Date(b.contextUpdatedAt || 0) - new Date(a.contextUpdatedAt || 0))
           .slice(0, 2)
@@ -100,7 +106,7 @@ export default function AIContextPanel({ onViewAllClick }) {
 
   return (
     <section
-      aria-label="AI context"
+      aria-label="AI Prompts logged"
       style={{
         background: 'var(--ai-ctx-bg)',
         border: 'var(--ai-ctx-border)',
@@ -108,7 +114,11 @@ export default function AIContextPanel({ onViewAllClick }) {
         padding: 16,
       }}
     >
-      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ai-ctx-heading)' }}>AI context</h2>
+      {/* Display title only — the underlying feature/field is still "AI
+          context" everywhere else (task modal field, hasLoggedContext(),
+          AIContextBadge). This heading was renamed to read more plainly
+          as what it actually counts: tasks with a prompt written down. */}
+      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ai-ctx-heading)' }}>AI Prompts logged</h2>
       <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ai-ctx-text)' }}>Tasks with a prompt logged</p>
 
       {status === 'error' ? (
@@ -132,7 +142,7 @@ export default function AIContextPanel({ onViewAllClick }) {
         <>
           <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1 }}>
             {activeTaskCount}{' '}
-            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} active tasks</span>
+            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} tasks have a prompt logged</span>
           </p>
 
           <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
@@ -174,7 +184,7 @@ export default function AIContextPanel({ onViewAllClick }) {
 
       <a
         href="#"
-        aria-label="View all tasks with AI context logged"
+        aria-label="View all tasks with an AI prompt logged"
         onClick={onViewAllClick}
         style={{ display: 'block', marginTop: 14, fontSize: 12.5, fontWeight: 600, color: 'var(--ai-ctx-link)' }}
       >
