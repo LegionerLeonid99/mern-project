@@ -27,6 +27,12 @@ const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 const MAX_ASSIGNED_ROWS = 4;
 const MAX_ROWS = 4;
 
+// Height of one real TaskRow (34px icon + 14px padding top/bottom) — used
+// to size the empty-state block below so it fills the same space as
+// MAX_ROWS rows would, instead of the card getting shorter when a tab
+// has nothing to show.
+const ROW_HEIGHT = 62;
+
 function timeAgo(isoDate) {
   if (!isoDate) return 'recently';
   const diffMs = Date.now() - new Date(isoDate).getTime();
@@ -106,10 +112,17 @@ const STATIC_TASKS_BY_TAB = {
   ],
 };
 
-const EMPTY_TAB_MESSAGE = {
-  assigned: 'Nothing assigned to you right now.',
-  mentions: 'No mentions yet.',
-  updated: 'Nothing viewed recently.',
+// Icon + two-line message shown when a tab has no rows at all (not
+// loading, not an error — genuinely empty), one per tab.
+const EMPTY_TAB_ICON = {
+  assigned: CheckListIcon,
+  mentions: MessageIcon,
+  updated: ClockIcon,
+};
+const EMPTY_TAB_COPY = {
+  assigned: { title: "You're all caught up", subtitle: 'Nothing assigned to you right now.' },
+  mentions: { title: 'No mentions yet', subtitle: "Comments and mentions will show up here." },
+  updated: { title: 'Nothing viewed yet', subtitle: 'Tasks and projects you open will show up here.' },
 };
 
 // Each log entry is either a task view (has projectId → links straight to
@@ -219,19 +232,23 @@ export default function ForYouSection() {
   const tasks =
     activeTab === 'assigned' ? assignedTasks : activeTab === 'updated' ? recentViews : STATIC_TASKS_BY_TAB[activeTab];
 
-  // Always exactly MAX_ROWS slots, whatever is being shown — a loading
-  // message, an error, an empty state, or real rows — so the card never
-  // changes height (and so never shifts the layout around it) when the
-  // tab or the "Assigned to me" fetch's status changes. Each slot below
-  // renders at the same padding/height as a real TaskRow.
-  let slots;
-  if (activeTab === 'assigned' && assignedStatus === 'loading') {
+  // Loading/error only apply to the "Assigned to me" tab (its fetch).
+  const isLoading = activeTab === 'assigned' && assignedStatus === 'loading';
+  const isError = activeTab === 'assigned' && assignedStatus === 'error';
+  const isTrulyEmpty = !isLoading && !isError && tasks.length === 0;
+
+  // Always exactly MAX_ROWS slots' worth of height, whatever is being
+  // shown — a loading message, an error, or real rows — so the card
+  // never changes height (and so never shifts the layout around it) as
+  // the tab or the "Assigned to me" fetch's status changes. The truly
+  // empty case is handled separately below as one centered block rather
+  // than a row of filler slots.
+  let slots = [];
+  if (isLoading) {
     slots = [{ type: 'message', text: 'Loading your tasks…' }];
-  } else if (activeTab === 'assigned' && assignedStatus === 'error') {
+  } else if (isError) {
     slots = [{ type: 'message', text: "Couldn't load your tasks.", retry: true }];
-  } else if (tasks.length === 0) {
-    slots = [{ type: 'message', text: EMPTY_TAB_MESSAGE[activeTab] || 'Nothing here yet.' }];
-  } else {
+  } else if (!isTrulyEmpty) {
     slots = tasks.map((task) => ({ type: 'task', task }));
   }
   while (slots.length < MAX_ROWS) slots.push({ type: 'filler' });
@@ -261,10 +278,37 @@ export default function ForYouSection() {
         </div>
       </div>
 
-      <div style={{ marginBottom: 4 }}>
-        <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: DASHBOARD_COLORS.textFaint }}>Today</p>
-      </div>
+      {/* The "Today" label only makes sense above a real list — skip it
+          over the empty-state block below. */}
+      {!isTrulyEmpty && (
+        <div style={{ marginBottom: 4 }}>
+          <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: DASHBOARD_COLORS.textFaint }}>Today</p>
+        </div>
+      )}
 
+      {isTrulyEmpty ? (
+        // One centered block instead of a blank row — same total height
+        // as MAX_ROWS real rows (ROW_HEIGHT * MAX_ROWS) so the card still
+        // doesn't resize, but reads as an actual empty state rather than
+        // a task row with nothing in it.
+        <div
+          role="status"
+          style={{ minHeight: ROW_HEIGHT * MAX_ROWS, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center', padding: '12px 8px' }}
+        >
+          <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
+            {(() => {
+              const EmptyIcon = EMPTY_TAB_ICON[activeTab];
+              return <EmptyIcon size={18} color={DASHBOARD_COLORS.accentGreen} />;
+            })()}
+          </span>
+          <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>
+            {EMPTY_TAB_COPY[activeTab]?.title || 'Nothing here yet'}
+          </p>
+          <p style={{ margin: 0, fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+            {EMPTY_TAB_COPY[activeTab]?.subtitle || ''}
+          </p>
+        </div>
+      ) : (
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {slots.map((slot, index) => {
           const showBorder = index !== MAX_ROWS - 1;
@@ -333,6 +377,7 @@ export default function ForYouSection() {
           );
         })}
       </div>
+      )}
     </section>
   );
 }
