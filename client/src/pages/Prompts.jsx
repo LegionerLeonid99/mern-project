@@ -1,23 +1,25 @@
 // client/src/pages/Prompts.jsx
-// The Prompt Library. It shows saved prompt records plus legacy task context entries.
+// The Prompt Library. It shows the prompt records that are saved on the Kanban tasks (the AI Context / Briefing),
+// as a grid of cards. A card shows a short preview, and View opens the whole record in a popup.
 // Two scopes use this same page:
 //   the project that is open (#prompts, opened from a project's popup), and
 //   all the projects the user is a member of (#allprompts, opened from the sidebar, see AllPrompts.jsx).
-// Nothing is saved here: prompts are written on the Kanban board, this page only shows and copies them.
+// Nothing is saved here: records are written on the Kanban board, this page only shows and copies them.
 
 import { useEffect, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
+import PromptCard from '../components/PromptCard';
+import PromptDialog from '../components/PromptDialog';
 import { api } from '../api/projects';
 import { loadAllPrompts } from '../api/prompts';
 import { getSession } from '../api/auth';
-import { formatDateTime } from '../utils/formatDate';
-import { STAGES } from '../utils/kanban';
+import useCopy from '../utils/useCopy';
 import {
-  OUTCOME_LABELS,
+  SORT_OPTIONS,
   filterPrompts,
   outcomeOptions,
   projectOptions,
-  promptRecordMarkdown,
+  sortPrompts,
   toolOptions,
 } from '../utils/promptView';
 import './Projects.css'; // the page reuses the scoped styles of the Projects page
@@ -64,12 +66,14 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
   const [data, setData] = useState(null); // { prompts, stats, projects?, projectName? } from the server
   const [loading, setLoading] = useState(canLoad);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState(''); // read out by screen readers
   const [search, setSearch] = useState('');
   const [tool, setTool] = useState('all');
   const [outcome, setOutcome] = useState('all');
   const [project, setProject] = useState('all'); // only used when isAll
   const [onlyMine, setOnlyMine] = useState(false); // only used when isAll
+  const [sort, setSort] = useState('newest');
+  const [viewingId, setViewingId] = useState(null); // the record shown in the popup
+  const [notice, copy] = useCopy();
 
   // The person who is signed in (the same demo fallback as the server uses when nobody is).
   const myEmail = getSession()?.user?.email || 'demo@example.com';
@@ -90,22 +94,20 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
     return () => controller.abort();
   }, [canLoad, isAll, projectId]);
 
-  // Copies this library entry only, including the record's saved context snapshot.
-  const handleCopy = async (prompt) => {
-    setError('');
-    try {
-      await navigator.clipboard.writeText(promptRecordMarkdown(prompt));
-      setMessage(`Copied "${prompt.title}" as Markdown.`);
-    } catch {
-      setError('Could not copy. Check the clipboard permission of the browser and try again.');
-    }
+  const clearFilters = () => {
+    setSearch('');
+    setTool('all');
+    setOutcome('all');
+    setProject('all');
+    setOnlyMine(false);
   };
 
   const projectName = data && data.projectName ? data.projectName : fallbackName;
+  const hasFilters = Boolean(search.trim()) || tool !== 'all' || outcome !== 'all' || project !== 'all' || onlyMine;
   const visible = data
-    ? filterPrompts(data.prompts, { search, tool, outcome, project, assignee: onlyMine ? myEmail : '' })
+    ? sortPrompts(filterPrompts(data.prompts, { search, tool, outcome, project, assignee: onlyMine ? myEmail : '' }), sort)
     : [];
-  const statusLabel = (status) => STAGES.find((stage) => stage.id === status)?.label || status;
+  const viewing = data ? data.prompts.find((prompt) => prompt.entryId === viewingId) : null;
 
   const trail = isAll
     ? [{ label: 'Home', onClick: goTo('#home') }, { label: 'Prompt Library' }]
@@ -117,13 +119,14 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
       ];
 
   return (
-    <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
+    <div className="projects-page mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
       <Breadcrumb trail={trail} />
       <h1>{isAll ? 'Prompt library, all projects' : 'Prompt library'}</h1>
       {data && (
         <p className="project-meta">
-          {data.stats.totalEntries} {data.stats.totalEntries === 1 ? 'entry' : 'entries'} from {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task' : 'tasks'}
+          {data.stats.totalEntries} {data.stats.totalEntries === 1 ? 'record' : 'records'} from {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task' : 'tasks'}
           {isAll && ` across ${data.projects.length} ${data.projects.length === 1 ? 'project' : 'projects'}`}.
+          {' '}Add or edit them in the AI Context box of a task on the Kanban board.
         </p>
       )}
 
@@ -131,7 +134,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="min-w-48 flex-1">
             <label htmlFor="prompt-search" className="sr-only">
-              Search prompts by task title, context, prompt or note{isAll ? ', or project name' : ''}
+              Search prompts by title, briefing, note or author{isAll ? ', or project name' : ''}
             </label>
             <input
               id="prompt-search"
@@ -168,6 +171,14 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
               ))}
             </select>
           </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="prompt-sort">Sort by</label>
+            <select id="prompt-sort" value={sort} onChange={(event) => setSort(event.target.value)} className={control}>
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
           {isAll && (
             <label className="flex min-h-9 items-center gap-2">
               <input
@@ -179,80 +190,48 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
               Assigned to me
             </label>
           )}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className={`${control} px-3 hover:text-[var(--accent)]`}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       )}
 
       {/* role="status" and role="alert" make screen readers announce changes */}
-      <p role="status" className="sr-only">{message}</p>
+      <p role="status" className={notice.text ? `page-note ${notice.error ? 'text-[var(--danger)]' : ''}` : 'sr-only'}>
+        {notice.text}
+      </p>
       {error && <p role="alert" className="page-note text-[var(--danger)]">{error}</p>}
 
       {!canLoad && <p className="page-note">No project is open. Pick one on the Projects page first.</p>}
       {loading && <p role="status" className="page-note">Loading prompts…</p>}
       {data && data.prompts.length === 0 && (
         <p className="page-note">
-          {isAll
-            ? 'No prompts yet in any of your projects. '
-            : 'No prompts yet. '}
-          Save an AI prompt record on a Kanban task and it will show up here.
+          {isAll ? 'No prompts yet in any of your projects. ' : 'No prompts yet. '}
+          Save a briefing in the AI Context box of a Kanban task and it will show up here.
         </p>
       )}
       {data && data.prompts.length > 0 && visible.length === 0 && (
         <p role="status" className="page-note">No prompts match your search and filters.</p>
       )}
+      {data && visible.length > 0 && hasFilters && (
+        <p className="project-meta">Showing {visible.length} of {data.prompts.length}.</p>
+      )}
 
-      <ul aria-label="Prompts" className="m-0 mt-6 list-none p-0">
+      <ul aria-label="Prompts" className="m-0 mt-6 grid list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3">
         {visible.map((prompt) => (
-          <li key={prompt.entryId} className="border-b border-[var(--border)] py-5 first:pt-0 last:border-b-0 last:pb-0">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-strong)] pb-1">
-              <span className="break-words text-base text-[var(--text-h)]">{prompt.title}</span>
-              <div className="flex items-center gap-3">
-                <span className="rounded-md border border-[var(--border-strong)] px-2 text-xs">
-                  {prompt.tool || 'No tool set'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(prompt)}
-                  aria-label={`Copy ${prompt.title} as Markdown`}
-                  className={`min-h-9 rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${focusRing}`}
-                >
-                  Copy as Markdown
-                </button>
-              </div>
-            </div>
-            <p className="project-meta">
-              {isAll && <>{prompt.projectName} · </>}
-              {statusLabel(prompt.status)} · {prompt.type === 'bug' ? 'Bug' : 'Feature'}
-              {' '}· {prompt.outcome ? OUTCOME_LABELS[prompt.outcome] || prompt.outcome : 'Context only'}
-              {' '}· {prompt.authorName || 'Author unavailable'}
-              {prompt.savedAt && (
-                <>
-                  {' '}· Saved <time dateTime={prompt.savedAt}>{formatDateTime(prompt.savedAt)}</time>
-                </>
-              )}
-            </p>
-            {/* details / summary is built into the browser, so it already works with the keyboard */}
-            <details className="mt-2">
-              <summary className={`cursor-pointer text-[var(--accent)] ${focusRing}`}>
-                Show context<span className="sr-only"> for {prompt.title}</span>
-              </summary>
-              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-h)]">
-                {prompt.contextSnapshot}
-              </pre>
-            </details>
-            {prompt.prompt && (
-              <details className="mt-2">
-                <summary className={`cursor-pointer text-[var(--accent)] ${focusRing}`}>
-                  Show prompt<span className="sr-only"> for {prompt.title}</span>
-                </summary>
-                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-h)]">
-                  {prompt.prompt}
-                </pre>
-              </details>
-            )}
-            {prompt.note && <p className="project-meta">Note: {prompt.note}</p>}
+          <li key={prompt.entryId} className="flex min-w-0">
+            <PromptCard prompt={prompt} showProject={isAll} onCopy={copy} onView={setViewingId} />
           </li>
         ))}
       </ul>
+
+      {viewing && <PromptDialog prompt={viewing} showProject={isAll} onClose={() => setViewingId(null)} />}
     </div>
   );
 }
