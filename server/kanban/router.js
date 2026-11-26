@@ -426,24 +426,22 @@ function createKanbanRouter({
       _id,
       authorId,
       authorName,
-      contextSnapshot,
+      briefing,
       tool,
-      prompt,
       outcome,
       note,
       createdAt,
       updatedAt,
       editedAt,
     } = record;
-    const mine = authorId === String(req.user._id);
+    const mine = Boolean(authorId) && authorId === String(req.user._id);
     return {
       id: String(_id),
       authorName,
-      contextSnapshot,
+      briefing,
       tool,
-      prompt,
       outcome,
-      note,
+      note: note || '',
       createdAt,
       updatedAt,
       editedAt,
@@ -460,13 +458,37 @@ function createKanbanRouter({
     };
   }
 
+  async function promptRecordsNewestFirst(scope) {
+    return TaskPromptRecord.find(scope).sort({ createdAt: -1, _id: -1 }).lean();
+  }
+
+  function samePromptRecord(record, fields) {
+    return Boolean(record) &&
+      record.briefing === fields.briefing &&
+      (record.tool || null) === (fields.tool || null) &&
+      (record.outcome || null) === (fields.outcome || null) &&
+      (record.note || '') === (fields.note || '');
+  }
+
+  async function syncTaskPromptMirror(scope) {
+    const [latest] = await promptRecordsNewestFirst(scope);
+    await Task.findOneAndUpdate(
+      { _id: scope.taskId, projectId: scope.projectId },
+      { $set: {
+        context: latest?.briefing || '',
+        contextTool: latest?.tool || null,
+        contextUpdatedAt: latest ? (latest.updatedAt || latest.createdAt || new Date()) : null,
+      } },
+      { new: false, runValidators: true },
+    );
+    return latest;
+  }
+
   router
     .route('/tasks/:taskId/prompt-records')
     .all(requirePermission('view_tasks'), loadPromptRecordTask)
     .get(async (req, res) => {
-      const records = await TaskPromptRecord.find(req.promptRecordScope)
-        .sort({ createdAt: -1, _id: -1 })
-        .lean();
+      const records = await promptRecordsNewestFirst(req.promptRecordScope);
       res.json({
         records: records.map((record) => promptRecordResponse(record, req)),
         canCreate: canCreatePromptRecords(req),
@@ -477,12 +499,17 @@ function createKanbanRouter({
         return forbidden(res, 'You do not have permission to save prompt records.');
       }
       const fields = promptRecordFields(req.body);
+      const [latest] = await promptRecordsNewestFirst(req.promptRecordScope);
+      if (samePromptRecord(latest, fields)) {
+        return res.json(promptRecordResponse(latest, req));
+      }
       const record = await TaskPromptRecord.create({
         ...req.promptRecordScope,
         ...fields,
         authorId: String(req.user._id),
         authorName: req.user.name,
       });
+      await syncTaskPromptMirror(req.promptRecordScope);
       res.status(201).json(promptRecordResponse(record, req));
     });
 
@@ -497,11 +524,13 @@ function createKanbanRouter({
         { new: true, runValidators: true },
       );
       if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      await syncTaskPromptMirror(req.promptRecordScope);
       res.json(promptRecordResponse(record, req));
     })
     .delete(async (req, res) => {
       const record = await TaskPromptRecord.findOneAndDelete(editablePromptRecordQuery(req));
       if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      await syncTaskPromptMirror(req.promptRecordScope);
       res.status(204).end();
     });
 

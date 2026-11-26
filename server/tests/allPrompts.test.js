@@ -29,11 +29,9 @@ const makeRecord = (id, taskId, projectId, fields = {}) => ({
   taskId,
   projectId,
   authorName: 'Prompt Author',
-  contextSnapshot: 'Saved context',
-  prompt: 'Saved prompt',
+  briefing: 'Saved briefing',
   tool: 'ChatGPT',
   outcome: 'worked',
-  note: '',
   createdAt: '2026-11-12T10:00:00Z',
   ...fields,
 });
@@ -45,10 +43,10 @@ test('summariseAllPrompts: every prompt gets its project name, and archived proj
     makeTask('2', B, { context: 'prompt b' }),
     makeTask('3', A, {}), // no prompt
   ];
-  const records = [makeRecord('r1', '1', A, { prompt: 'Alpha record' })];
+  const records = [makeRecord('r1', '1', A, { briefing: 'Alpha record' }), makeRecord('r2', '2', B, { tool: null, outcome: null })];
   const { prompts, stats, projects: list } = summariseAllPrompts(projects, tasks, records);
   assert.deepEqual(prompts.map((p) => [p.taskId, p.projectName]).sort(), [['1', 'Alpha'], ['2', 'Beta (archived)']]);
-  assert.equal(prompts.find((prompt) => prompt.taskId === '1').prompt, 'Alpha record');
+  assert.equal(prompts.find((prompt) => prompt.taskId === '1').briefing, 'Alpha record');
   assert.deepEqual(stats, {
     totalTasks: 3,
     withPrompts: 2,
@@ -61,8 +59,8 @@ test('summariseAllPrompts: every prompt gets its project name, and archived proj
 
 test('summariseAllPrompts: tasks of projects that are not in the list are ignored', () => {
   const projects = [makeProject(A, 'Alpha')];
-  const tasks = [makeTask('1', A, { context: 'mine' }), makeTask('2', C, { context: 'not mine' })];
-  const { prompts, stats } = summariseAllPrompts(projects, tasks);
+  const tasks = [makeTask('1', A), makeTask('2', C)];
+  const { prompts, stats } = summariseAllPrompts(projects, tasks, [makeRecord('r1', '1', A), makeRecord('r2', '2', C)]);
   assert.deepEqual(prompts.map((p) => p.taskId), ['1']);
   assert.equal(stats.totalTasks, 1);
 });
@@ -112,13 +110,13 @@ test('route: returns the prompts of the projects the user is a member of, and no
   ];
   const tasks = [makeTask('1', A, { context: 'mine' }), makeTask('2', B, { context: 'secret' })];
   const records = [
-    makeRecord('r1', '1', A, { prompt: 'Mine record' }),
-    makeRecord('r2', '2', B, { prompt: 'Secret record' }),
+    makeRecord('r1', '1', A, { briefing: 'Mine record' }),
+    makeRecord('r2', '2', B, { briefing: 'Secret record' }),
   ];
   return withServer(projects, tasks, records, (status, body) => {
     assert.equal(status, 200);
     assert.deepEqual(body.data.prompts.map((p) => p.title), ['Task 1']);
-    assert.deepEqual(body.data.prompts.map((p) => p.prompt), ['Mine record']);
+    assert.deepEqual(body.data.prompts.map((p) => p.briefing), ['Mine record']);
     assert.deepEqual(body.data.projects.map((p) => p.name), ['Alpha']);
   });
 });

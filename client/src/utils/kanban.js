@@ -5,7 +5,11 @@ export const STAGES = [
   { id: 'done', label: 'Done' },
 ];
 export const CONTEXT_TEMPLATE =
-  '## Background\n\n## Constraints\n\n## Tried so far\n\n## Pick up\n';
+  '## Background\n\n## Constraints\n\n## Prompt Used\n\n## Tried so far\n\n## Pick up\n';
+const BRIEFING_HEADING = /^\s*#{1,6}\s.*$/gm;
+export function hasRealBriefing(value) {
+  return typeof value === 'string' && value.replace(BRIEFING_HEADING, '').trim().length > 0;
+}
 export const DELIVERABLES = [
   { id: 'presentation', label: 'Presentation' },
   { id: 'demo', label: 'Demo' },

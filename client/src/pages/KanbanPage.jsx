@@ -1279,7 +1279,7 @@ function ProjectKanban({
     };
   }, []);
 
-  async function saveTask(fields) {
+  async function saveTask(fields, promptRecord = null) {
     if (!editing) {
       throw new Error('No task is currently selected.');
     }
@@ -1303,8 +1303,6 @@ function ProjectKanban({
         'status',
         'priority',
         'dueDate',
-        'context',
-        'contextTool',
       ];
 
       // SPRINT 3 - Only submit content changes when
@@ -1350,7 +1348,7 @@ function ProjectKanban({
         );
       }
 
-      if (Object.keys(permittedFields).length === 0) {
+      if (Object.keys(permittedFields).length === 0 && !promptRecord) {
         setEditing(null);
         return previous;
       }
@@ -1363,17 +1361,22 @@ function ProjectKanban({
     }
 
     return mutate(
-      () =>
-        previous
-          ? api.updateTask(
-              projectId,
-              previous.id,
-              permittedFields
-            )
-          : api.createTask(
-              projectId,
-              permittedFields
-            ),
+      async () => {
+        let task;
+        if (previous && Object.keys(permittedFields).length === 0) task = previous;
+        else task = previous
+          ? await api.updateTask(projectId, previous.id, permittedFields)
+          : await api.createTask(projectId, permittedFields);
+
+        if (!promptRecord) return task;
+        const record = await api.saveTaskPromptRecord(projectId, task.id, null, promptRecord);
+        return {
+          ...task,
+          context: record.briefing,
+          contextTool: record.tool || null,
+          contextUpdatedAt: record.updatedAt || record.createdAt,
+        };
+      },
       (task) => {
         setBoard((current) => ({
           ...current,

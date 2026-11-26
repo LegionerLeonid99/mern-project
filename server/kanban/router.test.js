@@ -484,42 +484,45 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal(observerRecords.data.canCreate, false);
   assert.deepEqual(observerRecords.data.records, []);
   assert.equal((await request(alpha, promptRecordsPath, 'POST', {
-    prompt: 'Observer prompt',
+    briefing: 'Observer briefing',
     outcome: 'worked',
   }, 'observer-test')).status, 403);
   assert.equal((await request(alpha, promptRecordsPath, 'POST', {
-    outcome: 'worked',
-  }, 'author-test')).status, 400);
-  assert.equal((await request(alpha, promptRecordsPath, 'POST', {
-    prompt: 'Missing outcome',
+    briefing: '## Background\n\n## Constraints\n\n## Prompt Used',
   }, 'author-test')).status, 400);
 
   const firstPromptRecord = await request(alpha, promptRecordsPath, 'POST', {
-    contextSnapshot: 'Original task context',
+    briefing: '## Background\n\nOriginal task context\n\n## Prompt Used\n\nGenerate an implementation outline.',
     tool: 'ChatGPT',
-    prompt: 'Generate an implementation outline.',
     outcome: 'partly',
     note: 'Needed a second pass.',
   }, 'author-test');
   assert.equal(firstPromptRecord.status, 201);
   assert.equal(firstPromptRecord.data.authorName, authorMember.name);
   assert.equal(firstPromptRecord.data.canEdit, true);
-  assert.equal(firstPromptRecord.data.contextSnapshot, 'Original task context');
+  assert.match(firstPromptRecord.data.briefing, /Original task context/);
+  assert.equal(firstPromptRecord.data.note, 'Needed a second pass.');
+  const duplicatePromptRecord = await request(alpha, promptRecordsPath, 'POST', {
+    briefing: firstPromptRecord.data.briefing,
+    tool: 'ChatGPT',
+    outcome: 'partly',
+    note: 'Needed a second pass.',
+  }, 'author-test');
+  assert.equal(duplicatePromptRecord.status, 200);
+  assert.equal(duplicatePromptRecord.data.id, firstPromptRecord.data.id);
 
   const firstPromptRecordPath = `${promptRecordsPath}/${firstPromptRecord.data.id}`;
-  assert.equal((await request(alpha, firstPromptRecordPath, 'PATCH', {
-    contextSnapshot: 'Changed snapshot',
-  }, 'author-test')).status, 400);
   const editedPromptRecord = await request(alpha, firstPromptRecordPath, 'PATCH', {
+    briefing: '## Background\n\nUpdated context\n\n## Prompt Used\n\nGenerate a smaller implementation outline.',
     tool: 'Claude',
-    prompt: 'Generate a smaller implementation outline.',
     outcome: 'worked',
     note: 'This version was usable.',
   }, 'author-test');
   assert.equal(editedPromptRecord.status, 200);
-  assert.equal(editedPromptRecord.data.contextSnapshot, 'Original task context');
+  assert.match(editedPromptRecord.data.briefing, /Updated context/);
   assert.equal(editedPromptRecord.data.tool, 'Claude');
   assert.equal(editedPromptRecord.data.outcome, 'worked');
+  assert.equal(editedPromptRecord.data.note, 'This version was usable.');
   assert.ok(Date.parse(editedPromptRecord.data.editedAt));
 
   const authorList = await request(alpha, promptRecordsPath, 'GET', undefined, 'author-test');
@@ -527,12 +530,23 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.deepEqual(authorList.data.records.map(({ id }) => id), [firstPromptRecord.data.id]);
   assert.equal((await request(alpha, firstPromptRecordPath, 'DELETE', undefined, 'author-test')).status, 204);
 
-  const ownerDeletesRecord = await request(alpha, promptRecordsPath, 'POST', {
-    contextSnapshot: 'Owner delete snapshot',
+  const imported = await kanbanModels.TaskPromptRecord.create({
+    projectId: alpha,
+    taskId: first._id,
+    authorId: null,
+    authorName: 'Imported from task context',
+    briefing: 'Imported legacy briefing.',
     tool: null,
-    prompt: 'Record for owner deletion.',
+    outcome: null,
+  });
+  const importedPath = `${promptRecordsPath}/${imported._id}`;
+  assert.equal((await request(alpha, importedPath, 'DELETE', undefined, 'author-test')).status, 404);
+  assert.equal((await request(alpha, importedPath, 'DELETE', undefined, true)).status, 204);
+
+  const ownerDeletesRecord = await request(alpha, promptRecordsPath, 'POST', {
+    briefing: 'Record for owner deletion.',
+    tool: null,
     outcome: 'didnt_work',
-    note: '',
   }, 'author-test');
   assert.equal(ownerDeletesRecord.status, 201);
   const ownerList = await request(alpha, promptRecordsPath, 'GET', undefined, true);
@@ -546,9 +560,8 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   )).status, 204);
 
   const cascadedRecord = await request(alpha, promptRecordsPath, 'POST', {
-    contextSnapshot: 'Delete with task',
+    briefing: 'This record should be removed with its task.',
     tool: 'Cursor',
-    prompt: 'This record should be removed with its task.',
     outcome: 'worked',
   }, 'author-test');
   assert.equal(cascadedRecord.status, 201);

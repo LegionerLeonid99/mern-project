@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { TaskType } from './TaskCard.jsx';
 import useDialog from '../../utils/useKanbanDialog.js';
-import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
+import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
 
@@ -410,9 +410,23 @@ export default function TaskModal({
     assigneeUserId: task?.assigneeUserId ?? '',
     priority: task?.priority ?? '',
     dueDate: task ? task.dueDate ?? '' : initialDueDate,
-    context: task?.context ?? (task ? '' : CONTEXT_TEMPLATE),
+    context: task?.context || CONTEXT_TEMPLATE,
     contextTool: task?.contextTool ?? '',
+    contextOutcome: '',
+    contextNote: '',
   }));
+  const [latestPromptRecord, setLatestPromptRecord] = useState(null);
+  const receiveLatestRecord = useCallback((record, prefill) => {
+    setLatestPromptRecord(record);
+    if (!prefill) return;
+    setDraft((current) => ({
+      ...current,
+      context: record?.briefing || CONTEXT_TEMPLATE,
+      contextTool: record?.tool || '',
+      contextOutcome: record?.outcome || '',
+      contextNote: record?.note || '',
+    }));
+  }, []);
 
   const [requestedAction, setAction] = useState(null);
   const [confirmation, setConfirmation] = useState('');
@@ -526,15 +540,26 @@ export default function TaskModal({
           permittedFields.status = draft.status;
           permittedFields.priority = draft.priority || null;
           permittedFields.dueDate = draft.dueDate || null;
-          permittedFields.context = draft.context;
-          permittedFields.contextTool = draft.contextTool || null;
         }
 
         if (canAssign) {
           permittedFields.assigneeUserId = draft.assigneeUserId || null;
         }
 
-        await onSave(permittedFields);
+        const promptRecord = hasRealBriefing(draft.context) && (
+          !latestPromptRecord ||
+          latestPromptRecord.briefing !== draft.context.trim() ||
+          (latestPromptRecord.tool || '') !== draft.contextTool ||
+          (latestPromptRecord.outcome || '') !== draft.contextOutcome ||
+          (latestPromptRecord.note || '') !== draft.contextNote
+        ) ? {
+            briefing: draft.context.trim(),
+            tool: draft.contextTool || null,
+            outcome: draft.contextOutcome || null,
+            note: draft.contextNote,
+          } : null;
+
+        await onSave(permittedFields, promptRecord);
       }
     } catch (issue) {
       setSaveError(issue.message);
@@ -788,63 +813,23 @@ export default function TaskModal({
               </div>
 
               <div className="mt-5 border-t border-[var(--border)] pt-4">
-                {task?.id && task.projectId ? (
                 <TaskPromptRecords
-                  key={task.id}
-                  projectId={task.projectId}
-                  taskId={task.id}
-                  contextSnapshot={draft.context}
+                  key={task?.id || 'new'}
+                  projectId={task?.projectId}
+                  taskId={task?.id}
+                  briefing={draft.context}
                   tool={draft.contextTool}
-                  contextUpdatedAt={task.contextUpdatedAt}
-                  canEditContext={canEditContent}
-                  onContextChange={update}
+                  outcome={draft.contextOutcome}
+                  note={draft.contextNote}
+                  canEdit={canEditContent}
+                  onBriefingChange={(event) => setDraft((current) => ({ ...current, context: event.target.value }))}
+                  onToolChange={(event) => setDraft((current) => ({ ...current, contextTool: event.target.value }))}
+                  onOutcomeChange={(value) => setDraft((current) => ({ ...current, contextOutcome: value }))}
+                  onNoteChange={(event) => setDraft((current) => ({ ...current, contextNote: event.target.value }))}
+                  onLatestRecord={receiveLatestRecord}
+                  onRequestTaskSave={() => document.getElementById(formId)?.requestSubmit()}
                   contextClassName={contentTextareaClass}
-                  canEditTool={canEditContent}
-                  onToolChange={update}
                 />
-              ) : (
-                <section
-                  aria-labelledby="new-task-prompts-title"
-                  className="space-y-3 text-sm"
-                >
-                  <h3 id="new-task-prompts-title" className="text-base font-semibold text-[var(--text-h)]">
-                    AI prompt record
-                  </h3>
-                  <label className="block" htmlFor="task-context">
-                    Context / AI Briefing
-                    <span className="mt-1 block text-xs leading-relaxed text-[var(--text)]">
-                      The background for this prompt. It is saved with the prompt, and kept on the task for next time.
-                    </span>
-                    <textarea
-                      id="task-context"
-                      name="context"
-                      rows={4}
-                      value={draft.context}
-                      onChange={update}
-                      readOnly={!canEditContent}
-                      placeholder="Add context or an AI briefing"
-                      className={contentTextareaClass}
-                    />
-                  </label>
-                  <label className="block" htmlFor="task-context-tool">
-                    AI Tool (optional)
-                    <select
-                      id="task-context-tool"
-                      name="contextTool"
-                      value={draft.contextTool}
-                      onChange={update}
-                      disabled={!canEditContent}
-                      className={contentFieldClass}
-                    >
-                      <option value="">None</option>
-                      {['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'].map((tool) => (
-                        <option key={tool} value={tool}>{tool}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="text-xs text-[var(--text)]">Save the task first to add prompts.</p>
-                </section>
-              )}
               </div>
             </>
           )}
