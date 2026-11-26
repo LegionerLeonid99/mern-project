@@ -22,10 +22,20 @@ import { recordProjectVisit } from './recentProjects';
 
 export const PENDING_OPEN_TASK_KEY = 'kanban_pending_open_task';
 
+// Set alongside PENDING_OPEN_TASK_KEY only when the caller wants a specific
+// comment scrolled to and highlighted once the task's modal opens — used by
+// ForYouSection's "Mentions" rows to land on the exact comment that
+// mentioned the signed-in user, not just the task in general. TaskModal.jsx's
+// TaskComments component reads and clears this once its comments have loaded.
+export const PENDING_OPEN_COMMENT_KEY = 'kanban_pending_open_comment';
+
 export function openTaskOnBoard(task) {
   if (!task?.id) return;
   try {
     sessionStorage.setItem(PENDING_OPEN_TASK_KEY, task.id);
+    if (task.commentId) {
+      sessionStorage.setItem(PENDING_OPEN_COMMENT_KEY, task.commentId);
+    }
   } catch {
     // ignore storage errors — the board will just load without auto-opening
   }

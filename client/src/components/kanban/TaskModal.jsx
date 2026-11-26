@@ -4,6 +4,7 @@ import useDialog from '../../utils/useKanbanDialog.js';
 import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
+import { PENDING_OPEN_COMMENT_KEY } from '../../utils/taskLinks.js';
 
 function readableDate(value) {
   if (!value) return 'Not available';
@@ -83,6 +84,10 @@ function TaskComments({ projectId, taskId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // Set when this task was opened from a dashboard "Mentions" row for one
+  // particular comment (see utils/taskLinks.js) — scrolls to and briefly
+  // highlights that comment once it's loaded, then clears itself.
+  const [highlightedCommentId, setHighlightedCommentId] = useState(null);
   const buttonClass =
     'min-h-9 rounded-md border border-[var(--border-strong)] p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
   const inlineAction =
@@ -104,6 +109,33 @@ function TaskComments({ projectId, taskId }) {
   useEffect(() => {
     if (deleting) cancelDelete.current?.focus();
   }, [deleting]);
+
+  useEffect(() => {
+    if (!data) return;
+    let pendingCommentId;
+    try {
+      pendingCommentId = sessionStorage.getItem(PENDING_OPEN_COMMENT_KEY);
+    } catch {
+      pendingCommentId = null;
+    }
+    if (!pendingCommentId || !data.comments.some((comment) => comment.id === pendingCommentId)) return;
+    try {
+      sessionStorage.removeItem(PENDING_OPEN_COMMENT_KEY);
+    } catch {
+      // ignore storage errors — the comment still gets scrolled to and highlighted
+    }
+    // Deferred a tick so the highlight/scroll happen after this effect's own
+    // commit rather than synchronously inside it (react-hooks/set-state-in-effect).
+    const showTimer = setTimeout(() => {
+      setHighlightedCommentId(pendingCommentId);
+      document.getElementById(`${id}-comment-${pendingCommentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 0);
+    const hideTimer = setTimeout(() => setHighlightedCommentId(null), 2500);
+    return () => {
+      clearTimeout(showTimer);
+      clearTimeout(hideTimer);
+    };
+  }, [data, id]);
 
   const mentionQuery = cursor === null ? null : /(?:^|\s)@([^@\n]{0,80})$/u.exec(draft.text.slice(0, cursor));
   const suggestions = mentionQuery
@@ -178,6 +210,9 @@ function TaskComments({ projectId, taskId }) {
             : [...current.comments, saved],
         }));
         resetEditor();
+        // Lets ForYouSection's "Mentions" tab pick up a new/changed
+        // @-mention without waiting for its next scheduled refresh.
+        window.dispatchEvent(new Event('commentschange'));
       },
       editing ? 'Comment updated.' : 'Comment posted.',
     );
@@ -214,7 +249,15 @@ function TaskComments({ projectId, taskId }) {
           {data.comments.length > 0 && (
             <ol className="order-2 mt-2 space-y-3">
               {data.comments.map((comment) => (
-                <li key={comment.id} className="space-y-3 rounded-md border border-[var(--border)] p-3">
+                <li
+                  key={comment.id}
+                  id={`${id}-comment-${comment.id}`}
+                  className={`space-y-3 rounded-md border p-3 transition-colors ${
+                    comment.id === highlightedCommentId
+                      ? 'border-[var(--accent)] bg-[var(--accent-bg)]'
+                      : 'border-[var(--border)]'
+                  }`}
+                >
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
                     <strong className="text-[var(--text-h)]">{comment.authorName}</strong>
                     <time dateTime={comment.createdAt} className="text-[var(--text)]">

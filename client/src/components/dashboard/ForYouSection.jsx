@@ -4,6 +4,7 @@ import { CheckListIcon, MessageIcon, ClockIcon, FolderIcon } from './dashboardIc
 import { DASHBOARD_COLORS } from './dashboardColors';
 import { authHeaders, getSession } from '../../api/auth';
 import { getRecentViews } from '../../utils/recentViews';
+import { fetchMentions } from '../../api/dashboard';
 
 // Same base URL rules as StatCardsRow.jsx / api/tasks.js.
 const API_BASE = (
@@ -19,11 +20,9 @@ const GREEN_BG = 'var(--accent-bg)';
 const BLUE_BG = 'rgba(51,79,215,0.1)';
 const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 
-// Caps how many of the signed-in user's open tasks "Assigned to me" shows
-// at once — also doubles as the row-count every tab reserves (see MAX_ROWS
-// below), matching the longest static tab ("Mentions"/"Recently viewed",
-// 3 rows) only loosely; 4 was the original hardcoded row count so the
-// card's height doesn't change now that this tab is real data.
+// Caps how many rows each tab shows at once, and also the row-count every
+// tab reserves (see MAX_ROWS below) so the card's height stays constant
+// across tabs and load states.
 const MAX_ASSIGNED_ROWS = 4;
 const MAX_ROWS = 4;
 
@@ -89,8 +88,13 @@ function initialsFor(name) {
  * StatCardsRow.jsx uses) filtered to tasks whose assigneeUserId matches
  * the signed-in user's email and that aren't done yet, sorted so overdue
  * and due-soon tasks surface first. "Recently viewed" is also real now
- * (see loadRecentViews below); "Mentions" still has no backend (no
- * comments/mentions model) so it stays hardcoded for now.
+ * (see loadRecentViews below). "Mentions" is real too: GET
+ * /api/dashboard/mentions (see loadMentions below) returns every task
+ * comment, across the signed-in user's own projects, whose @-mention
+ * names them (the comment composer in TaskModal.jsx's "Comments" section
+ * is where a mention is actually written). Clicking a mention opens that
+ * exact comment on the task's board (see utils/taskLinks.js's
+ * commentId handling).
  *
  * "Recently viewed" is a VISIT log, not a change log — it mixes tasks
  * and projects you've opened, worded "Viewed X ago", never "moved to" /
@@ -104,14 +108,6 @@ function initialsFor(name) {
  * "Assigned to me", this is per-device/per-browser state, not synced
  * across the user's other devices.
  */
-const STATIC_TASKS_BY_TAB = {
-  mentions: [
-    { icon: MessageIcon, iconBg: BLUE_BG, iconColor: DASHBOARD_COLORS.accentBluePurpleMention, title: 'Darwin commented on "Design dashboard wireframes"', metaLabel: 'Comment', metaProject: 'CM6311 Group Project', timestamp: '3h ago', avatarInitials: 'DA', ariaLabel: "Darwin commented on Design dashboard wireframes, opens the task's comment thread" },
-    { icon: MessageIcon, iconBg: BLUE_BG, iconColor: DASHBOARD_COLORS.accentBluePurpleMention, title: 'Chidi mentioned you in "Kanban drag and drop"', metaLabel: 'Mention', metaProject: 'CM6311 Group Project', timestamp: 'yesterday', avatarInitials: 'CH', ariaLabel: 'Chidi mentioned you in Kanban drag and drop, opens that task' },
-    { icon: MessageIcon, iconBg: NEUTRAL_BG, iconColor: DASHBOARD_COLORS.textMuted, title: 'Grace replied to your comment on "Invite flow"', metaLabel: 'Reply', metaProject: 'Design Systems Guild', timestamp: '2 days ago', avatarInitials: 'GR', ariaLabel: "Grace replied to your comment on Invite flow, opens the task's comment thread" },
-  ],
-};
-
 // Icon + two-line message shown when a tab has no rows at all (not
 // loading, not an error — genuinely empty), one per tab.
 const EMPTY_TAB_ICON = {
@@ -166,6 +162,8 @@ export default function ForYouSection() {
   const [activeTab, setActiveTab] = useState('assigned');
   const [assignedStatus, setAssignedStatus] = useState('loading'); // loading | ready | error
   const [assignedTasks, setAssignedTasks] = useState([]);
+  const [mentionsStatus, setMentionsStatus] = useState('loading'); // loading | ready | error
+  const [mentionRows, setMentionRows] = useState([]);
   const [recentViews, setRecentViews] = useState(() => buildRecentViewRows());
 
   const loadAssigned = useCallback(() => {
@@ -218,6 +216,43 @@ export default function ForYouSection() {
     };
   }, [loadAssigned]);
 
+  const loadMentions = useCallback(() => {
+    fetchMentions(MAX_ROWS)
+      .then((entries) => {
+        setMentionRows(
+          entries.slice(0, MAX_ROWS).map((entry) => ({
+            icon: MessageIcon,
+            iconBg: BLUE_BG,
+            iconColor: DASHBOARD_COLORS.accentBluePurpleMention,
+            title: `${entry.authorName} mentioned you in "${entry.taskTitle}"`,
+            metaLabel: 'Mention',
+            metaProject: entry.projectName,
+            timestamp: timeAgo(entry.createdAt),
+            avatarInitials: initialsFor(entry.authorName),
+            // taskId + projectId link straight to that task on the Kanban
+            // board (same as "Assigned to me"'s real rows); commentId
+            // additionally scrolls to and highlights the exact comment
+            // that mentioned this user (see utils/taskLinks.js).
+            taskId: entry.taskId,
+            projectId: entry.projectId,
+            commentId: entry.id,
+            ariaLabel: `${entry.authorName} mentioned you in ${entry.taskTitle}, ${entry.projectName}, opens that comment on the Kanban board`,
+          })),
+        );
+        setMentionsStatus('ready');
+      })
+      .catch(() => setMentionsStatus('error'));
+  }, []);
+
+  useEffect(() => {
+    loadMentions();
+    // 'commentschange' fires whenever a comment is posted or edited
+    // anywhere (see TaskModal.jsx's TaskComments) — a new @-mention
+    // should show up here without waiting on a page reload.
+    window.addEventListener('commentschange', loadMentions);
+    return () => window.removeEventListener('commentschange', loadMentions);
+  }, [loadMentions]);
+
   useEffect(() => {
     // The initial rows come from the lazy useState initializer above, not
     // from here (calling setState synchronously in an effect body is
@@ -230,11 +265,21 @@ export default function ForYouSection() {
   }, []);
 
   const tasks =
-    activeTab === 'assigned' ? assignedTasks : activeTab === 'updated' ? recentViews : STATIC_TASKS_BY_TAB[activeTab];
+    activeTab === 'assigned'
+      ? assignedTasks
+      : activeTab === 'mentions'
+        ? mentionRows
+        : recentViews;
 
-  // Loading/error only apply to the "Assigned to me" tab (its fetch).
-  const isLoading = activeTab === 'assigned' && assignedStatus === 'loading';
-  const isError = activeTab === 'assigned' && assignedStatus === 'error';
+  // Loading/error apply to whichever tab actually fetches (assigned +
+  // mentions both do; "Recently viewed" is synchronous localStorage, so it
+  // never has either state).
+  const isLoading =
+    (activeTab === 'assigned' && assignedStatus === 'loading') ||
+    (activeTab === 'mentions' && mentionsStatus === 'loading');
+  const isError =
+    (activeTab === 'assigned' && assignedStatus === 'error') ||
+    (activeTab === 'mentions' && mentionsStatus === 'error');
   const isTrulyEmpty = !isLoading && !isError && tasks.length === 0;
 
   // Always exactly MAX_ROWS slots' worth of height, whatever is being
@@ -245,9 +290,13 @@ export default function ForYouSection() {
   // than a row of filler slots.
   let slots = [];
   if (isLoading) {
-    slots = [{ type: 'message', text: 'Loading your tasks…' }];
+    slots = [{ type: 'message', text: activeTab === 'mentions' ? 'Loading mentions…' : 'Loading your tasks…' }];
   } else if (isError) {
-    slots = [{ type: 'message', text: "Couldn't load your tasks.", retry: true }];
+    slots = [{
+      type: 'message',
+      text: activeTab === 'mentions' ? "Couldn't load your mentions." : "Couldn't load your tasks.",
+      retry: true,
+    }];
   } else if (!isTrulyEmpty) {
     slots = tasks.map((task) => ({ type: 'task', task }));
   }
@@ -320,7 +369,11 @@ export default function ForYouSection() {
               // its own size/color without every entry above needing JSX
               // syntax.
               <TaskRow
-                key={task.title}
+                // commentId (mentions) / taskId (assigned, recently viewed
+                // tasks) is unique per row; title alone isn't — two
+                // mentions on the same task from the same person would
+                // otherwise collide on the same key.
+                key={task.commentId || task.taskId || task.title}
                 {...task}
                 icon={({ size, color }) => <task.icon size={size} color={color} />}
                 showBorder={showBorder}
@@ -339,7 +392,7 @@ export default function ForYouSection() {
             return (
               <div
                 key="status-slot"
-                role={assignedStatus === 'error' ? 'alert' : 'status'}
+                role={isError ? 'alert' : 'status'}
                 style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none' }}
               >
                 <span style={{ width: 34, height: 34, flex: 'none' }} aria-hidden="true" />
@@ -349,7 +402,7 @@ export default function ForYouSection() {
                     {slot.retry ? (
                       <button
                         type="button"
-                        onClick={loadAssigned}
+                        onClick={activeTab === 'mentions' ? loadMentions : loadAssigned}
                         style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
                       >
                         Try again
