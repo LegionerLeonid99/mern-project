@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useRef } from 'react';
 import { DASHBOARD_COLORS } from './dashboardColors';
 import { fetchRecentActivity } from '../../api/dashboard';
 import { activityPhrase, activityMeta } from '../../utils/activityFeed';
+import { ClockIcon } from './dashboardIcons';
 
 /**
  * "Recent Activity" user story (non-MVP). A GitLab-"Follow the latest
@@ -18,6 +19,15 @@ import { activityPhrase, activityMeta } from '../../utils/activityFeed';
  * actor/text/bold/suffix/meta phrasing shared with Activity.jsx's full
  * page). Capped at 6 rows per scope — paging past that belongs behind
  * "All activity", not in a card that grows.
+ *
+ * This card sits last in MainContent's left column, same as Upcoming
+ * sits last in the right column — both columns are stretched to equal
+ * height by the grid they're in, and both of these cards are `flex: 1`
+ * within their column, so whichever one has less content grows to fill
+ * the leftover space. That's what keeps the two columns' bottom edges
+ * level in every state (empty, a couple of rows, a full list), without
+ * guessing a fixed pixel height for an activity row — real rows don't
+ * have a fixed height, since their text isn't truncated and can wrap.
  */
 const MAX_ROWS = 6;
 
@@ -124,7 +134,7 @@ export default function RecentActivity({ onSeeAllClick }) {
   const items = scoped.slice(0, MAX_ROWS).map((entry) => ({ ...activityPhrase(entry), meta: activityMeta(entry) }));
 
   return (
-    <section aria-label="Recent activity" style={{ background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
+    <section aria-label="Recent activity" style={{ display: 'flex', flexDirection: 'column', flex: 1, background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Recent activity</h2>
@@ -134,22 +144,38 @@ export default function RecentActivity({ onSeeAllClick }) {
       </div>
 
       {status === 'loading' ? (
-        <p role="status" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>Loading activity…</p>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 0' }}>
+          <p role="status" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>Loading activity…</p>
+        </div>
       ) : status === 'error' ? (
-        <p role="alert" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>
-          Couldn't load activity.{' '}
-          <button
-            type="button"
-            onClick={load}
-            style={{ fontSize: 13, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-          >
-            Try again
-          </button>
-        </p>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 0' }}>
+          <p role="alert" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>
+            Couldn't load activity.{' '}
+            <button
+              type="button"
+              onClick={load}
+              style={{ fontSize: 13, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+            >
+              Try again
+            </button>
+          </p>
+        </div>
       ) : items.length === 0 ? (
-        <p role="status" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>
-          {scope === 'everyone' ? 'Nothing has happened yet.' : "You haven't done anything yet."}
-        </p>
+        // Centered icon + two-line message. `flex: 1` lets this block (and
+        // so the card as a whole) grow to match the column next to it
+        // instead of needing a guessed height.
+        <div
+          role="status"
+          style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center', padding: '24px 0' }}
+        >
+          <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
+            <ClockIcon size={18} color={DASHBOARD_COLORS.accentGreen} />
+          </span>
+          <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Nothing here yet</p>
+          <p style={{ margin: 0, fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+            {scope === 'everyone' ? 'Activity across your projects will show up here.' : "You haven't done anything yet."}
+          </p>
+        </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {items.map((item, index) => (
@@ -175,11 +201,15 @@ export default function RecentActivity({ onSeeAllClick }) {
         </div>
       )}
 
+      {/* marginTop: 'auto' pins this to the bottom of the card — when
+          `flex: 1` above gives the card extra height to match the column
+          next to it, the gap lands here instead of stretching the
+          activity list apart. */}
       <a
         href="#activity"
         aria-label="See all activity"
         onClick={onSeeAllClick}
-        style={{ display: 'block', marginTop: 20, fontSize: 12.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen }}
+        style={{ display: 'block', marginTop: 'auto', paddingTop: 20, fontSize: 12.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen }}
       >
         All activity →
       </a>

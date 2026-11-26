@@ -18,6 +18,13 @@ import { CalendarIcon } from './dashboardIcons';
  * Only ever shows the first 3 of whatever `deadlines` it's given — this
  * card stays a short preview no matter how many deadlines actually
  * exist, with "View all" as the way to see the rest.
+ *
+ * Sits last in MainContent's right column, same as Recent Activity sits
+ * last in the left column — both columns are stretched to equal height
+ * by the grid they're in, and both of these cards are `flex: 1` within
+ * their column, so whichever column has less content grows to fill the
+ * leftover space. That keeps the two columns' bottom edges level
+ * regardless of which side has more content.
  */
 const DEFAULT_DEADLINES = [
   { day: '22', month: 'Nov', title: 'Portfolio review', time: '10:30 AM', project: 'Portfolio Site' },
@@ -29,7 +36,7 @@ export default function UpcomingCard({ deadlines = DEFAULT_DEADLINES, onViewAllC
   const visibleDeadlines = deadlines.slice(0, 3);
 
   return (
-    <section aria-label="Upcoming" style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: 18 }}>
+    <section aria-label="Upcoming" style={{ display: 'flex', flexDirection: 'column', flex: 1, background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Upcoming</h2>
         <CalendarIcon />
@@ -54,7 +61,11 @@ export default function UpcomingCard({ deadlines = DEFAULT_DEADLINES, onViewAllC
         </a>
       ))}
 
-      <div style={{ marginTop: 12 }}>
+      {/* marginTop: 'auto' pins this to the bottom of the card — when
+          `flex: 1` above gives the card extra height to match the column
+          next to it, the gap lands here instead of stretching the
+          deadline list apart. */}
+      <div style={{ marginTop: 'auto', paddingTop: 12 }}>
         <button
           type="button"
           aria-label="View all upcoming deadlines"
