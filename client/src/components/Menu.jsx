@@ -2,8 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 import { authHeaders, clearSession, fetchMe, getSession } from "../api/auth";
-import { api as projectsApi } from "../api/projects";
-import CreateProjectDialog from "./CreateProjectDialog";
 import {
     MAX_SIDEBAR_PROJECTS,
     getProjectVisitMap,
@@ -54,13 +52,6 @@ const tasksItemsIcon = (
     <svg {...iconProps} aria-hidden="true">
         <path d="M9 6h11M9 12h11M9 18h11" />
         <path d="M4 6h.01M4 12h.01M4 18h.01" />
-    </svg>
-);
-
-const tasksDoneIcon = (
-    <svg {...iconProps} aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="m9 12 2 2 4-4" />
     </svg>
 );
 
@@ -134,9 +125,7 @@ const archivedIcon = (
 const dashboardNavItems = [
     { id: "kanban", hash: "#kanban", label: "Kanban Board", icon: projectBoardIcon },
     { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
-    { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
     { id: "allprompts", hash: "#allprompts", label: "Prompt Library", icon: promptsIcon },
-    { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
     { id: "calendar", hash: "#personalcalendar", label: "Calendar", icon: calendarIcon },
@@ -206,7 +195,6 @@ function Menu() {
     });
     const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
-    const [showCreateProject, setShowCreateProject] = useState(false);
     const [allProjects, setAllProjects] = useState([]);
     const [apiConnected, setApiConnected] = useState(false);
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
@@ -220,7 +208,7 @@ function Menu() {
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
 
-    const projectsList = sortAndLimitRecentProjects(allProjects, MAX_SIDEBAR_PROJECTS, visitMap);
+    const projectsList = sortAndLimitRecentProjects(allProjects, visitMap, MAX_SIDEBAR_PROJECTS);
 
     const syncSelectedProject = useCallback((projects) => {
         const key = getHashKey();
@@ -422,12 +410,6 @@ function Menu() {
             window.removeEventListener("storage", onStorage);
         };
     }, []);
-
-    const handleCreateProject = async (fields) => {
-        await projectsApi("", { method: "POST", body: JSON.stringify(fields) });
-        setShowCreateProject(false);
-        window.dispatchEvent(new Event("projectschange"));
-    };
 
     const navigateDashboard = (id, hash) => {
         projectOpenedRef.current = false;
@@ -831,7 +813,7 @@ function Menu() {
                                     {apiConnected && projectsList.length === 0 ? (
                                         <button
                                             type="button"
-                                            onClick={() => setShowCreateProject(true)}
+                                            onClick={() => navigateDashboard("home", "#setup")}
                                             className="flex min-h-9 w-full items-center gap-2 py-2 pr-3 pl-9 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                                         >
                                             <span>+ Create first project</span>
@@ -954,12 +936,6 @@ function Menu() {
                     )}
                 </button>
             </div>
-            {showCreateProject && (
-                <CreateProjectDialog
-                    onCreate={handleCreateProject}
-                    onClose={() => setShowCreateProject(false)}
-                />
-            )}
         </aside>
         </>
     );
