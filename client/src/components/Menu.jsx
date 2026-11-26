@@ -146,6 +146,10 @@ const projectNavItems = [
     // Per-project calendar page: the Kanban route's Calendar tab (KanbanPage
     // readView() honours ?view= on #kanban), not the workspace-wide Tasks Due list.
     { id: "calendar", hash: "#kanban?view=calendar", label: "Calendar", icon: calendarIcon },
+    // Per-project Prompt Library (#prompts) and Task Archive (#taskarchive),
+    // scoped to the currently open project (activeProjectId).
+    { id: "prompts", hash: "#prompts", label: "Prompt Library", icon: promptsIcon },
+    { id: "taskarchive", hash: "#taskarchive", label: "Archived", icon: archivedIcon },
 ];
 
 const HASH_TO_ACTIVE = {
@@ -181,6 +185,14 @@ function getHashView() {
     return new URLSearchParams(query || "").get("view");
 }
 
+function resolveProjectTab(key, view = getHashView()) {
+    if (key === "members") return "members";
+    if (key === "prompts") return "prompts";
+    if (key === "taskarchive") return "taskarchive";
+    if (key === "kanban" && view === "calendar") return "calendar";
+    return "home";
+}
+
 function Menu() {
     // Sidebar highlight/tab state derived from the URL, incl. the Kanban view
     // param (#kanban?view=calendar → "Calendar" entry/tab instead of the project "Board" entry).
@@ -199,9 +211,7 @@ function Menu() {
     const [selectedProject, setSelectedProject] = useState(null);
     const projectOpenedRef = useRef(false);
     const selectedProjectIdRef = useRef("");
-    const [projectTab, setProjectTab] = useState(() =>
-        getHashKey() === "kanban" && getHashView() === "calendar" ? "calendar" : "home",
-    );
+    const [projectTab, setProjectTab] = useState(() => resolveProjectTab(getHashKey()));
     const [prefs, updatePrefs] = usePreferences();
     const collapsed = Boolean(prefs.sidebarCollapsed);
     const [animateWidth, setAnimateWidth] = useState(false);
@@ -277,13 +287,7 @@ function Menu() {
         selectedProjectIdRef.current = project ? String(project.id) : "";
         setSelectedProject(project || null);
         if (project) {
-            setProjectTab(
-                key === "members"
-                    ? "members"
-                    : key === "kanban" && getHashView() === "calendar"
-                      ? "calendar"
-                      : "home",
-            );
+            setProjectTab(resolveProjectTab(key));
         }
     }, []);
 
@@ -352,15 +356,7 @@ function Menu() {
             const key = getHashKey();
             if (["projects", "kanban", "members", "prompts", "taskarchive"].includes(key)) {
                 projectOpenedRef.current = true;
-                const query = window.location.hash.split("?")[1];
-                const view = new URLSearchParams(query).get("view");
-                setProjectTab(
-                    key === "members"
-                        ? "members"
-                        : key === "kanban" && view === "calendar"
-                          ? "calendar"
-                          : "home",
-                );
+                setProjectTab(resolveProjectTab(key));
             }
             syncSelectedProject(allProjectsRef.current);
         };
@@ -397,8 +393,8 @@ function Menu() {
                 if (mapped) {
                     setActive(mapped);
                 }
-                if (key === "members") {
-                    setProjectTab("members");
+                if (["members", "prompts", "taskarchive"].includes(key)) {
+                    setProjectTab(resolveProjectTab(key));
                 }
             }
             syncSelectedProject(allProjectsRef.current);
@@ -478,8 +474,18 @@ function Menu() {
 
     const navigateProjectItem = (item) => {
         setProjectTab(item.id);
-        if (item.id === "calendar" && selectedProject) {
-            recordProjectVisit(selectedProject.id, selectedProject.name);
+        if (selectedProject) {
+            try {
+                localStorage.setItem("activeProjectId", String(selectedProject.id));
+                localStorage.setItem("activeProjectName", selectedProject.name);
+            } catch {
+                /* storage unavailable */
+            }
+            if (item.id === "calendar") {
+                recordProjectVisit(selectedProject.id, selectedProject.name);
+            } else {
+                window.dispatchEvent(new Event("activeprojectchange"));
+            }
         }
         window.location.assign(item.hash);
     };
