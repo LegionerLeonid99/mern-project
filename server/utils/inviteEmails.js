@@ -41,4 +41,26 @@ function cleanInviteEmails(list, ownEmail) {
   return { emails };
 }
 
-module.exports = { EMAIL_PATTERN, MAX_INVITES, cleanInviteEmails };
+// Same checks as cleanInviteEmails, but every item can also carry a role: { email, role }.
+// A plain email string still works and gets defaultRole. allowedRoles is the list of roles that may be given.
+// Returns { invites: [{ email, role }] }, or { error } with a message for the user.
+function cleanInvites(list, ownEmail, allowedRoles, defaultRole = 'member') {
+  if (list === undefined) return { invites: [] };
+  if (!Array.isArray(list)) return { error: 'invites must be a list of email addresses.' };
+
+  const isObject = (item) => item !== null && typeof item === 'object';
+  const cleaned = cleanInviteEmails(list.map((item) => (isObject(item) ? item.email : item)), ownEmail);
+  if (cleaned.error) return cleaned;
+
+  // The first role given for an email wins, the same way cleanInviteEmails keeps the first copy of an email.
+  const roleByEmail = new Map();
+  for (const item of list) {
+    const email = String(isObject(item) ? item.email : item).trim().toLowerCase();
+    const role = String((isObject(item) ? item.role : undefined) ?? defaultRole).trim().toLowerCase();
+    if (!allowedRoles.includes(role)) return { error: `"${role}" is not a role someone can be invited as.` };
+    if (!roleByEmail.has(email)) roleByEmail.set(email, role);
+  }
+  return { invites: cleaned.emails.map((email) => ({ email, role: roleByEmail.get(email) })) };
+}
+
+module.exports = { EMAIL_PATTERN, MAX_INVITES, cleanInviteEmails, cleanInvites };

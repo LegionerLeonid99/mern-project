@@ -219,6 +219,37 @@ test('POST /:id/invite: saves the invite with a role, and rejects members and re
     assert.equal((await call(`/${project._id}/invite`, 'POST', { email: 'nope' })).status, 400); // not an email
   }));
 
+test('POST /: each invite is saved with the role that was chosen, and a role that does not exist gives 400', () =>
+  withServer(async (call) => {
+    const { status, body } = await call('/', 'POST', {
+      name: 'With roles',
+      invites: [{ email: 'anna@test.com', role: 'designer' }, { email: 'ben@test.com', role: 'Tester' }, 'cara@test.com'],
+    });
+    assert.equal(status, 201);
+    assert.deepEqual(docs[0].inviteDetails.map((i) => [i.email, i.role]), [
+      ['anna@test.com', 'designer'],
+      ['ben@test.com', 'tester'],
+      ['cara@test.com', 'member'],
+    ]);
+    assert.deepEqual(body.data.generatedInvitations.map((i) => i.role), ['designer', 'tester', 'member']);
+
+    const bad = await call('/', 'POST', { name: 'Bad role', invites: [{ email: 'a@test.com', role: 'owner' }] });
+    assert.equal(bad.status, 400);
+    assert.equal(docs.length, 1); // nothing was saved for the bad one
+  }));
+
+test('POST /:id/invite: saves the chosen role, and only an owner can invite a project manager', () =>
+  withServer(async (call) => {
+    const mine = addProject({});
+    assert.equal((await call(`/${mine._id}/invite`, 'POST', { email: 'a@test.com', role: 'Tester' })).status, 201);
+    assert.equal(mine.inviteDetails[0].role, 'tester');
+    assert.equal((await call(`/${mine._id}/invite`, 'POST', { email: 'b@test.com', role: 'owner' })).status, 400);
+
+    const managed = addProject({ members: [{ name: 'Me', email: ME, role: 'project manager' }] });
+    assert.equal((await call(`/${managed._id}/invite`, 'POST', { email: 'c@test.com', role: 'project manager' })).status, 403);
+    assert.equal((await call(`/${managed._id}/invite`, 'POST', { email: 'c@test.com', role: 'designer' })).status, 201);
+  }));
+
 test('PATCH /reorder: needs a list of valid project ids', () =>
   withServer(async (call) => {
     assert.equal((await call('/reorder', 'PATCH', { ids: ['x'] })).status, 400);
