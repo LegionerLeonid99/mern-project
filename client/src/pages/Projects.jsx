@@ -282,8 +282,8 @@ export default function Projects() {
   };
 
   // Used by the popup. It throws on failure so the popup can show the message itself.
-  const handleInvite = async (id, email) => {
-    const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email }) });
+  const handleInvite = async (id, email, role) => {
+    const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email, role }) });
     setProjects((current) => current.map((p) => (p.id === id ? updated : p)));
     window.dispatchEvent(new Event('projectschange'));
   };
