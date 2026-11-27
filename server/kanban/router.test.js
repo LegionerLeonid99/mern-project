@@ -246,6 +246,10 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal(invalidArchive.data.error, 'Archived must be true or false.');
   const suppliedArchiveDate = '2000-01-01T00:00:00.000Z';
   assert.equal((await request('a', taskPath, 'PATCH', { archivedAt: suppliedArchiveDate })).status, 400);
+  const incompleteArchive = await request('a', taskPath, 'PATCH', { archived: true });
+  assert.equal(incompleteArchive.status, 400);
+  assert.equal(incompleteArchive.data.error, 'Only completed tasks can be archived.');
+  assert.equal((await request('a', taskPath, 'PATCH', { status: 'done' })).data.status, 'done');
   const archiveStarted = Date.now();
   const archived = await request('a', taskPath, 'PATCH', {
     archived: true,

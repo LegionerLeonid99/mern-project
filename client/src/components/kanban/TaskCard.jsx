@@ -209,6 +209,7 @@ export default function TaskCard({
 }) {
   const copyPending = useRef(false);
   const [copyStatus, setCopyStatus] = useState(null);
+  const [desktopDrag, setDesktopDrag] = useState(() => window.matchMedia('(min-width: 768px)').matches);
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
   const dateLabel = deadline.label;
@@ -216,6 +217,13 @@ export default function TaskCard({
   const assignmentOnly = !canEdit && canAssign;
   const readOnly = !canEdit && !canAssign && !canDelete && !canMove;
   const draggable = !busy && canMove;
+
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 768px)');
+    const updateDesktopDrag = (event) => setDesktopDrag(event.matches);
+    query.addEventListener('change', updateDesktopDrag);
+    return () => query.removeEventListener('change', updateDesktopDrag);
+  }, []);
 
   const actionLabel = canEdit
     ? 'Edit task'
@@ -236,6 +244,11 @@ export default function TaskCard({
       const bounds = card.getBoundingClientRect();
       event.dataTransfer.setDragImage(card, event.clientX - bounds.left, event.clientY - bounds.top);
     }
+  }
+
+  function handleCardDragStart(event) {
+    if (event.target.closest('.kanban-drag-handle')) return;
+    handleDragStart(event);
   }
 
   async function copyContext() {
@@ -268,7 +281,12 @@ export default function TaskCard({
         showDeadlineBadges ? `kanban-deadline-${state}` : ''
       } ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
     >
-      <div className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-3">
+      <div
+        draggable={desktopDrag && draggable}
+        onDragStart={handleCardDragStart}
+        onDragEnd={onDragEnd}
+        className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-3"
+      >
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs tabular-nums text-[var(--text)]">
             {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
@@ -285,13 +303,12 @@ export default function TaskCard({
               >
                 <TaskType type={task.type} />
               </span>
-              {canMove && (
+              {canMove && desktopDrag && (
                 <button
                   type="button"
                   disabled={busy}
                   draggable={draggable}
                   onDragStart={handleDragStart}
-                  onDragEnd={onDragEnd}
                   onClick={() => onEdit(task)}
                   aria-label={`Move task: ${task.title}`}
                   title="Drag to move, or click to change status"
@@ -310,7 +327,7 @@ export default function TaskCard({
             </div>
           </div>
         </div>
-        <h4 className="text-base font-semibold leading-snug">{task.title}</h4>
+        <h4 className="text-sm font-semibold leading-snug">{task.title}</h4>
         <p className="text-sm leading-relaxed text-[var(--text)]">{task.description}</p>
         {(assignmentOnly || readOnly) && (
           <div className="flex flex-wrap items-center gap-2">

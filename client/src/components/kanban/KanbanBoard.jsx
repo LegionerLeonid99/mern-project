@@ -185,7 +185,7 @@ export default function KanbanBoard({
   }
 
   return (
-    <div className="grid w-full min-w-0 grid-cols-1 gap-6 md:min-w-[960px] md:grid-cols-4">
+    <div className="grid w-full min-w-0 grid-cols-1 gap-6 md:min-w-[880px] md:grid-cols-4">
       {STAGES.map((stage) => {
         const columnTasks = tasks.filter((task) => task.status === stage.id);
         const collapsed = collapsedColumns.includes(stage.id);
@@ -233,7 +233,7 @@ export default function KanbanBoard({
                     <path d="m6 9 6 6 6-6" />
                   </svg>
                 </button>
-                <h3 id={`${columnId}-heading`} className="min-w-0 text-base font-semibold uppercase">
+                <h3 id={`${columnId}-heading`} className="min-w-0 text-[11px] font-semibold uppercase tracking-[0.6px]">
                   {stage.label}
                 </h3>
               </div>

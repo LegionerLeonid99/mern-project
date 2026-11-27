@@ -25,7 +25,7 @@ function readableDate(value) {
 const EMPTY_COMMENT = { text: '', mentions: [] };
 const fieldClass =
   'mt-1 block min-h-11 w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
-const textareaClass = `${fieldClass} resize-y`;
+const textareaClass = `${fieldClass} kanban-placeholder resize-y`;
 const taskButtonClass =
   'inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--border)] px-4 py-2 text-center text-sm font-medium enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
 
@@ -184,7 +184,7 @@ function TaskComments({ projectId, taskId }) {
   }
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="mt-5 border-t border-[var(--border)] pt-4 text-sm">
+    <section aria-labelledby={`${id}-heading`} className="kanban-section-divider mt-5 border-t pt-4 text-sm">
       <h3 id={`${id}-heading`} className="text-base font-semibold text-[var(--text-h)]">
         Comments
       </h3>
@@ -431,9 +431,10 @@ export default function TaskModal({
   const [requestedAction, setAction] = useState(null);
   const [confirmation, setConfirmation] = useState('');
   const confirmationRef = useRef(null);
+  const canArchive = Boolean(task && task.status === 'done' && onArchive && canEditContent);
   const action =
     (requestedAction === 'delete' && !canDelete) ||
-    (requestedAction === 'archive' && !canEditContent)
+    (requestedAction === 'archive' && !canArchive)
       ? null
       : requestedAction;
   const deleting = action === 'delete';
@@ -460,7 +461,7 @@ export default function TaskModal({
 
   function confirmAction(nextAction) {
     if (nextAction === 'delete' && !canDelete) return;
-    if (nextAction === 'archive' && !canEditContent) return;
+    if (nextAction === 'archive' && !canArchive) return;
     setSaveError('');
     setConfirmation('');
     setAction(nextAction);
@@ -504,8 +505,8 @@ export default function TaskModal({
       setSaveError('You do not have permission to delete tasks.');
       return;
     }
-    if (archiving && !canEditContent) {
-      setSaveError('You do not have permission to archive tasks.');
+    if (archiving && !canArchive) {
+      setSaveError('Only completed tasks can be archived.');
       return;
     }
     if (action && (!task || confirmation !== confirmationPhrase)) return;
@@ -812,7 +813,7 @@ export default function TaskModal({
                 )}
               </div>
 
-              <div className="mt-5 border-t border-[var(--border)] pt-4">
+              <div className="kanban-section-divider mt-5 border-t pt-4">
                 <TaskPromptRecords
                   key={task?.id || 'new'}
                   projectId={task?.projectId}
@@ -856,7 +857,7 @@ export default function TaskModal({
         </div>
       )}
       {!action && (
-        <div className="mt-5 flex flex-wrap items-center gap-2">
+        <div className={`mt-5 flex flex-wrap items-center gap-2 ${task?.id ? 'kanban-section-divider border-t pt-5' : ''}`}>
           {task && onDelete && canDelete && (
             <button
               type="button"
@@ -868,7 +869,7 @@ export default function TaskModal({
               Delete task
             </button>
           )}
-          {task && onArchive && canEditContent && (
+          {canArchive && (
             <button
               type="button"
               disabled={pending}

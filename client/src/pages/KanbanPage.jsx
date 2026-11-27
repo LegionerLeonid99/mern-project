@@ -291,9 +291,12 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
               setEditing({ milestone: null });
             }}
             disabled={result.status !== 'success'}
-            className={`${buttonClass} ${filledButtonClass} disabled:opacity-50`}
+            aria-label="Add milestone"
+            title="Add milestone"
+            className={`${headerButtonClass} ${filledButtonClass} inline-flex h-8 w-8 items-center justify-center p-0 disabled:opacity-50 sm:h-9 sm:w-auto sm:px-3`}
           >
-            Add Milestone
+            <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+            <span className="hidden sm:inline">Add Milestone</span>
           </button>
         )}
       </div>
@@ -548,7 +551,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   return (
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="w-full md:w-auto">
           <h3 id={headingId} className="text-base font-semibold" aria-live="polite">{monthLabel}</h3>
           <button
             type="button"
@@ -559,31 +562,26 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
             {undatedTasks.length} matching {projectNames ? 'assigned' : 'incomplete'} {undatedTasks.length === 1 ? 'task has' : 'tasks have'} no due date.
           </button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={arrowClass} aria-label="Previous month" onClick={() => moveMonth(-1)}>
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-          </button>
-          <button type="button" className={`${controlClass} px-3`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
-          <button type="button" className={arrowClass} aria-label="Next month" onClick={() => moveMonth(1)}>
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
+        <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-start">
+          <div className="flex items-center gap-2">
+            <button type="button" className={arrowClass} aria-label="Previous month" onClick={() => moveMonth(-1)}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+            </button>
+            <button type="button" className={`${controlClass} px-3`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
+            <button type="button" className={arrowClass} aria-label="Next month" onClick={() => moveMonth(1)}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          </div>
+          {onAddTask && (
+            <button type="button" disabled={busy} onClick={() => onAddTask()} aria-label="Add task" title="Add task" className={`${controlClass} h-8 w-8 p-0 disabled:opacity-50 md:hidden`}>
+              <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          )}
         </div>
-      </div>
-      <div className="mb-3 flex justify-end md:hidden">
-        {onAddTask && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onAddTask()}
-            className={`${controlClass} px-3 disabled:opacity-50`}
-          >
-            Add task
-          </button>
-        )}
       </div>
       <div role="region" aria-label="Monthly calendar list" className="md:hidden">
         {mobileDateGroups.length ? (
@@ -815,9 +813,15 @@ function readView() {
     : 'board';
 }
 
+function ViewIcon({ view }) {
+  return <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {view === 'board' ? <><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="10" rx="1" /><rect x="17" y="4" width="4" height="13" rx="1" /></> : view === 'calendar' ? <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></> : <><path d="M5 21V4m0 1h11l-2 4 2 4H5" /></>}
+  </svg>;
+}
+
 function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
   const tabs = useRef([]);
-  const buttonClass = `${headerButtonClass} items-center justify-center px-3.5`;
+  const buttonClass = `${headerButtonClass} w-8 items-center justify-center p-0 sm:w-auto sm:px-3.5`;
 
   function navigateTabs(event, index) {
     let next;
@@ -841,7 +845,8 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
         onClick={onAddTask}
         className={`${buttonClass} ${filledButtonClass} enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50`}
       >
-        Add Task
+        <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        <span className="sr-only sm:not-sr-only">Add Task</span>
       </button>
       <span aria-hidden="true" className="h-6 border-l border-[var(--border-strong)]" />
       <div role="tablist" aria-label="Project views" className="flex flex-wrap items-center gap-2">
@@ -859,7 +864,8 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
             onKeyDown={(event) => navigateTabs(event, index)}
             className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--code-bg)]'}`}
           >
-            {label}
+            <ViewIcon view={key} />
+            <span className="sr-only sm:not-sr-only">{label}</span>
           </button>
         ))}
       </div>
@@ -895,7 +901,7 @@ function ProjectRoleBadge({ role }) {
   );
 }
 
-export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) {
+export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, mobileProjectSwitcher }) {
   return (
     <header className="mb-6 space-y-3">
       {(showBreadcrumb || currentUserRole) && (
@@ -912,15 +918,9 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) 
                   </a>
                 </li>
                 <li aria-hidden="true">/</li>
-                {projectName && (
-                  <>
-                    <li>{projectName}</li>
-                    <li aria-hidden="true">/</li>
-                  </>
-                )}
                 <li>
                   <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                    Kanban Board
+                    {projectName || 'Project'}
                   </span>
                 </li>
               </ol>
@@ -936,15 +936,10 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) 
       )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="!m-0 flex flex-wrap items-baseline gap-x-2 !text-2xl/8 !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]/9">
-            <span>Kanban Board</span>
-            {projectName && (
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span aria-hidden="true" className="mr-2 text-[var(--text)]">·</span>
-                {projectName}
-              </span>
-            )}
-          </h1>
+          <div className="flex w-full items-center gap-2">
+            <h1 className="!m-0 min-w-0 [overflow-wrap:anywhere] !text-2xl/8 !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]/9">{projectName || 'Project'}</h1>
+            {mobileProjectSwitcher}
+          </div>
           <p className="mt-1 text-xs text-[var(--text)]">
             Organise project tasks, track deadlines, and see work move through each stage.
           </p>
@@ -954,7 +949,7 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) 
   );
 }
 
-function ProjectSwitcher({ projectId, projects, onSelectProject }) {
+function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false }) {
   const [open, setOpen] = useState(false);
   const optionsId = useId();
   const wrapperRef = useRef(null);
@@ -989,14 +984,15 @@ function ProjectSwitcher({ projectId, projects, onSelectProject }) {
         aria-expanded={open}
         aria-controls={optionsId}
         onClick={() => setOpen((value) => !value)}
-        className={`${headerButtonClass} ${filledButtonClass} items-stretch overflow-hidden shadow-2xs transition-opacity hover:opacity-90`}
+        aria-label={compact ? 'Switch project' : undefined}
+        title={compact ? 'Switch project' : undefined}
+        className={compact
+          ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+          : `${headerButtonClass} ${filledButtonClass} items-stretch overflow-hidden shadow-2xs transition-opacity hover:opacity-90`}
       >
-        <span className="flex items-center px-3.5">Switch Projects</span>
-        <span className="flex w-9 shrink-0 items-center justify-center border-l border-[var(--border-strong)]">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </span>
+        {compact ? (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5" /></svg>
+        ) : <><span className="flex items-center px-3.5">Switch Projects</span><span className="flex w-9 shrink-0 items-center justify-center border-l border-[var(--border-strong)]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></span></>}
       </button>
       <ul
         id={optionsId}
@@ -1523,6 +1519,9 @@ function ProjectKanban({
 
   function archiveTask(id) {
     const selectedTask = board?.tasks.find((task) => String(task.id) === String(id));
+    if (selectedTask?.status !== 'done') {
+      return Promise.reject(new Error('Only completed tasks can be archived.'));
+    }
     if (!canEditTask(selectedTask)) {
       return Promise.reject(new Error('You do not have permission to archive this task.'));
     }
@@ -1642,7 +1641,12 @@ function ProjectKanban({
         Skip to content
       </a>
 
-      <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} currentUserRole={currentUserRole} />
+      <KanbanHeading
+        projectName={projectName}
+        showBreadcrumb={showBreadcrumb}
+        currentUserRole={currentUserRole}
+        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div> : null}
+      />
 
       <KanbanViewControls
         id={viewId}
@@ -1653,9 +1657,9 @@ function ProjectKanban({
       >
         {(view === 'board' || canSwitchProjects) && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-            {view === 'board' && <KanbanColourKey buttonClass={headerButtonClass} />}
+            {view === 'board' && <div className="hidden sm:block"><KanbanColourKey buttonClass={headerButtonClass} /></div>}
             {canSwitchProjects && (
-              <ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} />
+              <div className="hidden sm:block"><ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div>
             )}
           </div>
         )}

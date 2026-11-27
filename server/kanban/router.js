@@ -593,6 +593,10 @@ function createKanbanRouter({
       return res.status(404).json({ error: 'Task not found in this project.' });
     }
 
+    if (fields.archived === true && previous.archived !== true && previous.status !== 'done') {
+      return res.status(400).json({ error: 'Only completed tasks can be archived.' });
+    }
+
     if (Object.hasOwn(fields, 'assigneeUserId')) {
       if (!canAssign) {
         return forbidden(res, 'You do not have permission to change task assignments.');

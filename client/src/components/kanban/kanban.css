@@ -2,9 +2,9 @@
    Status accents use the same layout in light and dark themes. */
 .prototype-kanban,
 .prototype-dialog {
-  --kanban-green: light-dark(#4c795f, #00ed64);
+  --kanban-green: light-dark(#287a50, #00ed64);
   --kanban-yellow: light-dark(#8e6b2d, #fde047);
-  --kanban-red: light-dark(#a55359, #ff5f57);
+  --kanban-red: light-dark(#a43b47, #ff5f57);
   --kanban-feature: var(--kanban-green);
   --kanban-bug: var(--kanban-red);
   --kanban-due-safe: var(--kanban-green);
@@ -84,6 +84,15 @@
   letter-spacing: normal;
   color: var(--text-h);
 }
+.prototype-dialog .kanban-section-divider {
+  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+:is(.prototype-kanban, .prototype-dialog) .kanban-placeholder::placeholder {
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  opacity: 1;
+}
 .prototype-kanban h3,
 .prototype-kanban h4 {
   color: var(--text-h);
@@ -159,6 +168,11 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: end;
   gap: 0.75rem;
+}
+@media (max-width: 639.98px) {
+  .prototype-kanban .task-filters-desktop {
+    display: none;
+  }
 }
 
 .prototype-kanban .kanban-priority-low {
