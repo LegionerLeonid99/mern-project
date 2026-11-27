@@ -29,6 +29,9 @@ import { getSession } from './api/auth'
 import { DESKTOP_BREAKPOINT_QUERY } from './utils/platform'
 import { usePreferences } from './utils/preferences'
 
+// SPRINT 4 - Personal profile settings page.
+import MyProfile from './pages/MyProfile'
+
 const pages = {
   home: Home,
   login: Login,
@@ -51,6 +54,9 @@ const pages = {
   tasksdone: TasksDone,
   tasksdue: TasksDue,
   preferences: Preferences,
+
+  // SPRINT 4 - Register the personal profile settings route.
+  myprofile: MyProfile,
 }
 
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])

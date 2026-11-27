@@ -13,6 +13,9 @@ const createTaskArchiveRouter = require('./routes/taskArchiveRoutes'); // ADDED 
 // SPRINT 3 - Secure invitation management.
 const invitationRoutes = require('./routes/invitationRoutes');
 
+// SPRINT 4 - Personal profile management.
+const profileRoutes = require('./routes/profileRoutes');
+
 const Project = require('./models/Project');
 const authRoutes = require('./routes/authRoutes');
 const User = require('./models/User');
@@ -25,6 +28,10 @@ const { taskFields, STAGE_LABELS } = require('./kanban/validation');
 
 const app = express();
 app.use(cors());
+
+// SPRINT 4 - Support profile picture uploads up to 2 MB.
+app.use('/api/profile', express.json({ limit: '3mb' }));
+
 app.use(express.json());
 
 // When a request carries "Authorization: Bearer ***", attach req.user.
@@ -33,6 +40,9 @@ app.use(attachUser(User));
 
 // Sign-in / sign-up API (tokens come back as { ok, data: { user, token } }).
 app.use('/api/auth', authRoutes);
+
+// SPRINT 4 - Personal profile settings endpoints.
+app.use('/api/profile', profileRoutes);
 
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects/:projectId/members', memberRoutes);
@@ -277,7 +287,6 @@ app.post('/api/tasks', async (req, res) => {
 
   const member = checkProjectPermission(project, req.user, 'create_tasks');
 
-  // Preserve open/closed status compatibility.
   const mappedStatus =
     status === 'closed' ? 'done' : status === 'open' ? 'todo' : status;
 

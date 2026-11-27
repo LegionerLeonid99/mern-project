@@ -1,3 +1,26 @@
+/**
+ * server/routes/memberRoutes.js
+ *
+ * Handles project member management, including viewing members,
+ * inviting new members, cancelling invitations, changing roles,
+ * removing members and retrieving member profile information.
+ *
+ * SPRINT 3 - Role-Based Access Control and Member Management.
+ * Introduced authenticated project membership, role-specific
+ * permissions and secure project invitation workflows.
+ *
+ * SPRINT 4 - Member Activity Tracking.
+ * Records the authenticated member's latest activity within
+ * the Members functionality and stores the timestamp in MongoDB.
+ *
+ * Activity is recorded after authorised page visits and successful
+ * member management actions. Only the member performing the action
+ * has their activity timestamp updated.
+ *
+ * Existing authentication, permissions and invitation functionality
+ * are preserved.
+ *
+ */
 const express = require('express');
 const { Task } = require('../kanban/models');
 
@@ -18,8 +41,42 @@ const {
   isInvitationExpired,
 } = require('../utils/invitationTokens');
 
+// SPRINT 4 - Reuse project-specific member activity tracking.
+const { updateMemberActivity } = require('../utils/memberActivity');
+
 const router = express.Router({ mergeParams: true });
 
+// SPRINT 4 - Record the authenticated member's latest activity.
+// This helper is shared by the Members route handlers to avoid
+// repeating the same activity tracking logic in every endpoint.
+async function recordMemberActivity(req) {
+  try {
+    // Use the authenticated user's ID and the current project's ID.
+    // This ensures activity is recorded for the correct project member.
+    const activityTime = await updateMemberActivity(
+      req.project._id,
+      req.user._id
+    );
+
+    // Update the member information held in the current request
+    // so the frontend can display the latest activity immediately
+    // without requiring another database request.
+    if (
+      activityTime &&
+      (
+        !req.currentMember.lastActivityAt ||
+        activityTime > req.currentMember.lastActivityAt
+      )
+    ) {
+      req.currentMember.lastActivityAt = activityTime;
+    }
+  } catch (error) {
+    // Activity tracking is a supporting feature.
+    // If recording activity fails, log the error without causing
+    // an otherwise successful member management action to fail.
+    console.error('Member activity update failed:', error.name);
+  }
+}
 // SPRINT 3 - Supported roles for invitations and role changes.
 // Owner is protected and cannot be assigned here.
 // Legacy admin is excluded from new role assignments.
@@ -103,19 +160,28 @@ function canManageRole(currentMember, targetRole) {
 
 // GET /api/projects/:projectId/members
 // SPRINT 3 - Require permission to view project members.
-router.get('/', requirePermission('view_members'), (req, res) => {
-  res.json({
-    ok: true,
-    data: req.project.members.map(formatMember),
+router.get(
+  '/',
+  requirePermission('view_members'),
+  async (req, res) => {
+    // SPRINT 4 - Record an authorised Members page visit.
+    await recordMemberActivity(req);
 
-    // SPRINT 3 - Return the authenticated member's role and permissions.
-    // The frontend can use these to display permitted actions.
-    meta: {
-      currentMember: formatMember(req.currentMember),
-      permissions: getPermissions(req.currentMember.role),
-    },
-  });
-});
+    res.set('Cache-Control', 'no-store');
+
+    res.json({
+      ok: true,
+      data: req.project.members.map(formatMember),
+
+      // SPRINT 3 - Return the authenticated member's role and permissions.
+      // The frontend can use these to display permitted actions.
+      meta: {
+        currentMember: formatMember(req.currentMember),
+        permissions: getPermissions(req.currentMember.role),
+      },
+    });
+  }
+);
 
 // POST /api/projects/:projectId/members/invite
 // Records an invitation. It does not send an email.
@@ -333,7 +399,7 @@ router.post(
           },
         ],
         {
-        returnDocument: 'after',
+          returnDocument: 'after',
           updatePipeline: true,
         }
       );
@@ -345,6 +411,9 @@ router.post(
           'The project or invitation has changed. Refresh and try again.'
         );
       }
+
+      // SPRINT 4 - Record a successfully created invitation.
+      await recordMemberActivity(req);
 
       // SPRINT 3 - Do not cache responses containing invitation tokens.
       res.set('Cache-Control', 'no-store');
@@ -370,7 +439,8 @@ router.post(
 );
 
 // DELETE /api/projects/:projectId/members/invites/:email
-// SPRINT 3 - Cancel a pending or expired invitation (Owners and permitted Project Managers).
+// SPRINT 3 - Cancel a pending or expired invitation
+// (Owners and permitted Project Managers).
 router.delete(
   '/invites/:email',
   requirePermission('invite_members'),
@@ -397,10 +467,15 @@ router.delete(
       req.project.invites = (req.project.invites || []).filter(
         (item) => item !== email
       );
+
       req.project.inviteDetails = (req.project.inviteDetails || []).filter(
         (item) => item.email !== email
       );
+
       await req.project.save();
+
+      // SPRINT 4 - Record the successful member management action.
+      await recordMemberActivity(req);
 
       res.json({
         ok: true,
@@ -431,6 +506,9 @@ router.get(
         .map((value) => String(value));
 
       if (matchers.length === 0) {
+        // SPRINT 4 - Record an authorised member task view.
+        await recordMemberActivity(req);
+
         return res.json({
           ok: true,
           data: [],
@@ -445,6 +523,9 @@ router.get(
         assigneeUserId: { $in: matchers },
       }).lean();
 
+      // SPRINT 4 - Record an authorised member task view.
+      await recordMemberActivity(req);
+
       res.json({ ok: true, data: tasks });
     } catch (error) {
       next(error);
@@ -457,12 +538,17 @@ router.get(
 router.get(
   '/:memberId',
   requirePermission('view_members'),
-  (req, res) => {
+  async (req, res) => {
     const member = getMember(req.project, req.params.memberId);
 
     if (!member) {
       return sendError(res, 404, 'Member not found.');
     }
+
+    // SPRINT 4 - Record an authorised profile view.
+    await recordMemberActivity(req);
+
+    res.set('Cache-Control', 'no-store');
 
     res.json({
       ok: true,
@@ -508,6 +594,9 @@ router.patch(
       member.role = role;
 
       await req.project.save();
+
+      // SPRINT 4 - Record the successful member management action.
+      await recordMemberActivity(req);
 
       res.json({
         ok: true,
@@ -590,6 +679,9 @@ router.delete(
       );
 
       await req.project.save();
+
+      // SPRINT 4 - Record the successful member management action.
+      await recordMemberActivity(req);
 
       res.json({
         ok: true,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
 import { authHeaders, fetchMe, getSession, logout } from "../api/auth";
 import { api as projectsApi } from "../api/projects";
 import CreateProjectDialog from "./CreateProjectDialog";
@@ -217,6 +217,10 @@ function Menu() {
         getHashKey() === "kanban" && getHashView() === "calendar" ? "calendar" : "home",
     );
     const [prefs, updatePrefs] = usePreferences();
+    const [profile] = useUserProfile();
+
+    console.log(prefs);
+    console.log(updatePrefs);
     const collapsed = Boolean(prefs.sidebarCollapsed);
     const [animateWidth, setAnimateWidth] = useState(false);
     const widthAnimTimerRef = useRef(null);
@@ -880,16 +884,33 @@ function Menu() {
                     <>
                         <div
                             className={`flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--text-h)] ${effectiveCollapsed ? "justify-center" : ""}`}
-                            title={`${session.user.name} (${session.user.email})`}
+                            title={`${profile.name} (${session.user.email})`}
                         >
+                            {/* SPRINT 4 - Display the saved profile picture.
+                                Fall back to initials when no picture is available. */}
                             <span
                                 aria-hidden="true"
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                                className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
                             >
-                                {getInitials(session.user.name)}
+                                {profile.picture ? (
+                                    <img
+                                        src={profile.picture}
+                                        alt=""
+                                        className="h-full w-full rounded-full object-cover"
+                                    />
+                                ) : (
+                                    getInitials(profile.name)
+                                )}
                             </span>
-                            {effectiveCollapsed ? <span className="sr-only">{session.user.name}</span> : (
-                                <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>
+
+                            {effectiveCollapsed ? (
+                                <span className="sr-only">
+                                    {profile.name}
+                                </span>
+                            ) : (
+                                <span className="min-w-0 flex-1 truncate font-medium">
+                                    {profile.name}
+                                </span>
                             )}
                         </div>
                         <button
