@@ -158,7 +158,11 @@ export default function MainContent() {
               <ProjectProgressCard />
               <UpcomingCard
                 onViewAllClick={() => {
-                  window.location.hash = '#tasksdue';
+                  // The sidebar's own home-menu "Calendar" link (Menu.jsx)
+                  // goes to the user's personal calendar, not a project's
+                  // Kanban-scoped one (#tasksdue/#kanban?view=calendar) — this
+                  // card's "View all" should land in that same place.
+                  window.location.hash = '#personalcalendar';
                 }}
               />
             </div>
