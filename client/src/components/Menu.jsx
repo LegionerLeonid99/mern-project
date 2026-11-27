@@ -122,7 +122,7 @@ const archivedIcon = (
     </svg>
 );
 const dashboardNavItems = [
-    { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
+    { id: "tasksitems", hash: "#tasksitems", label: "Tasks", icon: tasksItemsIcon },
     { id: "allprompts", hash: "#allprompts", label: "Prompt Library", icon: promptsIcon },
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
@@ -475,7 +475,13 @@ function Menu() {
                 window.dispatchEvent(new Event("activeprojectchange"));
             }
         }
-        window.location.assign(item.hash);
+        const targetHash =
+            item.id === "tasksitems"
+                ? selectedProject?.name
+                    ? `#tasksitems?mine=1&project=${encodeURIComponent(selectedProject.name)}`
+                    : "#tasksitems?mine=1"
+                : item.hash;
+        window.location.assign(targetHash);
     };
 
     const handleBackToProjects = () => {
