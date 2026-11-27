@@ -14,6 +14,14 @@
 // - Supports smaller screens using horizontal scrolling.
 //
 // API requests and permissions are handled by Members.jsx.
+//
+// SPRINT 4 - Member Activity Tracking.
+// - Displays real activity timestamps recorded in MongoDB.
+// - Formats recent activity into readable relative times.
+// - Automatically refreshes activity labels every 30 seconds.
+// - Displays the exact activity date and time when hovering.
+// - Handles missing or invalid activity timestamps.
+// - Preserves existing Sprint 3 member management functionality.
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -33,6 +41,78 @@ function getInitials(name) {
   )
 }
 
+// SPRINT 4 - Convert a stored activity timestamp into
+// a readable relative time for the Members table.
+function formatLastActive(value, now) {
+  // Handle members who have no recorded activity yet.
+  if (!value) return 'Not available'
+
+  const activityDate = new Date(value)
+
+  // Prevent invalid timestamps from appearing in the table.
+  if (Number.isNaN(activityDate.getTime())) {
+    return 'Not available'
+  }
+
+  // Calculate the elapsed time since the member's last activity.
+  const elapsed = Math.max(0, now - activityDate.getTime())
+
+  const minutes = Math.floor(elapsed / 60000)
+  const hours = Math.floor(minutes / 60)
+
+  // Display recent activity using readable relative times.
+  if (minutes < 1) {
+    return 'Just now'
+  }
+
+  if (minutes < 60) {
+    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`
+  }
+
+  // Compare calendar dates to identify yesterday.
+  const today = new Date(now)
+  const yesterday = new Date(now)
+
+  yesterday.setDate(yesterday.getDate() - 1)
+
+  if (activityDate.toDateString() === yesterday.toDateString()) {
+    return 'Yesterday'
+  }
+
+  if (activityDate.toDateString() === today.toDateString()) {
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`
+  }
+
+  // Display older activity using the UK date format.
+  return activityDate.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+// SPRINT 4 - Provide the exact activity date and time
+// when the user hovers over the Last Active value.
+function getActivityTooltip(value) {
+  if (!value) return 'No activity recorded yet'
+
+  const date = new Date(value)
+
+  // Handle invalid or unavailable activity timestamps.
+  if (Number.isNaN(date.getTime())) {
+    return 'No activity recorded yet'
+  }
+
+  return date.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
+
 function MembersTable({
   members = [],
   canChangeRole,
@@ -45,6 +125,21 @@ function MembersTable({
   const [openMenu, setOpenMenu] = useState(null)
   const menuRef = useRef(null)
   const triggerRef = useRef(null)
+
+  // SPRINT 4 - Store the current time for relative activity labels.
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
+
+  // SPRINT 4 - Refresh activity labels every 30 seconds.
+  // This only updates the displayed time and does not make
+  // additional API requests or record new member activity.
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setCurrentTime(Date.now())
+    }, 30000)
+
+    // Clear the timer when the component is removed.
+    return () => window.clearInterval(interval)
+  }, [])
 
   // Close the dropdown and optionally restore keyboard focus.
   function closeMenu(restoreFocus = false) {
@@ -296,10 +391,19 @@ function MembersTable({
                   </span>
                 </td>
 
-                {/* Display the member's latest activity */}
+                {/* SPRINT 4 - Display the member's latest activity.
+                    Use the stored MongoDB timestamp to calculate
+                    a readable relative time. The exact timestamp
+                    is available through the hover tooltip. */}
                 <td>
-                  <span className="member-activity">
-                    {member.activity || 'Not available'}
+                  <span
+                    className="member-activity"
+                    title={getActivityTooltip(member.lastActivityAt)}
+                  >
+                    {formatLastActive(
+                      member.lastActivityAt,
+                      currentTime
+                    )}
                   </span>
                 </td>
 
