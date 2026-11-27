@@ -339,7 +339,7 @@ function MilestoneReviewDialog({ milestone, reopen, onSubmit, onClose }) {
   );
 }
 
-const milestoneProgressClass = 'block h-2 appearance-none overflow-hidden rounded-full bg-[var(--border)] [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-[var(--border)] [&::-webkit-progress-value]:bg-current';
+const milestoneProgressClass = 'block h-2 appearance-none overflow-hidden rounded-full bg-[var(--milestone-track,var(--border))] [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-[var(--milestone-track,var(--border))] [&::-webkit-progress-value]:bg-current';
 
 const milestoneBadgeTones = {
   neutral: 'var(--text-h)',
@@ -360,11 +360,11 @@ function MilestoneBadge({ children, tone = 'neutral' }) {
   );
 }
 
-function milestoneShortDate(date, now) {
+function milestoneShortDate(date, now, { includeYear = false } = {}) {
   return date.toLocaleDateString('en-GB', {
     day: 'numeric',
     month: 'short',
-    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    year: includeYear || date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
   });
 }
 
@@ -387,7 +387,7 @@ function MilestoneConclusion({ achieved, achievedOn, completedAt, target, target
     const daysLate = achievedOn && target ? milestoneDayDifference(achievedOn, target.date) : 0;
     return (
       <p title={target && `Target date: ${DATE_LABEL.format(target.date)}`}>
-        Achieved{achievedOn && <> <time dateTime={completedAt}>{milestoneShortDate(achievedOn, now)}</time></>}
+        Achieved{achievedOn && <> <time dateTime={completedAt}>{milestoneShortDate(achievedOn, now, { includeYear: true })}</time></>}
         {daysLate > 0 && (
           <span className="text-[var(--kanban-due-warning)]"> · {milestoneDayCount(daysLate)} late</span>
         )}
@@ -466,19 +466,18 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
     (first.createdAt ?? '').localeCompare(second.createdAt ?? ''),
   );
   const projectTasks = new Map(items.flatMap(({ linkedTasks }) => linkedTasks.map((task) => [task._id, task])));
-  const total = projectTasks.size;
-  const completed = [...projectTasks.values()].filter(({ status }) => status === 'done').length;
-  const percent = total ? Math.round((completed / total) * 100) : 0;
+  const achievedCount = items.filter(({ status }) => status === 'complete').length;
+  const completedTaskCount = [...projectTasks.values()].filter(({ status }) => status === 'done').length;
   const now = new Date();
 
   return (
     <section aria-label="Project milestones">
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className={`${items.length > 0 ? 'mb-1.5' : 'mb-4'} flex items-center justify-between gap-3`}>
         <div>
           <h3 className="text-base font-semibold">Milestones</h3>
           {result.status === 'success' && (
             <p className="text-sm tabular-nums text-[var(--text)]">
-              {total ? `${completed} of ${total} linked tasks completed (${percent}%)` : 'No linked tasks'}
+              {achievedCount} of {items.length} milestones achieved
             </p>
           )}
         </div>
@@ -499,13 +498,18 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
           </button>
         )}
       </div>
-      {result.status === 'success' && total > 0 && (
-        <progress
-          aria-label="Project milestone linked task progress"
-          max={100}
-          value={percent}
-          className={`mb-4 w-full text-[var(--kanban-green)] ${milestoneProgressClass}`}
-        />
+      {result.status === 'success' && items.length > 0 && (
+        <div className="mb-4 space-y-1.5">
+          <progress
+            aria-label="Project milestone progress"
+            max={items.length}
+            value={achievedCount}
+            className={`w-full text-[var(--kanban-green)] ${milestoneProgressClass}`}
+          />
+          <p className="text-xs tabular-nums text-[var(--text)]">
+            {completedTaskCount} of {projectTasks.size} linked tasks completed
+          </p>
+        </div>
       )}
       <p role="status" className="sr-only">{notice}</p>
       {result.status === 'loading' && <p role="status" className="text-sm">Loading milestones…</p>}
@@ -558,6 +562,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                 <li
                   key={_id}
                   className={`cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3 [overflow-wrap:anywhere]${canEdit ? ' hover:bg-[var(--accent-bg)]' : ''}`}
+                  style={{ '--milestone-track': 'light-dark(color-mix(in srgb, var(--border-strong) 35%, var(--border)), var(--border))' }}
                   onClick={(event) => {
                     if (event.target.closest('button, summary, [data-milestone-task-scroll]')) return;
                     event.currentTarget.querySelector('[data-milestone-details]')?.focus();
@@ -666,7 +671,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                                     <td className="py-1 pr-3">{assigneeLabel ?? 'Unassigned'}</td>
                                     <td className="py-1">
                                       {due ? (
-                                        <>Due <time dateTime={task.dueDate} title={DATE_LABEL.format(due.date)}>{milestoneShortDate(due.date, now)}</time> · {milestoneDaysRemaining(due, now)}</>
+                                        <>Due <time dateTime={task.dueDate} title={DATE_LABEL.format(due.date)}>{milestoneShortDate(due.date, now, { includeYear: true })}</time> · {milestoneDaysRemaining(due, now)}</>
                                       ) : 'No due date'}
                                     </td>
                                   </tr>
@@ -679,7 +684,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                     </div>
                   </div>
 
-                  <div className="mt-1.5 border-t border-[var(--border)] pt-1.5 text-xs text-[var(--text)]">
+                  <div className="mt-1.5 border-t border-[var(--milestone-track)] pt-1.5 text-xs text-[var(--text)]">
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                       <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
                         {requiresReview && (
@@ -1228,7 +1233,7 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
             tabIndex={view === key ? 0 : -1}
             onClick={() => onSelectView(key)}
             onKeyDown={(event) => navigateTabs(event, index)}
-            className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--code-bg)]'}`}
+            className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--accent-bg)]'}`}
           >
             <ViewIcon view={key} />
             <span className="sr-only sm:not-sr-only">{label}</span>

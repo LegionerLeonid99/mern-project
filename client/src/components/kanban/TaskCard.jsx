@@ -17,7 +17,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 */
 import { useEffect, useId, useRef, useState } from 'react';
-import { loadTaskComments } from '../../api/tasks.js';
+import { loadTaskComments, loadTaskPromptRecords } from '../../api/tasks.js';
 import { deadlineState, getDeadline } from '../../utils/deadline.js';
 import { canonicalAssigneeEmail, findMemberByAssignee, memberEmail } from '../../utils/kanban.js';
 import { initials, TASK_PRIORITIES, taskContextMarkdown } from '../../utils/kanban.js';
@@ -209,6 +209,7 @@ export default function TaskCard({
 }) {
   const copyPending = useRef(false);
   const [copyStatus, setCopyStatus] = useState(null);
+  const copied = Boolean(copyStatus && !copyStatus.pending && !copyStatus.error);
   const [desktopDrag, setDesktopDrag] = useState(() => window.matchMedia('(min-width: 768px)').matches);
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
@@ -224,6 +225,12 @@ export default function TaskCard({
     query.addEventListener('change', updateDesktopDrag);
     return () => query.removeEventListener('change', updateDesktopDrag);
   }, []);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = window.setTimeout(() => setCopyStatus(null), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
 
   const actionLabel = canEdit
     ? 'Edit task'
@@ -258,18 +265,24 @@ export default function TaskCard({
     try {
       const clipboard = navigator.clipboard;
       if (!clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
-      const content = loadTaskComments(task.projectId, task.id).then(({ comments }) =>
-        taskContextMarkdown(task, comments),
-      );
+      const content = Promise.all([
+        loadTaskComments(task.projectId, task.id),
+        loadTaskPromptRecords(task.projectId, task.id),
+      ]).then(([{ comments }, { records }]) => {
+        if (!Array.isArray(comments) || !Array.isArray(records)) {
+          throw new Error('The server returned invalid task history.');
+        }
+        return taskContextMarkdown(task, { comments, records, members });
+      });
       if (typeof ClipboardItem === 'function' && clipboard.write) {
         const blob = content.then((markdown) => new Blob([markdown], { type: 'text/plain' }));
         await Promise.all([blob, clipboard.write([new ClipboardItem({ 'text/plain': blob })])]);
       } else {
         await clipboard.writeText(await content);
       }
-      setCopyStatus({ message: 'Context copied.' });
+      setCopyStatus({ message: 'Markdown copied.' });
     } catch (error) {
-      setCopyStatus({ error: true, message: `Could not copy context. ${error.message}` });
+      setCopyStatus({ error: true, message: `Could not copy Markdown. ${error.message}` });
     } finally {
       copyPending.current = false;
     }
@@ -371,8 +384,8 @@ export default function TaskCard({
           type="button"
           disabled={copyStatus?.pending}
           onClick={copyContext}
-          aria-label={`Copy context for ${task.title}`}
-          title="Copy context"
+          aria-label={`Copy Markdown for ${task.title}`}
+          title="Copy Markdown"
           className="flex h-11 w-full items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50 sm:h-9"
         >
           <svg
@@ -386,8 +399,12 @@ export default function TaskCard({
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <rect x="8" y="8" width="12" height="12" rx="2" />
-            <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+            {copied ? <path d="m5 12 4 4L19 6" /> : (
+              <>
+                <rect x="8" y="8" width="12" height="12" rx="2" />
+                <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+              </>
+            )}
           </svg>
         </button>
         <CardAssignee task={task} members={members} busy={busy} canAssign={canAssign} onAssign={onAssign} />

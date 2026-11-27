@@ -72,6 +72,8 @@ function TaskComments({ projectId, taskId }) {
   const editor = useRef(null);
   const firstSuggestion = useRef(null);
   const cancelDelete = useRef(null);
+  const commentAction = useRef(null);
+  const composeDraft = useRef(EMPTY_COMMENT);
   const lock = useRef(false);
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -86,7 +88,7 @@ function TaskComments({ projectId, taskId }) {
   const buttonClass =
     'min-h-9 rounded-md border border-[var(--border-strong)] p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
   const inlineAction =
-    'min-h-6 text-sm font-medium text-[var(--text)] enabled:hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
+    'min-h-6 text-sm font-medium text-[var(--text)] no-underline enabled:hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -104,6 +106,10 @@ function TaskComments({ projectId, taskId }) {
   useEffect(() => {
     if (deleting) cancelDelete.current?.focus();
   }, [deleting]);
+
+  useEffect(() => {
+    if (editing) editor.current?.focus();
+  }, [editing]);
 
   const mentionQuery = cursor === null ? null : /(?:^|\s)@([^@\n]{0,80})$/u.exec(draft.text.slice(0, cursor));
   const suggestions = mentionQuery
@@ -133,10 +139,11 @@ function TaskComments({ projectId, taskId }) {
   }
 
   function resetEditor() {
-    setDraft(EMPTY_COMMENT);
+    setDraft(editing ? composeDraft.current : EMPTY_COMMENT);
     setCursor(null);
     setEditing(null);
     setError('');
+    if (editing) requestAnimationFrame(() => commentAction.current?.focus());
   }
 
   async function mutate(operation, apply, message) {
@@ -183,6 +190,75 @@ function TaskComments({ projectId, taskId }) {
     );
   }
 
+  const commentEditor = (
+    <form onSubmit={submit} className="space-y-2">
+      <textarea
+        id={`${id}-text`}
+        aria-label={editing ? 'Edit comment' : undefined}
+        aria-labelledby={editing ? undefined : `${id}-heading`}
+        ref={editor}
+        rows={4}
+        maxLength={5000}
+        placeholder="Write a comment"
+        disabled={busy || deleting !== null}
+        value={draft.text}
+        onChange={(event) => {
+          setDraft(changeCommentText(draft, event.target.value));
+          setCursor(event.target.selectionStart);
+          setError('');
+        }}
+        onSelect={(event) => {
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          setCursor(selectionStart === selectionEnd ? selectionStart : null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' && suggestions.length) {
+            event.preventDefault();
+            firstSuggestion.current?.focus();
+          }
+          if (event.key === 'Escape' && suggestions.length) {
+            event.preventDefault();
+            setCursor(null);
+          }
+        }}
+        aria-invalid={error === 'Enter a comment.' || undefined}
+        aria-describedby={error && !deleting ? `${id}-hint ${id}-error` : `${id}-hint`}
+        className={textareaClass}
+      />
+      {suggestions.length > 0 && (
+        <ul aria-label="Suggested project members" className="rounded-md border border-[var(--border)]">
+          {suggestions.map((member, index) => (
+            <li key={member.id}>
+              <button
+                ref={index === 0 ? firstSuggestion : undefined}
+                type="button"
+                onClick={() => insertMention(member)}
+                className="block min-h-9 w-full px-2 text-left hover:bg-[var(--accent-bg)]"
+              >
+                {member.name} <span className="text-xs text-[var(--text)]">· {member.id}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && !deleting && (
+        <p id={`${id}-error`} role="alert" className="text-xs">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <button type="submit" className={editing ? inlineAction : taskButtonClass} disabled={busy || deleting !== null}>
+          {editing ? 'Save' : 'Post comment'}
+        </button>
+        {editing && (
+          <button type="button" className={inlineAction} disabled={busy} onClick={resetEditor}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+
   return (
     <section aria-labelledby={`${id}-heading`} className="kanban-section-divider mt-5 border-t pt-4 text-sm">
       <h3 id={`${id}-heading`} className="text-base font-semibold text-[var(--text-h)]">
@@ -210,9 +286,10 @@ function TaskComments({ projectId, taskId }) {
         </div>
       )}
       {data && (
-        <div className="flex flex-col">
+        <div>
+          {!editing && commentEditor}
           {data.comments.length > 0 && (
-            <ol className="order-2 mt-2 space-y-3">
+            <ol className="mt-2 space-y-3">
               {data.comments.map((comment) => (
                 <li key={comment.id} className="space-y-3 rounded-md border border-[var(--border)] p-3">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
@@ -222,18 +299,20 @@ function TaskComments({ projectId, taskId }) {
                     </time>
                     {comment.editedAt && <span className="text-[var(--text)]">· edited</span>}
                   </div>
-                  <CommentText comment={comment} />
+                  {editing === comment.id ? commentEditor : <CommentText comment={comment} />}
                   {comment.mine && (
-                    <div className="flex gap-2">
+                    <div className={editing === comment.id ? 'hidden' : 'flex gap-3'}>
                       <button
                         type="button"
                         className={inlineAction}
                         disabled={busy || editing !== null || deleting !== null}
-                        onClick={() => {
+                        onClick={(event) => {
+                          commentAction.current = event.currentTarget;
+                          composeDraft.current = draft;
                           setEditing(comment.id);
                           setDraft({ text: comment.text, mentions: comment.mentions });
+                          setCursor(null);
                           setError('');
-                          editor.current?.focus();
                         }}
                       >
                         Edit
@@ -242,8 +321,10 @@ function TaskComments({ projectId, taskId }) {
                         type="button"
                         className={inlineAction}
                         disabled={busy || editing !== null || deleting !== null}
-                        onClick={() => {
+                        onClick={(event) => {
+                          commentAction.current = event.currentTarget;
                           setDeleting(comment.id);
+                          setCursor(null);
                           setError('');
                         }}
                       >
@@ -252,30 +333,12 @@ function TaskComments({ projectId, taskId }) {
                     </div>
                   )}
                   {deleting === comment.id && (
-                    <div className="space-y-2">
-                      <p>Delete this comment permanently?</p>
-                      {error && (
-                        <p role="alert" className="text-xs">
-                          {error}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          ref={cancelDelete}
-                          type="button"
-                          className={buttonClass}
-                          disabled={busy}
-                          onClick={() => {
-                            setDeleting(null);
-                            setError('');
-                            editor.current?.focus();
-                          }}
-                        >
-                          Cancel
-                        </button>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span>Delete this comment?</span>
                         <button
                           type="button"
-                          className={buttonClass}
+                          className={inlineAction}
                           disabled={busy}
                           onClick={() =>
                             mutate(
@@ -292,88 +355,32 @@ function TaskComments({ projectId, taskId }) {
                             )
                           }
                         >
-                          Delete comment
+                          Delete
+                        </button>
+                        <button
+                          ref={cancelDelete}
+                          type="button"
+                          className={inlineAction}
+                          disabled={busy}
+                          onClick={() => {
+                            setDeleting(null);
+                            setError('');
+                            requestAnimationFrame(() => commentAction.current?.focus());
+                          }}
+                        >
+                          Cancel
                         </button>
                       </div>
+                      {error && <p role="alert" className="mt-1 text-xs">{error}</p>}
                     </div>
                   )}
                 </li>
               ))}
             </ol>
           )}
-          <form onSubmit={submit} className="order-1 space-y-2">
-            <textarea
-              id={`${id}-text`}
-              aria-label={editing ? 'Edit comment' : undefined}
-              aria-labelledby={editing ? undefined : `${id}-heading`}
-              ref={editor}
-              rows={4}
-              maxLength={5000}
-              placeholder="Write a comment"
-              disabled={busy || deleting !== null}
-              value={draft.text}
-              onChange={(event) => {
-                setDraft(changeCommentText(draft, event.target.value));
-                setCursor(event.target.selectionStart);
-                setError('');
-              }}
-              onSelect={(event) => {
-                const { selectionStart, selectionEnd } = event.currentTarget;
-                setCursor(selectionStart === selectionEnd ? selectionStart : null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowDown' && suggestions.length) {
-                  event.preventDefault();
-                  firstSuggestion.current?.focus();
-                }
-                if (event.key === 'Escape' && suggestions.length) {
-                  event.preventDefault();
-                  setCursor(null);
-                }
-              }}
-              aria-invalid={error === 'Enter a comment.' || undefined}
-              aria-describedby={error && !deleting ? `${id}-hint ${id}-error` : `${id}-hint`}
-              className={textareaClass}
-            />
-            {suggestions.length > 0 && (
-              <ul aria-label="Suggested project members" className="rounded-md border border-[var(--border)]">
-                {suggestions.map((member, index) => (
-                  <li key={member.id}>
-                    <button
-                      ref={index === 0 ? firstSuggestion : undefined}
-                      type="button"
-                      onClick={() => insertMention(member)}
-                      className="block min-h-9 w-full px-2 text-left hover:bg-[var(--accent-bg)]"
-                    >
-                      {member.name} <span className="text-xs text-[var(--text)]">· {member.id}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {error && !deleting && (
-              <p id={`${id}-error`} role="alert" className="text-xs">
-                {error}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {editing && (
-                <button type="button" className={taskButtonClass} disabled={busy} onClick={resetEditor}>
-                  Cancel edit
-                </button>
-              )}
-              <button type="submit" className={taskButtonClass} disabled={busy || deleting !== null}>
-                {editing ? 'Save comment' : 'Post comment'}
-              </button>
-            </div>
-            <p role="status" className="sr-only">
-              {busy
-                ? 'Saving comment…'
-                : suggestions.length
-                  ? `${suggestions.length} member suggestions available.`
-                  : notice}
-            </p>
-          </form>
+          <p role="status" className="sr-only">
+            {busy ? 'Saving comment…' : suggestions.length ? `${suggestions.length} member suggestions available.` : notice}
+          </p>
         </div>
       )}
     </section>
@@ -550,12 +557,12 @@ export default function TaskModal({
         const promptRecord = hasRealBriefing(draft.context) && (
           !latestPromptRecord ||
           latestPromptRecord.briefing !== draft.context.trim() ||
-          (latestPromptRecord.tool || '') !== draft.contextTool ||
+          (latestPromptRecord.tool || '') !== draft.contextTool.trim() ||
           (latestPromptRecord.outcome || '') !== draft.contextOutcome ||
           (latestPromptRecord.note || '') !== draft.contextNote
         ) ? {
             briefing: draft.context.trim(),
-            tool: draft.contextTool || null,
+            tool: draft.contextTool.trim() || null,
             outcome: draft.contextOutcome || null,
             note: draft.contextNote,
           } : null;
@@ -824,7 +831,7 @@ export default function TaskModal({
                   note={draft.contextNote}
                   canEdit={canEditContent}
                   onBriefingChange={(event) => setDraft((current) => ({ ...current, context: event.target.value }))}
-                  onToolChange={(event) => setDraft((current) => ({ ...current, contextTool: event.target.value }))}
+                  onToolChange={(tool) => setDraft((current) => ({ ...current, contextTool: tool }))}
                   onOutcomeChange={(value) => setDraft((current) => ({ ...current, contextOutcome: value }))}
                   onNoteChange={(event) => setDraft((current) => ({ ...current, contextNote: event.target.value }))}
                   onLatestRecord={receiveLatestRecord}

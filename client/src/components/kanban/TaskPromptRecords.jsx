@@ -3,6 +3,7 @@ import { deleteTaskPromptRecord, loadTaskPromptRecords, saveTaskPromptRecord } f
 import { hasRealBriefing } from '../../utils/kanban.js';
 
 const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
+const MAX_TOOL_NAME_LENGTH = 80;
 const OUTCOMES = [
   { id: 'worked', label: 'Worked', colour: 'var(--kanban-green)' },
   { id: 'partly', label: 'Partly', colour: 'var(--kanban-yellow)' },
@@ -19,6 +20,54 @@ function date(value) {
 
 function recordBriefing(record) {
   return record?.briefing || record?.contextSnapshot || '';
+}
+
+function PromptToolField({ tool, onChange, canEdit = true }) {
+  const id = useId();
+  const [customName, setCustomName] = useState(null);
+  const matchesCustomEntry = customName !== null && (customName || 'Other') === tool;
+  const selectValue = matchesCustomEntry || (tool && !TOOLS.includes(tool)) ? 'Other' : tool;
+
+  return (
+    <div className="space-y-2">
+      <label htmlFor={`${id}-tool`} className="block">
+        AI Tool (optional)
+        <select
+          id={`${id}-tool`}
+          value={selectValue}
+          disabled={!canEdit}
+          onChange={(event) => {
+            const selected = event.target.value;
+            setCustomName(selected === 'Other' ? '' : null);
+            onChange(selected);
+          }}
+          className={fieldClass}
+        >
+          <option value="">None</option>
+          {TOOLS.map((item) => <option key={item}>{item}</option>)}
+        </select>
+      </label>
+      {selectValue === 'Other' && (
+        <label htmlFor={`${id}-tool-name`} className="block">
+          Tool name (optional)
+          <input
+            id={`${id}-tool-name`}
+            type="text"
+            maxLength={MAX_TOOL_NAME_LENGTH}
+            placeholder="e.g. Gemini"
+            value={matchesCustomEntry ? customName : tool === 'Other' ? '' : tool}
+            readOnly={!canEdit}
+            onChange={(event) => {
+              const name = event.target.value;
+              setCustomName(name);
+              onChange(name || 'Other');
+            }}
+            className={fieldClass}
+          />
+        </label>
+      )}
+    </div>
+  );
 }
 
 export default function TaskPromptRecords({ projectId, taskId, briefing, tool, outcome, note, canEdit,
@@ -103,9 +152,7 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
     <label className="block" htmlFor={`${id}-briefing`}>Briefing {canEdit && '(required to save a record)'}
       <textarea id={`${id}-briefing`} rows={8} value={briefing} onChange={onBriefingChange} readOnly={!canEdit} placeholder="Describe the background, constraints, prompt used, attempts, and next steps" className={contextClassName} />
     </label>
-    <label className="block" htmlFor={`${id}-tool`}>AI Tool (optional)
-      <select id={`${id}-tool`} value={tool} onChange={onToolChange} disabled={!canEdit} className={fieldClass}><option value="">None</option>{TOOLS.map((item) => <option key={item}>{item}</option>)}</select>
-    </label>
+    <PromptToolField tool={tool} onChange={onToolChange} canEdit={canEdit} />
     <fieldset disabled={!canEdit} aria-labelledby={`${id}-outcome-label`} className="border-0 p-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span id={`${id}-outcome-label`}>Outcome (optional)</span>
@@ -144,11 +191,24 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
       {result.records.map((record) => <article key={record.id} className="rounded-md border border-[var(--border)] p-3">
         {editingId === record.id ? <div className="space-y-3">
           <label className="block">Briefing<textarea rows={7} value={edit.briefing} onChange={(event) => setEdit((current) => ({ ...current, briefing: event.target.value }))} className={fieldClass} /></label>
-          <label className="block">AI Tool<select value={edit.tool} onChange={(event) => setEdit((current) => ({ ...current, tool: event.target.value }))} className={fieldClass}><option value="">None</option>{TOOLS.map((item) => <option key={item}>{item}</option>)}</select></label>
+          <PromptToolField tool={edit.tool} onChange={(value) => setEdit((current) => ({ ...current, tool: value }))} />
           <fieldset aria-labelledby={`${id}-${record.id}-outcome-label`} className="border-0 p-0"><div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span id={`${id}-${record.id}-outcome-label`}>Outcome (optional)</span><div className="flex gap-2">{OUTCOMES.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={edit.outcome === item.id} onClick={() => setEdit((current) => ({ ...current, outcome: current.outcome === item.id ? '' : item.id }))} className="inline-flex shrink-0 items-center rounded-md border bg-[var(--bg)] p-1 font-mono text-xs/4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]" style={edit.outcome === item.id ? { color: item.colour, borderColor: item.colour, background: `color-mix(in srgb, ${item.colour} 12%, transparent)` } : undefined}>{item.label}</button>)}</div></div></fieldset>
           <label className="block"><span className="sr-only">Outcome details</span><textarea rows={2} maxLength={5000} placeholder="Describe the outcome" value={edit.note} onChange={(event) => setEdit((current) => ({ ...current, note: event.target.value }))} className={fieldClass} /></label>
           <div className="flex gap-3"><button type="button" className={textActionClass} onClick={() => saveEdit(record.id)} disabled={pending === `edit-${record.id}`}>Save</button><button type="button" className={textActionClass} onClick={() => { setEditingId(null); setEdit(null); }}>Cancel</button></div>
-        </div> : <details><summary className="cursor-pointer text-[var(--text-h)]"><span className="font-medium">{recordBriefing(record).split(/\r?\n/).find((line) => !line.trim().startsWith('#') && line.trim()) || 'AI briefing'}</span> · {record.tool || 'No tool'} · {date(record.createdAt)}</summary><div className="mt-3 space-y-2 whitespace-pre-wrap text-[var(--text)]"><p>{recordBriefing(record) || 'No briefing was saved.'}</p><p><strong>Outcome</strong><br />{OUTCOMES.find((item) => item.id === record.outcome)?.label || 'Not recorded'}</p>{record.note && <p>{record.note}</p>}<p>{record.authorName} · {date(record.createdAt)}</p></div></details>}
+        </div> : (
+          <details>
+            <summary className="cursor-pointer text-[var(--text-h)]">
+              <span className="font-medium">{recordBriefing(record).split(/\r?\n/).find((line) => !line.trim().startsWith('#') && line.trim()) || 'AI briefing'}</span>
+              {' · '}{record.tool || 'No tool'}{' · '}{date(record.createdAt)}
+            </summary>
+            <div className="mt-3 space-y-2 whitespace-pre-wrap text-[var(--text)]">
+              <p><strong>Briefing</strong><br />{recordBriefing(record) || 'No briefing was saved.'}</p>
+              <p><strong>Outcome</strong><br />{OUTCOMES.find((item) => item.id === record.outcome)?.label || 'Not recorded'}</p>
+              {record.note && <p>{record.note}</p>}
+              <p>{record.authorName} · {date(record.createdAt)}</p>
+            </div>
+          </details>
+        )}
         {record.canEdit && editingId !== record.id && <div className="mt-3 flex gap-3"><button type="button" className={textActionClass} onClick={() => startEdit(record)}>Edit</button><button type="button" className={textActionClass} onClick={() => setDeletingId(record.id)}>Delete</button></div>}
         {deletingId === record.id && <div className="mt-3 flex items-center gap-3"><span>Delete this record?</span><button type="button" className={textActionClass} onClick={() => remove(record.id)} disabled={pending === `delete-${record.id}`}>Delete</button><button type="button" className={textActionClass} onClick={() => setDeletingId(null)}>Cancel</button></div>}
       </article>)}

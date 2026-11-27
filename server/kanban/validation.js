@@ -1,7 +1,7 @@
 /**
  * server/kanban/validation.js
  * Shared validation constants and functions for Kanban tasks and deliverables.
- * Exports: STAGES, DELIVERABLES, TOOLS, taskFields, deliverableLinks.
+ * Exports: STAGES, DELIVERABLES, taskFields, deliverableLinks.
  * Used by router.js (route handlers) and router.test.js (contract tests).
  * Constants define the canonical enum values; taskFields validates create/update payloads;
  * deliverableLinks validates URL arrays for deliverable groups.
@@ -21,7 +21,7 @@ const STAGE_LABELS = {
 };
 const PRIORITIES = ['low', 'medium', 'high'];
 const DELIVERABLES = ['presentation', 'demo', 'report', 'documentation'];
-const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
+const MAX_TOOL_NAME_LENGTH = 80;
 const PROMPT_OUTCOMES = ['worked', 'partly', 'didnt_work'];
 const BRIEFING_HEADING = /^\s*#{1,6}\s.*$/gm;
 
@@ -47,6 +47,15 @@ function text(value, name, limit, required = false) {
   return value;
 }
 
+function toolName(value) {
+  if (value == null) return null;
+  const name = text(value, 'AI tool name', MAX_TOOL_NAME_LENGTH).trim();
+  // The Prompt Library reserves these filter values and uses tool names as count keys.
+  if (name === 'all' || name === 'none' || Object.hasOwn(Object.prototype, name) || /[\r\n\t]/.test(name))
+    invalid('Choose a different AI tool name.');
+  return name || null;
+}
+
 // Validates YYYY-MM-DD date string: format regex + real calendar date (rejects Feb 30, etc.).
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -68,7 +77,7 @@ function validDate(value) {
  *   - type: enum ['feature','bug'], default 'feature'.
  *   - assigneeUserId: string max 200 or null.
  *   - dueDate: YYYY-MM-DD string or null/empty (validated via validDate).
- *   - contextTool: enum TOOLS or null.
+ *   - contextTool: optional AI tool name or null.
  * Client-controlled fields (projectId, createdDate, contextUpdatedAt, $set, etc.) are EXCLUDED.
  */
 function taskFields(body, partial = false) {
@@ -111,8 +120,7 @@ function taskFields(body, partial = false) {
     result.dueDate = body.dueDate || null;
   }
   if ('contextTool' in body || !partial) {
-    if (body.contextTool && !TOOLS.includes(body.contextTool)) invalid('Invalid AI tool.');
-    result.contextTool = body.contextTool || null;
+    result.contextTool = toolName(body.contextTool);
   }
   if ('archived' in body) {
     if (typeof body.archived !== 'boolean') invalid('Archived must be true or false.');
@@ -234,8 +242,7 @@ function promptRecordFields(body, partial = false) {
     fields.briefing = briefing;
   }
   if ('tool' in body || !partial) {
-    if (body.tool && !TOOLS.includes(body.tool)) invalid('Invalid AI tool.');
-    fields.tool = body.tool || null;
+    fields.tool = toolName(body.tool);
   }
   if ('outcome' in body || !partial) {
     if (body.outcome && !PROMPT_OUTCOMES.includes(body.outcome)) invalid('Invalid prompt outcome.');
@@ -253,7 +260,7 @@ module.exports = {
   STAGE_LABELS,
   PRIORITIES,
   DELIVERABLES,
-  TOOLS,
+  MAX_TOOL_NAME_LENGTH,
   PROMPT_OUTCOMES,
   hasRealBriefing,
   taskFields,

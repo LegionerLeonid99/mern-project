@@ -73,12 +73,61 @@ export function saveTaskRecord(fields, previous, projectId, id, now = new Date()
 export function taskMarkdown(task) {
   return `# ${task.title.trim()}\n\n## Description\n\n${task.description || ''}\n\n## Context\n\n${task.context || ''}`;
 }
-export function taskContextMarkdown(task, comments) {
-  const discussion = comments.map(({ authorName, text }) => {
-    const quote = text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
-    return `${authorName}\n\n${quote}`;
+const PROMPT_OUTCOME_LABELS = {
+  worked: 'Worked',
+  partly: 'Partly',
+  didnt_work: "Didn't work",
+};
+
+function markdownQuote(text) {
+  return text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
+}
+
+function briefingMarkdown(record) {
+  const briefing = record.briefing || record.contextSnapshot;
+  return [
+    `- **AI tool:** ${record.tool || 'Not recorded'}`,
+    `- **Outcome:** ${PROMPT_OUTCOME_LABELS[record.outcome] || 'Not recorded'}`,
+    '',
+    briefing ? markdownQuote(briefing) : 'No briefing was saved.',
+    ...(record.note ? ['', '**Outcome details**', '', markdownQuote(record.note)] : []),
+  ].join('\n');
+}
+
+export function taskContextMarkdown(task, { comments = [], records = [], members = [] } = {}) {
+  const assignee = findMemberByAssignee(members, task.assigneeUserId);
+  const status = STAGES.find(({ id }) => id === task.status)?.label;
+  const priority = TASK_PRIORITIES.find(({ id }) => id === task.priority)?.label;
+  const details = [
+    `- **Type:** ${task.type === 'bug' ? 'Bug' : task.type === 'feature' ? 'Feature' : task.type || 'Not set'}`,
+    `- **Status:** ${status || task.status || 'Not set'}`,
+    `- **Assignee:** ${assignee?.name || assignee?.email || task.assigneeUserId || 'Unassigned'}`,
+    `- **Priority:** ${priority || task.priority || 'Not set'}`,
+    `- **Due date:** ${task.dueDate || 'No due date'}`,
+    `- **Created:** ${task.createdAt || task.createdDate || 'Not recorded'}`,
+  ].join('\n');
+  const currentBriefing = records[0] ?? { briefing: task.context, tool: task.contextTool };
+  const history = records.map((record, index) => {
+    const attribution = [record.authorName, record.createdAt].filter(Boolean).join(' · ');
+    return [
+      `### Record ${records.length - index}`,
+      ...(attribution ? [attribution] : []),
+      briefingMarkdown(record),
+    ].join('\n\n');
   }).join('\n\n');
-  return `# ${task.title.trim()}\n\n## Description\n\n${task.description || ''}\n\n## AI Briefing\n\n${task.context || ''}\n\n## Comments\n\n${discussion || 'No comments.'}`;
+  const discussion = comments.map(({ authorName, createdAt, text }) => {
+    const attribution = [authorName || 'Unknown author', createdAt].filter(Boolean).join(' · ');
+    return `${attribution}\n\n${markdownQuote(text)}`;
+  }).join('\n\n');
+
+  return [
+    `# ${task.title.trim()}`,
+    `## Description\n\n${task.description || 'No description.'}`,
+    `## Task details\n\n${details}`,
+    `## AI Briefing\n\n${briefingMarkdown(currentBriefing)}`,
+    `## Prompt Library history\n\n${history || 'No saved prompt records.'}`,
+    `## Comments\n\n${discussion || 'No comments.'}`,
+  ].join('\n\n');
 }
 export function isWebUrl(value) {
   try {

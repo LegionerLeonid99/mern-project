@@ -4,7 +4,7 @@ const express = require('express');
 const createKanbanRouter = require('./router');
 const { taskFields, deliverableLinks } = require('./validation');
 const mongoose = require('mongoose');
-const { Task } = require('./models');
+const { Task, TaskPromptRecord } = require('./models');
 
 test('legacy task numbers are reserved in creation order and concurrent creates get distinct numbers', async (t) => {
   const Counter = mongoose.models.KanbanTaskCounter;
@@ -73,6 +73,23 @@ test('task validation rejects invalid data and excludes client-controlled fields
   assert.equal(fields.contextUpdatedAt, undefined);
   assert.equal(taskFields({ title: 'Leap', dueDate: '2028-02-29' }).dueDate, '2028-02-29');
   assert.deepEqual(taskFields({ status: 'done' }, true), { status: 'done' });
+});
+
+test('AI tool names are trimmed and both schemas accept custom names', async () => {
+  assert.deepEqual(taskFields({ contextTool: '  Gemini  ' }, true), { contextTool: 'Gemini' });
+  assert.deepEqual(taskFields({ contextTool: null }, true), { contextTool: null });
+  for (const contextTool of [42, 'x'.repeat(81), 'all', 'none', '__proto__']) {
+    assert.throws(() => taskFields({ contextTool }, true), { status: 400 });
+  }
+  const task = new Task({ projectId: 'project-a', title: 'Demo', createdDate: '2026-11-27', contextTool: 'Gemini' });
+  const record = new TaskPromptRecord({
+    projectId: 'project-a',
+    taskId: new mongoose.Types.ObjectId(),
+    authorName: 'Reviewer',
+    briefing: 'Try a second example.',
+    tool: 'Gemini',
+  });
+  await Promise.all([task.validate(), record.validate()]);
 });
 
 test('deliverable URL validation permits web links and rejects executable URLs', () => {
@@ -758,6 +775,28 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal((await request(alpha, promptRecordsPath, 'POST', {
     briefing: '## Background\n\n## Constraints\n\n## Prompt Used',
   }, 'author-test')).status, 400);
+
+  await t.test('custom AI tool names survive prompt record creation, editing and reloading', async () => {
+    const custom = await request(alpha, promptRecordsPath, 'POST', {
+      briefing: 'Test custom tool persistence.',
+      tool: '  Gemini  ',
+    }, 'author-test');
+    assert.equal(custom.status, 201);
+    assert.equal(custom.data.tool, 'Gemini');
+    const path = `${promptRecordsPath}/${custom.data.id}`;
+    try {
+      const saved = await request(alpha, path, 'PATCH', { tool: 'Gemini Advanced' }, 'author-test');
+      assert.equal(saved.status, 200);
+      const history = await request(alpha, promptRecordsPath, 'GET', undefined, 'author-test');
+      assert.equal(history.data.records[0].tool, 'Gemini Advanced');
+      const taskList = await request(alpha, '/tasks');
+      assert.equal(taskList.data.find(({ _id }) => _id === first._id).contextTool, 'Gemini Advanced');
+      assert.equal((await request(alpha, path, 'PATCH', { tool: 'x'.repeat(81) }, 'author-test')).status, 400);
+      assert.equal((await request(alpha, path, 'PATCH', { tool: 'none' }, 'author-test')).status, 400);
+    } finally {
+      assert.equal((await request(alpha, path, 'DELETE', undefined, 'author-test')).status, 204);
+    }
+  });
 
   const firstPromptRecord = await request(alpha, promptRecordsPath, 'POST', {
     briefing: '## Background\n\nOriginal task context\n\n## Prompt Used\n\nGenerate an implementation outline.',

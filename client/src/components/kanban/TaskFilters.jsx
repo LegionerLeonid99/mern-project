@@ -20,9 +20,9 @@ function FilterFields({ filters, members, projects, onChange, includeSearch = tr
     <label className="min-w-0 text-[11px] text-[var(--text)]">Task type
       <select value={filters.type} onChange={(event) => onChange({ ...filters, type: event.target.value })} className={`${control} mt-1 block w-full min-w-0 text-[var(--text-h)]`}><option value="all">All types</option><option value="bug">Bug</option><option value="feature">Feature</option></select>
     </label>
-    {!projects && <label className="min-w-0 text-[11px] text-[var(--text)]">Priority
+    <label className="min-w-0 text-[11px] text-[var(--text)]">Priority
       <select value={filters.priority} onChange={(event) => onChange({ ...filters, priority: event.target.value })} className={`${control} mt-1 block w-full min-w-0 text-[var(--text-h)]`}><option value="all">All priorities</option>{TASK_PRIORITIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select>
-    </label>}
+    </label>
     <label className="min-w-0 text-[11px] text-[var(--text)]">Due date
       <select value={filters.due} onChange={(event) => onChange({ ...filters, due: event.target.value })} className={`${control} mt-1 block w-full min-w-0 text-[var(--text-h)]`}><option value="all">All dates</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="soon">Due soon</option><option value="undated">No due date</option></select>
     </label>
@@ -65,7 +65,7 @@ export default function TaskFilters({ filters, members = [], projects, onChange 
       </div>}
       <input aria-label="Search task titles" type="search" placeholder="Search tasks…" value={filters.search} onChange={(event) => onChange({ ...filters, search: event.target.value })} className={`${control} w-full text-[var(--text-h)]`} />
     </section>
-    <fieldset role="search" aria-label="Find tasks" className={`task-filters task-filters-desktop mb-4 hidden min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 disabled:opacity-50 sm:grid sm:p-2.5 ${projects ? '' : 'task-filters-with-priority'}`}>
+    <fieldset role="search" aria-label="Find tasks" className="task-filters task-filters-desktop mb-4 hidden min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 disabled:opacity-50 sm:grid sm:p-2.5">
       <FilterFields filters={filters} members={members} projects={projects} onChange={onChange} />
       <button type="button" disabled={!hasTaskFilters(filters)} onClick={() => onChange(EMPTY_FILTERS)} className={`${control} whitespace-nowrap disabled:opacity-40`}>Clear filters</button>
     </fieldset>

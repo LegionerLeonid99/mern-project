@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { STAGES, PRIORITIES, DELIVERABLES, TOOLS, PROMPT_OUTCOMES } = require('./validation');
+const { STAGES, PRIORITIES, DELIVERABLES, MAX_TOOL_NAME_LENGTH, PROMPT_OUTCOMES } = require('./validation');
 
 const taskSchema = new mongoose.Schema(
   {
@@ -17,7 +17,7 @@ const taskSchema = new mongoose.Schema(
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },
     context: { type: String, default: '' },
-    contextTool: { type: String, default: null },
+    contextTool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     contextUpdatedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'tasks' },
@@ -160,7 +160,7 @@ const taskPromptRecordSchema = new mongoose.Schema(
     authorId: { type: String, default: null },
     authorName: { type: String, required: true },
     briefing: { type: String, required: true, maxlength: 50000 },
-    tool: { type: String, enum: TOOLS, default: null },
+    tool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     outcome: { type: String, enum: PROMPT_OUTCOMES, default: null },
     note: { type: String, default: '', maxlength: 5000 },
     editedAt: { type: Date, default: null },
