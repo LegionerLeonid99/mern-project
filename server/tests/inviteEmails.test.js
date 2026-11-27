@@ -14,9 +14,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { EMAIL_PATTERN, MAX_INVITES, cleanInviteEmails } = require('../utils/inviteEmails');
+const { EMAIL_PATTERN, MAX_INVITES, cleanInviteEmails, cleanInvites } = require('../utils/inviteEmails');
 
 const OWNER = 'owner@test.com';
+const ROLES = ['member', 'designer', 'tester', 'project manager'];
 
 test('cleanInviteEmails: no list means no invites', () => {
   assert.deepEqual(cleanInviteEmails(undefined, OWNER), { emails: [] });
@@ -56,4 +57,23 @@ test('EMAIL_PATTERN: accepts normal emails and rejects broken ones', () => {
   for (const bad of ['a', 'a@b', '@b.co', 'a b@c.co', 'a@b@c.co']) {
     assert.equal(EMAIL_PATTERN.test(bad), false, bad);
   }
+});
+
+test('cleanInvites: plain emails get the default role, roles are trimmed and made lowercase', () => {
+  assert.deepEqual(cleanInvites(['A@Test.com'], OWNER, ROLES), { invites: [{ email: 'a@test.com', role: 'member' }] });
+  assert.deepEqual(cleanInvites([{ email: ' Anna@Test.com ', role: ' Designer ' }], OWNER, ROLES), {
+    invites: [{ email: 'anna@test.com', role: 'designer' }],
+  });
+});
+
+test('cleanInvites: a repeated email keeps the first role, and the creator is skipped', () => {
+  const list = [{ email: 'a@test.com', role: 'tester' }, { email: 'A@test.com', role: 'designer' }, OWNER];
+  assert.deepEqual(cleanInvites(list, OWNER, ROLES), { invites: [{ email: 'a@test.com', role: 'tester' }] });
+});
+
+test('cleanInvites: a role that is not allowed, a bad email or a non-list gives an error', () => {
+  assert.match(cleanInvites([{ email: 'a@test.com', role: 'owner' }], OWNER, ROLES).error, /owner/);
+  assert.match(cleanInvites(['nope'], OWNER, ROLES).error, /nope/);
+  assert.ok(cleanInvites('a@test.com', OWNER, ROLES).error);
+  assert.deepEqual(cleanInvites(undefined, OWNER, ROLES), { invites: [] });
 });

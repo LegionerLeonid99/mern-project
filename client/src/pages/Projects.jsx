@@ -282,8 +282,8 @@ export default function Projects() {
   };
 
   // Used by the popup. It throws on failure so the popup can show the message itself.
-  const handleInvite = async (id, email) => {
-    const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email }) });
+  const handleInvite = async (id, email, role) => {
+    const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email, role }) });
     setProjects((current) => current.map((p) => (p.id === id ? updated : p)));
     window.dispatchEvent(new Event('projectschange'));
   };
@@ -307,19 +307,20 @@ export default function Projects() {
   }
 
   return (
-    <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
+    <div className="projects-page mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
       <Breadcrumb trail={[{ label: 'Home', onClick: goHome }, { label: 'Projects' }]} />
 
       {/* Title on the left, the buttons on the right (like the Members page) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1>Projects</h1>
 
-        {/* Right side of the title row: Archived, Manage Projects and the main Create button */}
-        <div className="flex flex-wrap items-center gap-3">
+        {/* Right side of the title row: Archived, Manage Projects and the main Create button.
+            On a phone the group takes the whole width: Create on top, the two smaller buttons side by side under it. */}
+        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
           {/* A link, because it goes to another page. It looks like the button next to it. */}
           <a
             href="#archived"
-            className={`flex min-h-9 items-center whitespace-nowrap rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${focusRing}`}
+            className={`flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:flex-none ${focusRing}`}
           >
             Archived
           </a>
@@ -334,7 +335,7 @@ export default function Projects() {
               setSort('order');
             }}
             aria-pressed={managing}
-            className={`min-h-9 whitespace-nowrap rounded-md border px-4 hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${
+            className={`min-h-9 flex-1 whitespace-nowrap rounded-md border px-4 hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:flex-none ${
               managing
                 ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]' // lit up while manage mode is on
                 : 'border-[var(--border-strong)] text-[var(--text-h)]'
@@ -351,7 +352,7 @@ export default function Projects() {
               type="button"
               onClick={() => setShowCreate(true)}
               aria-haspopup="dialog"
-              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 ${focusRing}`}
+              className={`order-first flex min-h-9 w-full items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 sm:order-none sm:w-auto ${focusRing}`}
             >
               Create a New Project
               <PlusIcon />
@@ -360,8 +361,9 @@ export default function Projects() {
         </div>
       </div>
 
-      {/* Toolbar: the long search box with Show and Sort by (or a short hint while managing) */}
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+      {/* Toolbar: the long search box with Show and Sort by (or a short hint while managing).
+          On a phone: the search on its own line, then Show and Sort by side by side with their labels on top. */}
+      <div className="mt-5 grid gap-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2">
         {managing ? (
           <div className="text-xs text-[var(--text)]">
             <p>Drag the dots or use Up / Down to reorder.</p>
@@ -371,7 +373,7 @@ export default function Projects() {
           /* Search, Show and Sort by (hidden while managing, because reordering needs the full list) */
           projects.length > 0 && (
             <>
-              <div className="min-w-48 flex-1">
+              <div className="sm:min-w-48 sm:flex-1">
                 <label htmlFor="project-search" className="sr-only">Search projects by name</label>
                 <input
                   id="project-search"
@@ -382,21 +384,24 @@ export default function Projects() {
                   className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <label htmlFor="project-show">Show</label>
-                <select id="project-show" value={show} onChange={(event) => setShow(event.target.value)} className={selectClass}>
-                  {SHOW_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <label htmlFor="project-sort">Sort by</label>
-                <select id="project-sort" value={sort} onChange={(event) => setSort(event.target.value)} className={selectClass}>
-                  {SORT_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
+              {/* sm:contents makes this wrapper disappear on bigger screens, so the two dropdowns sit in the row as before */}
+              <div className="grid grid-cols-2 gap-3 sm:contents">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                  <label htmlFor="project-show">Show</label>
+                  <select id="project-show" value={show} onChange={(event) => setShow(event.target.value)} className={`${selectClass} w-full sm:w-auto`}>
+                    {SHOW_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                  <label htmlFor="project-sort">Sort by</label>
+                  <select id="project-sort" value={sort} onChange={(event) => setSort(event.target.value)} className={`${selectClass} w-full sm:w-auto`}>
+                    {SORT_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </>
           )
@@ -502,7 +507,7 @@ export default function Projects() {
                       onKeyDown={(event) => event.key === 'Escape' && setEditingId(null)}
                       maxLength={60}
                       autoFocus={editField === 'name'}
-                      className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+                      className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] sm:w-auto ${focusRing}`}
                     />
                     {/* w-full makes the description box take its own line under the name */}
                     <label htmlFor={`edit-description-${project.id}`} className="sr-only">New description for {project.name}</label>
