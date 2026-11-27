@@ -17,6 +17,10 @@ function date(value) {
   return Number.isNaN(parsed.getTime()) ? 'Unknown date' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(parsed);
 }
 
+function recordBriefing(record) {
+  return record?.briefing || record?.contextSnapshot || '';
+}
+
 export default function TaskPromptRecords({ projectId, taskId, briefing, tool, outcome, note, canEdit,
   onBriefingChange, onToolChange, onOutcomeChange, onNoteChange, onLatestRecord, onRequestTaskSave, contextClassName }) {
   const id = useId();
@@ -59,7 +63,7 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
 
   function startEdit(record) {
     setEditingId(record.id);
-    setEdit({ briefing: record.briefing, tool: record.tool || '', outcome: record.outcome || '', note: record.note || '' });
+    setEdit({ briefing: recordBriefing(record), tool: record.tool || '', outcome: record.outcome || '', note: record.note || '' });
     setDeletingId(null); setError('');
   }
 
@@ -142,7 +146,7 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
           <fieldset className="border-0 p-0"><legend>Outcome result (optional)</legend><div className="mt-1 flex gap-2">{OUTCOMES.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={edit.outcome === item.id} onClick={() => setEdit((current) => ({ ...current, outcome: current.outcome === item.id ? '' : item.id }))} className="inline-flex min-h-6 items-center rounded-md border bg-[var(--bg)] p-1 font-mono text-xs/4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]" style={edit.outcome === item.id ? { color: item.colour, borderColor: item.colour, background: `color-mix(in srgb, ${item.colour} 12%, transparent)` } : undefined}>{item.label}</button>)}</div></fieldset>
           <label className="block"><span className="sr-only">Outcome details</span><textarea rows={2} maxLength={5000} placeholder="Describe the outcome" value={edit.note} onChange={(event) => setEdit((current) => ({ ...current, note: event.target.value }))} className={fieldClass} /></label>
           <div className="flex gap-3"><button type="button" className={textActionClass} onClick={() => saveEdit(record.id)} disabled={pending === `edit-${record.id}`}>Save</button><button type="button" className={textActionClass} onClick={() => { setEditingId(null); setEdit(null); }}>Cancel</button></div>
-        </div> : <details><summary className="cursor-pointer text-[var(--text-h)]"><span className="font-medium">{record.briefing.split(/\r?\n/).find((line) => !line.trim().startsWith('#') && line.trim()) || 'AI briefing'}</span> · {record.tool || 'No tool'} · {date(record.createdAt)}</summary><div className="mt-3 space-y-2 whitespace-pre-wrap text-[var(--text)]"><p>{record.briefing}</p><p><strong>Outcome</strong><br />{OUTCOMES.find((item) => item.id === record.outcome)?.label || 'Not recorded'}</p>{record.note && <p>{record.note}</p>}<p>{record.authorName} · {date(record.createdAt)}</p></div></details>}
+        </div> : <details><summary className="cursor-pointer text-[var(--text-h)]"><span className="font-medium">{recordBriefing(record).split(/\r?\n/).find((line) => !line.trim().startsWith('#') && line.trim()) || 'AI briefing'}</span> · {record.tool || 'No tool'} · {date(record.createdAt)}</summary><div className="mt-3 space-y-2 whitespace-pre-wrap text-[var(--text)]"><p>{recordBriefing(record) || 'No briefing was saved.'}</p><p><strong>Outcome</strong><br />{OUTCOMES.find((item) => item.id === record.outcome)?.label || 'Not recorded'}</p>{record.note && <p>{record.note}</p>}<p>{record.authorName} · {date(record.createdAt)}</p></div></details>}
         {record.canEdit && editingId !== record.id && <div className="mt-3 flex gap-3"><button type="button" className={textActionClass} onClick={() => startEdit(record)}>Edit</button><button type="button" className={textActionClass} onClick={() => setDeletingId(record.id)}>Delete</button></div>}
         {deletingId === record.id && <div className="mt-3 flex items-center gap-3"><span>Delete this record?</span><button type="button" className={textActionClass} onClick={() => remove(record.id)} disabled={pending === `delete-${record.id}`}>Delete</button><button type="button" className={textActionClass} onClick={() => setDeletingId(null)}>Cancel</button></div>}
       </article>)}

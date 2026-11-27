@@ -427,6 +427,7 @@ function createKanbanRouter({
       authorId,
       authorName,
       briefing,
+      contextSnapshot,
       tool,
       outcome,
       note,
@@ -438,7 +439,7 @@ function createKanbanRouter({
     return {
       id: String(_id),
       authorName,
-      briefing,
+      briefing: briefing || contextSnapshot || '',
       tool,
       outcome,
       note: note || '',
