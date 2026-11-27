@@ -70,6 +70,22 @@ export function TaskPriority({ priority }) {
   );
 }
 
+export function TaskTypeBadge({ type }) {
+  return (
+    <span className={`kanban-badge shrink-0 ${
+      type === 'bug'
+        ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
+        : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
+    }`}>
+      <TaskType type={type} />
+    </span>
+  );
+}
+
+export function TaskDeadlineBadge({ state, label }) {
+  return <span className={`kanban-badge kanban-deadline-label kanban-deadline-${state} w-fit max-w-full`}>{label}</span>;
+}
+
 function findAssignee(members, assigneeUserId) {
   return findMemberByAssignee(members, assigneeUserId);
 }
@@ -348,15 +364,7 @@ export default function TaskCard({
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               <TaskPriority priority={task.priority} />
               <div className="flex shrink-0 items-center gap-0.5">
-                <span
-                  className={`kanban-badge shrink-0 ${
-                    task.type === 'bug'
-                      ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
-                      : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
-                  }`}
-                >
-                  <TaskType type={task.type} />
-                </span>
+                <TaskTypeBadge type={task.type} />
                 {canMove && desktopDrag && (
                   <button
                     type="button"
@@ -398,11 +406,7 @@ export default function TaskCard({
             )}
           </div>
         )}
-        {showDeadlineBadges && (
-          <span className="kanban-badge kanban-deadline-label w-fit max-w-full">
-            {dateLabel}
-          </span>
-        )}
+        {showDeadlineBadges && <TaskDeadlineBadge state={state} label={dateLabel} />}
         {copyStatus?.error && (
           <p role="alert" className="text-xs">
             {copyStatus.message}

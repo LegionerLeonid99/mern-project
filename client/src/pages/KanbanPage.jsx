@@ -2,11 +2,11 @@ import '../components/kanban/kanban.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import KanbanBoard, { KanbanColourKey } from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
-import { TaskPriority, TaskType } from '../components/kanban/TaskCard.jsx';
+import { TaskDeadlineBadge, TaskPriority, TaskTypeBadge } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import { canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
-import { dateParts, deadlineState, getDeadline } from '../utils/deadline.js';
+import { dateParts, deadlineState } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
 import { getSession } from '../api/auth.js';
 import { filterTasks, hasTaskFilters } from '../utils/taskFilters.js';
@@ -25,11 +25,12 @@ const filledButtonClass = 'kanban-primary kanban-filled-button';
 const MONTH_LABEL = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 const DATE_LABEL = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const deadlineTextClass = {
-  done: 'text-[var(--kanban-due-safe)]',
-  overdue: 'text-[var(--kanban-due-overdue)]',
-  today: 'text-[var(--kanban-due-warning)]',
-  soon: 'text-[var(--kanban-due-warning)]',
+const calendarDeadlineLabel = {
+  done: 'Completed',
+  overdue: 'Overdue',
+  today: 'Due today',
+  soon: 'Due soon',
+  none: 'No due date',
 };
 
 function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClose, canEdit = false }) {
@@ -809,7 +810,8 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
 }
 
 function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
-  const dueColor = deadlineTextClass[deadlineState(task, now)] ?? 'text-[var(--text)]';
+  const state = deadlineState(task, now);
+  const dueLabel = calendarDeadlineLabel[state];
   return (
     <button
       type="button"
@@ -818,7 +820,7 @@ function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
       className="flex w-full flex-col items-start gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-1.5 text-left [overflow-wrap:anywhere] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
     >
       <span className="flex flex-wrap items-center gap-1">
-        <TaskType type={task.type} />
+        <TaskTypeBadge type={task.type} />
         <TaskPriority priority={task.priority} />
       </span>
       <span className="w-full text-xs font-semibold text-[var(--text-h)]">{task.title}</span>
@@ -833,7 +835,7 @@ function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
           {assignee || 'Unassigned'}
         </span>
       )}
-      <span className={`w-full text-xs ${dueColor}`}>{getDeadline(task, now).label}</span>
+      {dueLabel && <TaskDeadlineBadge state={state} label={dueLabel} />}
     </button>
   );
 }

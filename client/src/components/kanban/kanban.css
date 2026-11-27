@@ -286,19 +286,19 @@
   border-color: var(--kanban-deadline-accent, var(--text-h));
   background: color-mix(in srgb, var(--kanban-deadline-accent, var(--text-h)) 12%, transparent);
 }
-.prototype-kanban .kanban-task-card.kanban-deadline-done .kanban-deadline-label {
+.prototype-kanban .kanban-deadline-label.kanban-deadline-done {
   --kanban-deadline-accent: var(--kanban-green);
 }
-.prototype-kanban .kanban-task-card.kanban-deadline-later .kanban-deadline-label {
+.prototype-kanban .kanban-deadline-label.kanban-deadline-later {
   --kanban-deadline-accent: var(--kanban-feature);
 }
-.prototype-kanban .kanban-task-card.kanban-deadline-overdue .kanban-deadline-label {
+.prototype-kanban .kanban-deadline-label.kanban-deadline-overdue {
   --kanban-deadline-accent: var(--kanban-bug);
 }
 .prototype-kanban .kanban-task-card:is(.kanban-deadline-today, .kanban-deadline-soon) {
   --kanban-card-stripe: var(--kanban-yellow);
 }
-.prototype-kanban .kanban-task-card:is(.kanban-deadline-today, .kanban-deadline-soon) .kanban-deadline-label {
+.prototype-kanban .kanban-deadline-label:is(.kanban-deadline-today, .kanban-deadline-soon) {
   --kanban-deadline-accent: var(--kanban-yellow);
 }
 
