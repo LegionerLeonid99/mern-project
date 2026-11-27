@@ -20,11 +20,20 @@ function readStoredProjectId() {
 
 function writeActiveProject(project) {
   if (!project) return;
+  const nextId = String(project.id);
+  const nextName = project.name || '';
+  let changed = false;
   try {
-    localStorage.setItem('activeProjectId', project.id);
-    localStorage.setItem('activeProjectName', project.name);
+    changed =
+      localStorage.getItem('activeProjectId') !== nextId ||
+      localStorage.getItem('activeProjectName') !== nextName;
+    localStorage.setItem('activeProjectId', nextId);
+    localStorage.setItem('activeProjectName', nextName);
   } catch {
     // ignore storage errors
+  }
+  if (changed) {
+    window.dispatchEvent(new Event('activeprojectchange'));
   }
 }
 

@@ -36,6 +36,8 @@ import {
     verifyAndSwitchAccount,
 } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import { initialsFor } from "../utils/assignees";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -98,23 +100,6 @@ const welcomeFeatures = [
 ];
 
 /**
- * Extract initials from a name or email for avatar display.
- * Used by recent-login cards to show user initials in the avatar circle.
- * @param {string} name - User's full name.
- * @param {string} email - User's email fallback.
- * @returns {string} 1-2 uppercase letters.
- */
-function getInitials(name, email) {
-    const parts = String(name || "")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return String(email || "U").slice(0, 2).toUpperCase();
-}
-
-/**
  * Format a last-login ISO timestamp into a human-readable relative string.
  * Used by recent-login cards to show "Active now", "2h ago", "Yesterday", etc.
  * @param {string} isoDate - ISO date string from the API (user.lastLoginAt).
@@ -133,21 +118,6 @@ function formatLastLogin(isoDate) {
     if (days === 1) return "Yesterday";
     if (days < 7) return `${days}d ago`;
     return new Date(isoDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-/**
- * Read the saved theme from localStorage or fall back to system preference.
- * Mirrors the same logic in Menu.jsx and Signup.jsx so theme stays consistent across pages.
- * @returns {"light"|"dark"}
- */
-function getInitialTheme() {
-    try {
-        const saved = localStorage.getItem("theme");
-        if (saved === "light" || saved === "dark") return saved;
-    } catch {
-        // ignore storage errors (private browsing, quota exceeded)
-    }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 /**
@@ -210,7 +180,8 @@ function Login() {
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
     const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
     const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
-    const [theme, setTheme] = useState(getInitialTheme);
+    const [prefs, updatePrefs] = usePreferences();
+    const theme = resolveEffectiveTheme(prefs.theme);
 
     // Auto-dismiss pop-in toast after 5 seconds.
     useEffect(() => {
@@ -263,18 +234,6 @@ function Login() {
             .catch(() => {});
         return () => controller.abort();
     }, []);
-
-    // Apply theme to document root and persist to localStorage.
-    // Runs on mount and whenever `theme` state changes.
-    // Sets `document.documentElement.dataset.theme` for CSS variable switching (light/dark).
-    useEffect(() => {
-        document.documentElement.dataset.theme = theme;
-        try {
-            localStorage.setItem("theme", theme);
-        } catch {
-            // ignore storage errors
-        }
-    }, [theme]);
 
     // Shared input class using CSS variables for theming (light/dark).
     // Uses --border-strong for border, --bg for background, --text-h for text, --accent for focus ring.
@@ -341,7 +300,7 @@ function Login() {
                         aria-hidden="true"
                         className={`mt-0.5 shrink-0 ${
                             toast.type === "error"
-                                ? "text-[light-dark(#b42318,#f87171)]"
+                                ? "text-[var(--danger)]"
                                 : "text-[var(--accent)]"
                         }`}
                     >
@@ -438,7 +397,7 @@ function Login() {
                     </a>
                     <button
                         type="button"
-                        onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                        onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
                         aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
@@ -538,7 +497,7 @@ function Login() {
                                             aria-hidden="true"
                                             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[11px] font-semibold text-[var(--accent)]"
                                         >
-                                            {getInitials(user.name, user.email)}
+                                            {initialsFor(user.name, "U", user.email)}
                                         </span>
                                         <span className="min-w-0 flex-1">
                                             <span className="block truncate text-xs font-medium text-[var(--text-h)]">
@@ -603,7 +562,7 @@ function Login() {
                                 htmlFor="login-email"
                                 className="mb-1.5 block text-sm font-medium text-[var(--text-h)]"
                             >
-                                Email or Cardiff username
+                                Email
                             </label>
                             <input
                                 id="login-email"

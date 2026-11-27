@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+    API_BASE,
     authHeaders,
     getRecentLogins,
     getSavedAccounts,
@@ -18,12 +19,6 @@ import { initialsFor } from "../utils/assignees";
 import { describeSessionMode } from "../utils/sessionStatus";
 import { recordProjectVisit } from "../utils/recentProjects";
 
-const API_BASE = (
-    import.meta.env.VITE_API_BASE_URL ||
-    import.meta.env.VITE_API_URL ||
-    "http://localhost:5001"
-).replace(/\/$/, "");
-
 // Context header for the content column (right of the sidebar).
 // Not a primary navigation bar: primary navigation lives in Menu.jsx. This bar
 // shows where the user is, what the page is for, a workspace search box (inline
@@ -39,13 +34,13 @@ const pageMeta = {
     prompts: { crumb: "Prompt Library", blurb: "Prompts and AI context saved on this project's tasks." },
     taskarchive: { crumb: "Task Archive", blurb: "Finished tasks hidden from this project's board." },
     allprompts: { crumb: "Prompt Library", blurb: "Prompts saved on the tasks of all your projects." },
-    kanban: { crumb: "Kanban Board", blurb: "Track tasks through each stage." },
+    kanban: { crumb: "Kanban Board", blurb: "Organise tasks across workflow stages." },
+    personalcalendar: { crumb: "Calendar", blurb: "Your assigned tasks and upcoming deadlines across projects." },
     members: { crumb: "Members", blurb: "Manage project members and their roles." },
     memberprofile: { crumb: "Member Profile", blurb: "View member details and assigned tasks." },
     invitations: { crumb: "Invitations", blurb: "Projects that have invited you to collaborate." },
     activity: { crumb: "Activity", blurb: "Everything that's happened across your projects." },
     tasksitems: { crumb: "Tasks Items", blurb: "Tasks currently on the board." },
-    tasksdone: { crumb: "Tasks Done", blurb: "Completed task history." },
     tasksdue: { crumb: "Tasks Due", blurb: "Scheduled task dates." },
     // SPRINT 4 - Personal profile settings page.
     myprofile: { crumb: "My Profile", blurb: "Manage your personal information and account settings." },
@@ -60,11 +55,11 @@ const baseSearchableItems = [
     { id: "taskarchive", label: "Task Archive", href: "#taskarchive", category: "Page", blurb: "Archived tasks of this project" },
     { id: "allprompts", label: "Prompt Library (all projects)", href: "#allprompts", category: "Page", blurb: "Prompts from all your projects" },
     { id: "kanban", label: "Kanban Board", href: "#kanban", category: "Board", blurb: "Drag tasks across To Do, In Progress, Review, Done" },
+    { id: "personalcalendar", label: "Calendar", href: "#personalcalendar", category: "Calendar", blurb: "Your assigned tasks and upcoming deadlines across projects" },
     { id: "members", label: "Members", href: "#members", category: "Team", blurb: "Manage project members and roles" },
     { id: "invitations", label: "Invitations", href: "#invitations", category: "Page", blurb: "Projects that have invited you to collaborate" },
     { id: "activity", label: "Activity", href: "#activity", category: "Page", blurb: "Everything that's happened across your projects" },
     { id: "tasksitems", label: "Tasks Items", href: "#tasksitems", category: "Board", blurb: "Tasks currently on the board" },
-    { id: "tasksdone", label: "Tasks Done", href: "#tasksdone", category: "Board", blurb: "Completed task history" },
     { id: "tasksdue", label: "Tasks Due", href: "#tasksdue", category: "Calendar", blurb: "Scheduled task dates" },
     // SPRINT 4 - Searchable personal profile settings.
     { id: "myprofile", label: "My Profile", href: "#myprofile", category: "Settings", blurb: "Manage personal information and profile picture" },
@@ -86,16 +81,6 @@ const menuItemClass =
 
 const focusRing =
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
-
-function getInitials(name, email) {
-    const parts = String(name || "")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return String(email || "U").slice(0, 2).toUpperCase();
-}
 
 /**
  * Presentational workspace search field shared by both responsive Header slots:
@@ -283,6 +268,10 @@ function Header({ page, currentUserRole }) {
     const toggleMobileNav = () => window.dispatchEvent(new Event("cm6311:mobilenavtoggle"));
 
     const loadSearchProjects = useCallback(async (signal) => {
+        if (!getSession()?.token) {
+            setDbProjects([]);
+            return;
+        }
         try {
             const response = await fetch(`${API_BASE}/api/projects`, {
                 headers: authHeaders(),
@@ -309,11 +298,15 @@ function Header({ page, currentUserRole }) {
     }, []);
 
     useEffect(() => {
-        const controller = new AbortController();
+        let controller = new AbortController();
         queueMicrotask(() => {
             if (!controller.signal.aborted) loadSearchProjects(controller.signal);
         });
-        const onRefresh = () => loadSearchProjects();
+        const onRefresh = () => {
+            controller.abort();
+            controller = new AbortController();
+            loadSearchProjects(controller.signal);
+        };
         window.addEventListener("projectschange", onRefresh);
         window.addEventListener("sessionchange", onRefresh);
         return () => {
@@ -404,7 +397,12 @@ function Header({ page, currentUserRole }) {
             controller?.abort();
             controller = new AbortController();
 
-            const projectId = localStorage.getItem("activeProjectId");
+            let projectId;
+            try {
+                projectId = localStorage.getItem("activeProjectId") || "";
+            } catch {
+                projectId = "";
+            }
             if (!projectId) {
                 setLoadedProjectRole("");
                 return;
@@ -858,8 +856,8 @@ function Header({ page, currentUserRole }) {
 
                     {profileOpen && (
                         <div
-                            role="menu"
-                            aria-label="Account options"
+                            role="dialog"
+                            aria-label="Account menu"
                             className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
                         >
                             {/* Top Identity Block */}
@@ -898,7 +896,6 @@ function Header({ page, currentUserRole }) {
                             <div className="border-b border-[var(--border)] py-1.5">
                                 <button
                                     type="button"
-                                    role="menuitem"
                                     aria-expanded={activePanel === "status"}
                                     onClick={() => setActivePanel((p) => (p === "status" ? null : "status"))}
                                     className={menuItemClass}
@@ -1005,7 +1002,6 @@ function Header({ page, currentUserRole }) {
 
                                 <button
                                     type="button"
-                                    role="menuitem"
                                     aria-expanded={activePanel === "switch"}
                                     onClick={() => {
                                         setSwitchError("");
@@ -1048,7 +1044,7 @@ function Header({ page, currentUserRole }) {
                                     return (
                                         <div className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5">
                                             {switchError && (
-                                                <p role="alert" className="text-[11px] font-medium text-[#b42318]">
+                                                <p role="alert" className="text-[11px] font-medium text-[var(--danger)]">
                                                     {switchError}
                                                 </p>
                                             )}
@@ -1072,7 +1068,7 @@ function Header({ page, currentUserRole }) {
                                                                         aria-hidden="true"
                                                                         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
                                                                     >
-                                                                        {getInitials(acct.user.name, acctEmail)}
+                                                                        {initialsFor(acct.user.name, "UN", acctEmail)}
                                                                     </span>
                                                                     <span className="min-w-0 flex-1">
                                                                         <span className="block truncate text-xs font-medium text-[var(--text-h)]">
@@ -1115,7 +1111,7 @@ function Header({ page, currentUserRole }) {
                                                                     aria-hidden="true"
                                                                     className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
                                                                 >
-                                                                    {getInitials(u.name, u.email)}
+                                                                    {initialsFor(u.name, "UN", u.email)}
                                                                 </span>
                                                                 <span className="min-w-0 flex-1">
                                                                     <span className="block truncate text-xs font-medium text-[var(--text-h)]">
@@ -1152,7 +1148,6 @@ function Header({ page, currentUserRole }) {
 
                                 <button
                                     type="button"
-                                    role="menuitem"
                                     onClick={() => navigateFromMenu("#preferences")}
                                     className={menuItemClass}
                                 >
@@ -1183,7 +1178,6 @@ function Header({ page, currentUserRole }) {
                             <div className="py-1.5">
                                 <button
                                     type="button"
-                                    role="menuitem"
                                     onClick={() => {
                                         setProfileOpen(false);
                                         setActivePanel(null);

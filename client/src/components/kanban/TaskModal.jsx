@@ -4,7 +4,6 @@ import useDialog from '../../utils/useKanbanDialog.js';
 import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadMilestones, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
-import { PENDING_OPEN_COMMENT_KEY } from '../../utils/taskLinks.js';
 
 function readableDate(value) {
   if (!value) return 'Not available';

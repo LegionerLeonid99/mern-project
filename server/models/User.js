@@ -121,7 +121,7 @@ const userSchema = new mongoose.Schema(
      * Added by c24059454 on 2026-11-18 (feat: single-use token password reset api)
      */
     resetPasswordToken: { type: String, select: false, default: null },
-    resetPasswordExpires: { type: Date, default: null },
+    resetPasswordExpires: { type: Date, select: false, default: null },
   },
   { timestamps: true } // adds createdAt and updatedAt for us
 );
@@ -135,6 +135,9 @@ const userSchema = new mongoose.Schema(
  * @returns {Promise<void>}
  */
 userSchema.methods.setPassword = async function setPassword(plainPassword) {
+  if (typeof plainPassword !== 'string' || !plainPassword) {
+    throw new TypeError('Password must be a non-empty string.');
+  }
   this.passwordHash = await bcrypt.hash(plainPassword, 10);
 };
 
@@ -155,6 +158,9 @@ userSchema.methods.checkPassword = function checkPassword(plainPassword) {
  * @returns {string} Hex-encoded SHA-256 hash
  */
 userSchema.statics.hashResetToken = function hashResetToken(rawToken) {
+  if (typeof rawToken !== 'string' || !rawToken) {
+    throw new TypeError('Reset token must be a non-empty string.');
+  }
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 };
 
@@ -204,7 +210,7 @@ userSchema.methods.toProfile = function toProfile() {
  * @param {Object} fields - { name, email, password }
  * @returns {string} Error message or empty string
  */
-userSchema.statics.checkSignupFields = function checkSignupFields({ name, email, password }) {
+userSchema.statics.checkSignupFields = function checkSignupFields({ name, email, password } = {}) {
   if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
     return 'Your name must be between 2 and 60 characters.';
   }

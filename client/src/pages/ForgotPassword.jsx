@@ -17,9 +17,10 @@
 // There is no email transport in this project, so the server returns the
 // single-use reset token and we render the reset link right on the card.
 // Forgot password page — created by c24059454 on 2026-11-18 (branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { forgotPassword, getSession } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Shared Tailwind class string for form inputs.
@@ -50,18 +51,6 @@ const iconProps = {
   strokeLinejoin: "round",
 };
 
-// Light/dark preference lives in localStorage and on <html data-theme>, exactly
-// like Login.jsx, Signup.jsx and Menu.jsx.
-function getInitialTheme() {
-  try {
-    const saved = localStorage.getItem("theme");
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
 /**
  * ForgotPassword component — bare authentication page rendered at route #forgot.
  * No sidebar, header, or footer (App.jsx strips chrome for auth routes).
@@ -82,19 +71,16 @@ function ForgotPassword() {
   const [sent, setSent] = useState(null);
   // Copied toast state for the "Copy link" button — shows "Copied ✓" for 2.5s.
   const [copied, setCopied] = useState(false);
-  // Light/dark toggle state — persisted to localStorage + <html data-theme> like Login/Signup.
-  const [theme, setTheme] = useState(getInitialTheme);
+  const copyTimerRef = useRef(null);
+  // Light/dark toggle state — unified with workspace preferences.
+  const [prefs, updatePrefs] = usePreferences();
+  const theme = resolveEffectiveTheme(prefs.theme);
 
-  // Apply theme to document root and persist to localStorage on every change
-  // (same effect as Login/Signup so the brand-row toggle behaves identically).
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem("theme", theme);
-    } catch {
-      // ignore storage errors
-    }
-  }, [theme]);
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   /**
    * Submit handler for the "Create reset link" form.
@@ -142,7 +128,11 @@ function ForgotPassword() {
     try {
       await navigator.clipboard.writeText(resetLink);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2500);
     } catch {
       setStatus("Your browser blocked clipboard access — select the token and copy it manually.");
     }
@@ -166,7 +156,7 @@ function ForgotPassword() {
         </a>
         <button
           type="button"
-          onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >

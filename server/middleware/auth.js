@@ -24,6 +24,7 @@
 
 const jwt = require('jsonwebtoken');
 const crypto = require('node:crypto');
+const mongoose = require('mongoose');
 
 // 30 days matches the "Remember for 30 days" tick box on the login page.
 const TOKEN_TTL = '30d';
@@ -101,11 +102,13 @@ function clearUserSession(user) {
 function validateActiveSessionForRequest(user, payload, req, opts = {}) {
   if (!isUserSessionActive(user, opts)) return false;
   if (!payload?.sid || payload.sid !== user.activeSessionId) return false;
+  const reqBrowserId = readBrowserId(req);
   if (payload.bh) {
-    const reqBrowserId = readBrowserId(req);
     if (!reqBrowserId) return false;
     const reqHash = hashBrowserId(reqBrowserId);
     if (reqHash !== payload.bh || reqHash !== user.activeSessionBrowserHash) return false;
+  } else if (reqBrowserId) {
+    return false;
   }
   return true;
 }
@@ -117,6 +120,9 @@ function validateActiveSessionForRequest(user, payload, req, opts = {}) {
  */
 function getJwtSecret() {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET must be set in production.');
+  }
   // No secret configured: use a development fallback so the app still works,
   // but warn so it gets fixed before any real deployment.
   if (!getJwtSecret.warned) {
@@ -192,17 +198,25 @@ const SESSION_SELECT =
 function attachUser(User) {
   return async function attachUserMiddleware(req, res, next) {
     const payload = tokenFromRequest(req);
-    if (payload) {
-      // Deleted account, bad id, or session revoked / used from another browser: req.user stays unset.
-      const user = await User.findById(payload.sub).select(SESSION_SELECT).lean();
-      if (user && validateActiveSessionForRequest(user, payload, req)) {
-        const safeUser = { ...user };
-        delete safeUser.activeSessionId;
-        delete safeUser.activeSessionBrowserHash;
-        delete safeUser.activeSessionExpiresAt;
-        delete safeUser.activeSessionBootId;
-        delete safeUser.activeSessionRemembered;
-        req.user = safeUser;
+    if (
+      payload &&
+      mongoose.connection.readyState === 1 &&
+      mongoose.isValidObjectId(payload.sub)
+    ) {
+      try {
+        // Deleted account, bad id, or session revoked / used from another browser: req.user stays unset.
+        const user = await User.findById(payload.sub).select(SESSION_SELECT).lean();
+        if (user && validateActiveSessionForRequest(user, payload, req)) {
+          const safeUser = { ...user };
+          delete safeUser.activeSessionId;
+          delete safeUser.activeSessionBrowserHash;
+          delete safeUser.activeSessionExpiresAt;
+          delete safeUser.activeSessionBootId;
+          delete safeUser.activeSessionRemembered;
+          req.user = safeUser;
+        }
+      } catch {
+        // Leave req.user unset if lookup fails so public routes still respond.
       }
     }
     next();
@@ -231,6 +245,8 @@ module.exports = {
   attachUser,
   requireAuth,
   BOOT_ID,
+  SESSION_SELECT,
+  getJwtSecret,
   hashBrowserId,
   readBrowserId,
   isUserSessionActive,

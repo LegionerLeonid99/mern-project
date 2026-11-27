@@ -1,3 +1,5 @@
+import { initialsFor as baseInitialsFor } from './assignees.js';
+
 export const STAGES = [
   { id: 'todo', label: 'To Do' },
   { id: 'in-progress', label: 'In Progress' },
@@ -10,6 +12,7 @@ const BRIEFING_HEADING = /^\s*#{1,6}\s.*$/gm;
 export function hasRealBriefing(value) {
   return typeof value === 'string' && value.replace(BRIEFING_HEADING, '').trim().length > 0;
 }
+export const hasLoggedContext = hasRealBriefing;
 export const DELIVERABLES = [
   { id: 'presentation', label: 'Presentation' },
   { id: 'demo', label: 'Demo' },
@@ -41,13 +44,7 @@ export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 export function initials(name) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  return baseInitialsFor(name, '');
 }
 export function emptyLinks(projectId) {
   return DELIVERABLES.map((item) => ({ ...item, projectId, type: item.id, links: [] }));
