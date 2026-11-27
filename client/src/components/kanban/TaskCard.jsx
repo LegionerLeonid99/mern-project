@@ -17,8 +17,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 */
 import { useEffect, useId, useRef, useState } from 'react';
-import { loadTaskComments } from '../../api/tasks.js';
+import { loadTaskComments, loadTaskPromptRecords } from '../../api/tasks.js';
 import { deadlineState, getDeadline } from '../../utils/deadline.js';
+import { canonicalAssigneeEmail, findMemberByAssignee, memberEmail } from '../../utils/kanban.js';
 import { initials, TASK_PRIORITIES, taskContextMarkdown } from '../../utils/kanban.js';
 
 // Lucide Bug and Sparkles icons (ISC license), rendered locally without a runtime dependency.
@@ -62,22 +63,31 @@ export function TaskPriority({ priority }) {
   const option = TASK_PRIORITIES.find(({ id }) => id === priority);
   if (!option) return null;
   return (
-    <span className={`kanban-priority-badge kanban-priority-${option.id} inline-flex shrink-0 rounded-md border p-1 font-mono text-xs`}>
+    <span className={`kanban-badge kanban-priority-badge kanban-priority-${option.id} shrink-0`}>
       <span className="sr-only">Priority: </span>
       {option.label}
     </span>
   );
 }
 
-function findAssignee(members, assigneeUserId) {
-  if (!assigneeUserId) return undefined;
-  const target = String(assigneeUserId);
-  return members.find(
-    (member) =>
-      String(member.id) === target ||
-      (member.userId && String(member.userId) === target) ||
-      (member.email && member.email === target),
+export function TaskTypeBadge({ type }) {
+  return (
+    <span className={`kanban-badge shrink-0 ${
+      type === 'bug'
+        ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
+        : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
+    }`}>
+      <TaskType type={type} />
+    </span>
   );
+}
+
+export function TaskDeadlineBadge({ state, label }) {
+  return <span className={`kanban-badge kanban-deadline-label kanban-deadline-${state} w-fit max-w-full`}>{label}</span>;
+}
+
+function findAssignee(members, assigneeUserId) {
+  return findMemberByAssignee(members, assigneeUserId);
 }
 
 function CardAssignee({ task, members, busy, canAssign, onAssign }) {
@@ -86,6 +96,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   const popover = useRef(null);
   const [open, setOpen] = useState(false);
   const assignee = findAssignee(members, task.assigneeUserId);
+  const selectedEmail = canonicalAssigneeEmail(task.assigneeUserId, members);
   const name = assignee?.name ?? (task.assigneeUserId ? 'Unavailable assignee' : 'Unassigned');
 
   useEffect(() => {
@@ -113,14 +124,14 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   function choose(value) {
     popover.current.hidePopover();
     trigger.current.focus({ preventScroll: true });
-    if (!busy && canAssign && onAssign && (task.assigneeUserId || '') !== value) {
+    if (!busy && canAssign && onAssign && selectedEmail !== value) {
       onAssign(task.id, value || null);
     }
   }
 
   if (!canAssign || !onAssign) {
     return (
-      <div className="flex min-w-0 items-center gap-2 border-l border-[var(--border)] px-3 text-sm text-[var(--text)]">
+      <div className="flex min-w-0 items-center gap-2 border-l border-[var(--border)] px-3 text-[13px] text-[var(--text)]">
         {assignee && (
           <span
             aria-hidden="true"
@@ -151,7 +162,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
         onClick={(event) => {
           if (busy && !open) event.preventDefault();
         }}
-        className="flex h-full w-full min-w-0 items-center gap-2 rounded-br-md px-3 text-left text-sm font-normal text-[var(--text)] hover:bg-[var(--accent-bg)] aria-disabled:opacity-50"
+        className="flex h-full w-full min-w-0 items-center gap-2 rounded-br-md px-3 text-left text-[13px] font-normal text-[var(--text)] hover:bg-[var(--accent-bg)] aria-disabled:opacity-50"
       >
         {assignee && (
           <span
@@ -174,19 +185,63 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
         onToggle={(event) => setOpen(event.newState === 'open')}
         className="fixed inset-auto m-0 max-h-[min(14rem,calc(100dvh-1rem))] w-52 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-lg"
       >
-        {[{ id: '', name: 'Unassigned' }, ...members].map(({ id: value, name: label }) => (
+        {[{ email: '', name: 'Unassigned' }, ...members].map((member) => {
+          const value = memberEmail(member);
+          const label = member.name;
+          return (
           <button
             key={value}
             type="button"
-            aria-current={(task.assigneeUserId || '') === value || undefined}
+            aria-current={selectedEmail === value || undefined}
             onClick={() => choose(value)}
-            className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--accent-bg)]"
+            className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-[13px] text-[var(--text)] hover:bg-[var(--accent-bg)]"
           >
             <span className="min-w-0 break-words">{label}</span>
-            {(task.assigneeUserId || '') === value && <span aria-hidden="true">✓</span>}
+            {selectedEmail === value && <span aria-hidden="true">✓</span>}
           </button>
-        ))}
+          );
+        })}
       </div>
+    </div>
+  );
+}
+
+function TaskDescription({ description }) {
+  const id = useId();
+  const textRef = useRef(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const text = textRef.current;
+    const observer = new ResizeObserver(() => {
+      const lineHeight = Number.parseFloat(window.getComputedStyle(text).lineHeight);
+      setOverflows(text.scrollHeight > Math.ceil(lineHeight * 3));
+    });
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [description]);
+
+  return (
+    <div className="min-w-0">
+      <p
+        id={id}
+        ref={textRef}
+        className={`text-[13px] leading-relaxed text-[var(--text)] sm:leading-normal ${expanded ? '' : 'line-clamp-3'}`}
+      >
+        {description}
+      </p>
+      {overflows && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={id}
+          className="relative z-[2] min-h-6 rounded-sm text-[13px] font-bold text-[var(--text)] hover:text-[var(--accent)]"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
     </div>
   );
 }
@@ -210,6 +265,8 @@ export default function TaskCard({
 }) {
   const copyPending = useRef(false);
   const [copyStatus, setCopyStatus] = useState(null);
+  const copied = Boolean(copyStatus && !copyStatus.pending && !copyStatus.error);
+  const [desktopDrag, setDesktopDrag] = useState(() => window.matchMedia('(min-width: 768px)').matches);
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
   const dateLabel = deadline.label;
@@ -217,6 +274,19 @@ export default function TaskCard({
   const assignmentOnly = !canEdit && canAssign;
   const readOnly = !canEdit && !canAssign && !canDelete && !canMove;
   const draggable = !busy && canMove;
+
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 768px)');
+    const updateDesktopDrag = (event) => setDesktopDrag(event.matches);
+    query.addEventListener('change', updateDesktopDrag);
+    return () => query.removeEventListener('change', updateDesktopDrag);
+  }, []);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = window.setTimeout(() => setCopyStatus(null), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
 
   const actionLabel = canEdit
     ? 'Edit task'
@@ -226,18 +296,22 @@ export default function TaskCard({
         ? 'Manage task'
         : 'View task';
 
-  const cursorClass = busy
-    ? 'cursor-wait'
-    : draggable
-      ? 'cursor-grab active:cursor-grabbing'
-      : 'cursor-pointer';
-
   function handleDragStart(event) {
     if (!draggable) {
       event.preventDefault();
       return;
     }
     onDragStart?.(event);
+    if (!event.defaultPrevented) {
+      const card = event.currentTarget.closest('article');
+      const bounds = card.getBoundingClientRect();
+      event.dataTransfer.setDragImage(card, event.clientX - bounds.left, event.clientY - bounds.top);
+    }
+  }
+
+  function handleCardDragStart(event) {
+    if (event.target.closest('.kanban-drag-handle')) return;
+    handleDragStart(event);
   }
 
   async function copyContext() {
@@ -247,18 +321,24 @@ export default function TaskCard({
     try {
       const clipboard = navigator.clipboard;
       if (!clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
-      const content = loadTaskComments(task.projectId, task.id).then(({ comments }) =>
-        taskContextMarkdown(task, comments),
-      );
+      const content = Promise.all([
+        loadTaskComments(task.projectId, task.id),
+        loadTaskPromptRecords(task.projectId, task.id),
+      ]).then(([{ comments }, { records }]) => {
+        if (!Array.isArray(comments) || !Array.isArray(records)) {
+          throw new Error('The server returned invalid task history.');
+        }
+        return taskContextMarkdown(task, { comments, records, members });
+      });
       if (typeof ClipboardItem === 'function' && clipboard.write) {
         const blob = content.then((markdown) => new Blob([markdown], { type: 'text/plain' }));
         await Promise.all([blob, clipboard.write([new ClipboardItem({ 'text/plain': blob })])]);
       } else {
         await clipboard.writeText(await content);
       }
-      setCopyStatus({ message: 'Context copied.' });
+      setCopyStatus({ message: 'Markdown copied.' });
     } catch (error) {
-      setCopyStatus({ error: true, message: `Could not copy context. ${error.message}` });
+      setCopyStatus({ error: true, message: `Could not copy Markdown. ${error.message}` });
     } finally {
       copyPending.current = false;
     }
@@ -266,33 +346,52 @@ export default function TaskCard({
 
   return (
     <article
-      draggable={draggable}
-      onDragStart={handleDragStart}
-      onDragEnd={onDragEnd}
       className={`kanban-task-card relative ${dragging ? 'opacity-50' : ''} min-w-0 rounded-lg border-[1.5px] [overflow-wrap:anywhere] ${
         showDeadlineBadges ? `kanban-deadline-${state}` : ''
       } ${task.type === 'bug' ? 'kanban-task-bug' : ''}`}
     >
-      <div className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs tabular-nums text-[var(--text)]">
-            {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
-          </span>
-          <div className="flex min-w-0 flex-wrap justify-end gap-2">
-            <TaskPriority priority={task.priority} />
-            <span
-              className={`inline-flex shrink-0 rounded-md border p-1 ${
-                task.type === 'bug'
-                  ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
-                  : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
-              }`}
-            >
-              <TaskType type={task.type} />
+      <div
+        draggable={desktopDrag && draggable}
+        onDragStart={handleCardDragStart}
+        onDragEnd={onDragEnd}
+        className="kanban-task-card-body relative grid gap-2 px-4 py-1.5 sm:gap-1.5 sm:px-3 sm:py-1"
+      >
+        <div className="grid gap-y-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs tabular-nums text-[var(--text)]">
+              {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
             </span>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+              <TaskPriority priority={task.priority} />
+              <div className="flex shrink-0 items-center gap-0.5">
+                <TaskTypeBadge type={task.type} />
+                {canMove && desktopDrag && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    draggable={draggable}
+                    onDragStart={handleDragStart}
+                    onClick={() => onEdit(task)}
+                    aria-label={`Move task: ${task.title}`}
+                    title="Drag to move, or click to change status"
+                    className="kanban-drag-handle relative z-[1] -mr-3.5 grid h-8 w-6 shrink-0 place-items-center rounded-sm text-[var(--text)] enabled:hover:text-[var(--accent)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    <svg aria-hidden="true" className="pointer-events-none size-4" viewBox="0 0 16 16" fill="currentColor">
+                      <circle cx="6" cy="3" r="1.3" />
+                      <circle cx="10" cy="3" r="1.3" />
+                      <circle cx="6" cy="8" r="1.3" />
+                      <circle cx="10" cy="8" r="1.3" />
+                      <circle cx="6" cy="13" r="1.3" />
+                      <circle cx="10" cy="13" r="1.3" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
+          <h4 className="m-0 text-sm font-semibold leading-snug">{task.title}</h4>
+          {task.description && <TaskDescription description={task.description} />}
         </div>
-        <h4 className="text-base font-semibold leading-snug">{task.title}</h4>
-        <p className="text-sm leading-relaxed text-[var(--text)]">{task.description}</p>
         {(assignmentOnly || readOnly) && (
           <div className="flex flex-wrap items-center gap-2">
             {assignmentOnly && (
@@ -307,11 +406,7 @@ export default function TaskCard({
             )}
           </div>
         )}
-        {showDeadlineBadges && (
-          <span className="kanban-deadline-label inline-flex w-fit max-w-full items-center rounded-md border p-1 font-mono text-xs">
-            {dateLabel}
-          </span>
-        )}
+        {showDeadlineBadges && <TaskDeadlineBadge state={state} label={dateLabel} />}
         {copyStatus?.error && (
           <p role="alert" className="text-xs">
             {copyStatus.message}
@@ -325,19 +420,19 @@ export default function TaskCard({
           }}
           aria-label={`${actionLabel}: ${task.title}`}
           title={`${actionLabel}: ${task.title}`}
-          className={`absolute inset-0 rounded-t-lg text-left ${cursorClass}`}
+          className="absolute inset-0 rounded-t-lg text-left enabled:cursor-pointer disabled:cursor-wait"
         >
           <span className="sr-only">{actionLabel}</span>
         </button>
       </div>
-      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] border-t border-[var(--border)]">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] border-t border-[var(--border)]">
         <button
           type="button"
           disabled={copyStatus?.pending}
           onClick={copyContext}
-          aria-label={`Copy context for ${task.title}`}
-          title="Copy context"
-          className="flex size-[3.25rem] items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
+          aria-label={`Copy Markdown for ${task.title}`}
+          title="Copy Markdown"
+          className="kanban-button kanban-button-square kanban-task-copy rounded-none rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
         >
           <svg
             aria-hidden="true"
@@ -350,8 +445,12 @@ export default function TaskCard({
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <rect x="8" y="8" width="12" height="12" rx="2" />
-            <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+            {copied ? <path d="m5 12 4 4L19 6" /> : (
+              <>
+                <rect x="8" y="8" width="12" height="12" rx="2" />
+                <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+              </>
+            )}
           </svg>
         </button>
         <CardAssignee task={task} members={members} busy={busy} canAssign={canAssign} onAssign={onAssign} />

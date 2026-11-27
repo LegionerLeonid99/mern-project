@@ -9,16 +9,20 @@
 
 // 1–2 uppercase letter monogram used by every avatar in the workspace
 // (same rule as getInitials in Menu.jsx / Login.jsx).
-export function initialsFor(name) {
-  if (!name || typeof name !== 'string') return 'UN';
+export function initialsFor(name, fallback = 'UN', email = '') {
+  const raw = typeof name === 'string' ? name.trim() : '';
+  if (!raw) {
+    const mail = typeof email === 'string' ? email.trim() : '';
+    return mail ? mail.slice(0, 2).toUpperCase() : fallback;
+  }
   return (
-    name
-      .trim()
+    raw
       .split(/\s+/)
       .map((part) => part[0])
+      .filter(Boolean)
       .slice(0, 2)
       .join('')
-      .toUpperCase() || 'UN'
+      .toUpperCase() || fallback
   );
 }
 

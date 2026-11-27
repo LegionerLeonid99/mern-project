@@ -40,7 +40,13 @@ export default function TaskArchive() {
   useEffect(() => {
     const refresh = () => setActive(readActiveProject());
     window.addEventListener('activeprojectchange', refresh);
-    return () => window.removeEventListener('activeprojectchange', refresh);
+    window.addEventListener('storage', refresh);
+    window.addEventListener('hashchange', refresh);
+    return () => {
+      window.removeEventListener('activeprojectchange', refresh);
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('hashchange', refresh);
+    };
   }, []);
 
   return <ArchivePage key={active.id} projectId={active.id} fallbackName={active.name} />;
@@ -121,7 +127,7 @@ function ArchivePage({ projectId, fallbackName }) {
       </div>
       {data && (
         <p className="project-meta">
-          Archiving hides the Done tasks from the Kanban board. Nothing is deleted, and Restore brings a task back.
+          Showing archived tasks for {projectName}. Archiving hides the Done tasks from the Kanban board. Nothing is deleted, and Restore brings a task back.
         </p>
       )}
 

@@ -3,26 +3,26 @@
 // invitations inbox — "projects someone has invited me to that I
 // haven't accepted or declined yet").
 
-import { authHeaders } from './auth';
-
-const API_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:5001'
-).replace(/\/$/, '');
+import { API_BASE, authHeaders } from './auth';
 
 async function api(path = '', options = {}) {
   let response;
   try {
-    response = await fetch(`${API_URL}/api/dashboard${path}`, {
+    response = await fetch(`${API_BASE}/api/dashboard${path}`, {
       ...options,
       headers: authHeaders({ 'Content-Type': 'application/json', ...options.headers }),
     });
-  } catch {
-    throw new Error('Could not reach the server. Is it running?');
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('Could not reach the server. Is it running?', { cause: error });
   }
-  const json = await response.json();
-  if (!json.ok) throw new Error(json.error);
+  let json;
+  try {
+    json = await response.json();
+  } catch {
+    throw new Error('The server returned an unexpected response.');
+  }
+  if (!response.ok || !json.ok) throw new Error(json.error || 'The request failed.');
   return json.data;
 }
 
@@ -35,6 +35,13 @@ export function fetchMyTaskStats() {
 // card and the #activity page (RecentActivity.jsx / Activity.jsx).
 export function fetchRecentActivity(limit = 30) {
   return api(`/activity?limit=${limit}`);
+}
+
+// GET /api/dashboard/mentions — backs ForYouSection.jsx's "Mentions" tab:
+// every task comment, across the signed-in user's own projects, whose
+// @-mention names them.
+export function fetchMentions(limit = 30) {
+  return api(`/mentions?limit=${limit}`);
 }
 
 // GET /api/dashboard/my-invitations
@@ -65,13 +72,19 @@ export async function cancelSentInvitation(projectId, email) {
   let response;
   try {
     response = await fetch(
-      `${API_URL}/api/projects/${encodeURIComponent(projectId)}/members/invites/${encodeURIComponent(email)}`,
+      `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/members/invites/${encodeURIComponent(email)}`,
       { method: 'DELETE', headers: authHeaders() }
     );
-  } catch {
-    throw new Error('Could not reach the server. Is it running?');
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('Could not reach the server. Is it running?', { cause: error });
   }
-  const json = await response.json();
-  if (!json.ok) throw new Error(json.error);
+  let json;
+  try {
+    json = await response.json();
+  } catch {
+    throw new Error('The server returned an unexpected response.');
+  }
+  if (!response.ok || !json.ok) throw new Error(json.error || 'The request failed.');
   return json.data;
 }

@@ -26,8 +26,7 @@ function Footer() {
                 keep min-h-9 (>=36px) tap targets and aria-labels for icon-only mode. */}
             <div className="flex items-center justify-between gap-2 px-4 py-2 sm:gap-3 sm:px-6 sm:py-3 md:px-8">
                 <p className="text-[13px] tabular-nums text-[var(--text)]">
-                    <span className="sm:hidden">© 2026 Group 10</span>
-                    <span className="hidden sm:inline">© 2026 CM6311 — Group 10</span>
+                    © 2026 KARDEX
                 </p>
 
                 <div className="flex items-center gap-1">

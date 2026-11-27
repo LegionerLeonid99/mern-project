@@ -5,7 +5,9 @@
 // It closes with Escape, the Close button, or a click on the dark background.
 
 import { useEffect, useState } from 'react';
+import RolePicker from './RolePicker';
 import useDialog from '../utils/useKanbanDialog.js'; // the team's hook: opens the dialog, locks the page scroll and gives the focus back
+import { roleLabel, rolesFor } from '../utils/projectRoles';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
@@ -15,8 +17,14 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
   const [visible, setVisible] = useState(false); // false -> true makes it fade in
   const [showInvite, setShowInvite] = useState(false);
   const [email, setEmail] = useState('');
+  const [role, setRole] = useState(''); // '' = no role chosen yet, it is required
   const [inviteError, setInviteError] = useState('');
   const [inviteMessage, setInviteMessage] = useState('');
+  const [sending, setSending] = useState(false); // true while the invite is on its way, so it cannot be sent twice
+
+  // Only people with the invite permission see the invite box (the server checks it again).
+  const canInvite = Boolean(project.permissions?.includes('invite_members'));
+  const roles = rolesFor(project.currentUserRole);
 
   // When the popup appears, start the fade-in.
   useEffect(() => {
@@ -28,12 +36,21 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
     event.preventDefault();
     setInviteError('');
     setInviteMessage('');
+    if (!role) {
+      setInviteError('Choose a role for this person.');
+      return;
+    }
+    if (sending) return;
+    setSending(true);
     try {
-      await onInvite(project.id, email);
-      setInviteMessage(`Invite saved for ${email.trim()}.`);
+      await onInvite(project.id, email, role);
+      setInviteMessage(`${email.trim()} invited as ${roleLabel(role)}. They can accept it on their Invitations page.`);
       setEmail('');
+      setRole(''); // the next person needs a role chosen too
     } catch (err) {
       setInviteError(err.message);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -75,11 +92,14 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
                 {member.name}
               </li>
             ))}
-            {project.invites.map((invite) => (
-              <li key={invite} className="col-span-2 break-all text-[var(--text)]" title={invite}>
-                {invite} (invited)
-              </li>
-            ))}
+            {project.invites.map((invite) => {
+              const detail = project.inviteDetails?.find((item) => item.email === invite);
+              return (
+                <li key={invite} className="col-span-2 break-all text-[var(--text)]" title={invite}>
+                  {invite} (invited{detail ? ` as ${roleLabel(detail.role)}` : ''})
+                </li>
+              );
+            })}
           </ul>
 
           <dl className="m-0 grid grid-cols-[auto_auto] gap-x-6 gap-y-2">
@@ -94,11 +114,11 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
 
         {/* Bottom part: invite and delete on the left, Enter on the right */}
         <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex max-w-[16rem] flex-col items-start gap-2">
-            {showInvite ? (
-              <form onSubmit={handleInviteSubmit} noValidate className="flex flex-col gap-2">
-                <label htmlFor={`invite-email-${project.id}`}>Invite Someone (email)</label>
-                <div className="flex gap-2">
+          <div className="flex w-full max-w-xs flex-col items-start gap-2">
+            {canInvite &&
+              (showInvite ? (
+                <form onSubmit={handleInviteSubmit} noValidate className="flex w-full flex-col gap-2">
+                  <label htmlFor={`invite-email-${project.id}`}>Invite Someone (email)</label>
                   <input
                     id={`invite-email-${project.id}`}
                     type="email"
@@ -109,33 +129,34 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
                     autoFocus
                     className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 ${focusRing}`}
                   />
+                  <RolePicker id={`invite-role-${project.id}`} value={role} onChange={setRole} roles={roles} />
+                  {inviteError && (
+                    <p id={`invite-error-${project.id}`} role="alert" className="m-0 text-xs text-[var(--danger)]">
+                      {inviteError}
+                    </p>
+                  )}
+                  {inviteMessage && (
+                    <p role="status" className="m-0 text-xs text-[var(--success)]">
+                      {inviteMessage}
+                    </p>
+                  )}
                   <button
                     type="submit"
-                    className={`min-h-9 rounded-md border border-[var(--border-strong)] px-3 ${focusRing}`}
+                    disabled={sending}
+                    className={`min-h-9 self-start rounded-md border border-[var(--border-strong)] px-4 hover:text-[var(--accent)] disabled:opacity-60 ${focusRing}`}
                   >
-                    Send
+                    {sending ? 'Inviting…' : 'Invite'}
                   </button>
-                </div>
-                {inviteError && (
-                  <p id={`invite-error-${project.id}`} role="alert" className="m-0 text-xs text-[var(--danger)]">
-                    {inviteError}
-                  </p>
-                )}
-                {inviteMessage && (
-                  <p role="status" className="m-0 text-xs text-[var(--success)]">
-                    {inviteMessage}
-                  </p>
-                )}
-              </form>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowInvite(true)}
-                className={`min-h-9 hover:text-[var(--accent)] ${focusRing}`}
-              >
-                Invite Someone
-              </button>
-            )}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowInvite(true)}
+                  className={`min-h-9 hover:text-[var(--accent)] ${focusRing}`}
+                >
+                  Invite Someone
+                </button>
+              ))}
 
             <p className="m-0 flex flex-col items-start">
               <button
@@ -169,7 +190,6 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
           <a href="#prompts" onClick={() => onEnter(project.id, false)} className={focusRing}>Prompt Library</a>
           <a href="#taskarchive" onClick={() => onEnter(project.id, false)} className={focusRing}>Archived tasks</a>
           <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Items</a>
-          <a href="#tasksdone" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Done</a>
         </nav>
       </div>
     </dialog>

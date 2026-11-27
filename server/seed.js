@@ -39,8 +39,7 @@ function minutesAgo(mins) {
 
 // --- Seed data --------------------------------------------------------------
 
-// The 9 demo accounts. `minsAgo` sets lastLoginAt: GET /api/auth/recent sorts by
-// it, so this list doubles as the "Recent logins" ordering on the Login page.
+// The 9 demo accounts. `minsAgo` sets an initial lastLoginAt timestamp.
 // Every account gets password 'password123' (see the backfill in seed()).
 const SEED_USERS = [
   { name: 'Daniil Osadcenco', email: 'c24059454@cardiff.ac.uk', minsAgo: 5 },

@@ -6,3 +6,4 @@ export const isMac =
 
 export const shortcutLabel = isMac ? "⌘K" : "Ctrl+K";
 export const shortcutAria = isMac ? "Meta+K" : "Control+K";
+export const DESKTOP_BREAKPOINT_QUERY = "(min-width: 1024px)";

@@ -7,6 +7,7 @@ const {
   deliverableLinks,
   milestoneFields,
   commentFields,
+  promptRecordFields,
 } = require('./validation');
 const { logActivity } = require('../utils/activityLog');
 
@@ -49,39 +50,41 @@ function findProjectMember(project, user) {
   );
 }
 
-// Collect all valid assignee identifiers belonging to the authenticated user within a project.
+// Collect email plus legacy userId identifiers belonging to the authenticated user.
 function assignmentKeys(project, user) {
   const member = findProjectMember(project, user);
   if (!member) return [];
   const userId = user._id ? String(user._id) : null;
-  const keys = [userId, member.userId && String(member.userId), user.email, member.email];
-  // Older Tasks Items records may store a unique member display name as the assignee.
-  if (member.name && project.members.filter(({ name }) => name === member.name).length === 1) {
-    keys.push(member.name);
-  }
+  const keys = [
+    userId,
+    member.userId && String(member.userId),
+    user.email,
+    user.email && user.email.trim().toLowerCase(),
+    member.email,
+    member.email && member.email.trim().toLowerCase(),
+  ];
   return [...new Set(keys.filter(Boolean))];
 }
 
-// Only allow assignments to registered members of this project (by userId, email, or unique legacy name).
-// Unassigned tasks (null) remain supported.
-function isValidAssignee(project, assigneeUserId) {
-  if (assigneeUserId === null) return true;
+// Resolve a project member userId/email to the canonical lowercase email stored on tasks.
+// Undefined means the value is not a project member. null remains unassigned.
+function canonicalAssignee(project, assigneeUserId) {
+  if (assigneeUserId === null) return null;
   const target = String(assigneeUserId).trim();
   const targetLower = target.toLowerCase();
-  return project.members.some(
+  const member = project.members.find(
     (member) =>
       (member.userId && String(member.userId) === target) ||
-      (member.email && member.email.trim().toLowerCase() === targetLower) ||
-      (member.name &&
-        member.name === target &&
-        project.members.filter(({ name }) => name === member.name).length === 1),
+      (member.email && member.email.trim().toLowerCase() === targetLower),
   );
+  return member?.email ? member.email.trim().toLowerCase() : undefined;
 }
 
 // Dependency injection lets the HTTP contract be tested without writing to the team's database.
 function createKanbanRouter({
   Task,
   TaskComment,
+  TaskPromptRecord,
   Deliverable,
   Milestone,
   Project = require('../models/Project'),
@@ -155,6 +158,13 @@ function createKanbanRouter({
     next();
   });
 
+  router.param('promptRecordId', (req, res, next, id) => {
+    if (!mongoose.isObjectIdOrHexString(id)) {
+      return res.status(400).json({ error: 'Invalid prompt record ID.' });
+    }
+    next();
+  });
+
   function membershipQuery(user) {
     return {
       $or: [
@@ -197,8 +207,9 @@ function createKanbanRouter({
           name: project.name,
           permissions: getPermissions(role),
           members: project.members.map(({ userId, email, name: memberName }) => ({
-            id: userId ? String(userId) : email,
-            email,
+            id: email.trim().toLowerCase(),
+            userId: userId ? String(userId) : '',
+            email: email.trim().toLowerCase(),
             name: memberName,
           })),
         };
@@ -232,11 +243,13 @@ function createKanbanRouter({
       if (!canAssign) {
         return forbidden(res, 'You do not have permission to change task assignments.');
       }
-      if (!isValidAssignee(project, fields.assigneeUserId)) {
+      const assigneeEmail = canonicalAssignee(project, fields.assigneeUserId);
+      if (assigneeEmail === undefined) {
         return res.status(400).json({
           error: 'The assignee must be a registered member of this project.',
         });
       }
+      fields.assigneeUserId = assigneeEmail;
     }
 
     const query = {
@@ -387,6 +400,141 @@ function createKanbanRouter({
     }
   });
 
+  async function loadPromptRecordTask(req, res, next) {
+    const task = await Task.findOne({
+      _id: req.params.taskId,
+      projectId: req.params.projectId,
+    }).lean();
+    if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
+    req.promptRecordScope = {
+      projectId: req.params.projectId,
+      taskId: req.params.taskId,
+    };
+    next();
+  }
+
+  function canCreatePromptRecords(req) {
+    return hasPermission(req.currentMember?.role, 'create_tasks');
+  }
+
+  function isProjectOwner(req) {
+    return req.currentMember?.role?.trim().toLowerCase() === 'owner';
+  }
+
+  function promptRecordResponse(record, req) {
+    const {
+      _id,
+      authorId,
+      authorName,
+      briefing,
+      contextSnapshot,
+      tool,
+      outcome,
+      note,
+      createdAt,
+      updatedAt,
+      editedAt,
+    } = record;
+    const mine = Boolean(authorId) && authorId === String(req.user._id);
+    return {
+      id: String(_id),
+      authorName,
+      briefing: briefing || contextSnapshot || '',
+      tool,
+      outcome,
+      note: note || '',
+      createdAt,
+      updatedAt,
+      editedAt,
+      mine,
+      canEdit: mine || isProjectOwner(req),
+    };
+  }
+
+  function editablePromptRecordQuery(req) {
+    return {
+      ...req.promptRecordScope,
+      _id: req.params.promptRecordId,
+      ...(isProjectOwner(req) ? {} : { authorId: String(req.user._id) }),
+    };
+  }
+
+  async function promptRecordsNewestFirst(scope) {
+    return TaskPromptRecord.find(scope).sort({ createdAt: -1, _id: -1 }).lean();
+  }
+
+  function samePromptRecord(record, fields) {
+    return Boolean(record) &&
+      record.briefing === fields.briefing &&
+      (record.tool || null) === (fields.tool || null) &&
+      (record.outcome || null) === (fields.outcome || null) &&
+      (record.note || '') === (fields.note || '');
+  }
+
+  async function syncTaskPromptMirror(scope) {
+    const [latest] = await promptRecordsNewestFirst(scope);
+    await Task.findOneAndUpdate(
+      { _id: scope.taskId, projectId: scope.projectId },
+      { $set: {
+        context: latest?.briefing || '',
+        contextTool: latest?.tool || null,
+        contextUpdatedAt: latest ? (latest.updatedAt || latest.createdAt || new Date()) : null,
+      } },
+      { new: false, runValidators: true },
+    );
+    return latest;
+  }
+
+  router
+    .route('/tasks/:taskId/prompt-records')
+    .all(requirePermission('view_tasks'), loadPromptRecordTask)
+    .get(async (req, res) => {
+      const records = await promptRecordsNewestFirst(req.promptRecordScope);
+      res.json({
+        records: records.map((record) => promptRecordResponse(record, req)),
+        canCreate: canCreatePromptRecords(req),
+      });
+    })
+    .post(async (req, res) => {
+      if (!canCreatePromptRecords(req)) {
+        return forbidden(res, 'You do not have permission to save prompt records.');
+      }
+      const fields = promptRecordFields(req.body);
+      const [latest] = await promptRecordsNewestFirst(req.promptRecordScope);
+      if (samePromptRecord(latest, fields)) {
+        return res.json(promptRecordResponse(latest, req));
+      }
+      const record = await TaskPromptRecord.create({
+        ...req.promptRecordScope,
+        ...fields,
+        authorId: String(req.user._id),
+        authorName: req.user.name,
+      });
+      await syncTaskPromptMirror(req.promptRecordScope);
+      res.status(201).json(promptRecordResponse(record, req));
+    });
+
+  router
+    .route('/tasks/:taskId/prompt-records/:promptRecordId')
+    .all(requirePermission('view_tasks'), loadPromptRecordTask)
+    .patch(async (req, res) => {
+      const fields = promptRecordFields(req.body, true);
+      const record = await TaskPromptRecord.findOneAndUpdate(
+        editablePromptRecordQuery(req),
+        { $set: { ...fields, editedAt: new Date() } },
+        { new: true, runValidators: true },
+      );
+      if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      await syncTaskPromptMirror(req.promptRecordScope);
+      res.json(promptRecordResponse(record, req));
+    })
+    .delete(async (req, res) => {
+      const record = await TaskPromptRecord.findOneAndDelete(editablePromptRecordQuery(req));
+      if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      await syncTaskPromptMirror(req.promptRecordScope);
+      res.status(204).end();
+    });
+
   // SPRINT 3 - All authorised project roles can view non-archived tasks.
   router.get('/tasks', requirePermission('view_tasks'), async (req, res) => {
     // $ne keeps older tasks visible when they have no archived field.
@@ -403,11 +551,13 @@ function createKanbanRouter({
       return forbidden(res, 'You do not have permission to assign tasks.');
     }
 
-    if (!isValidAssignee(req.project, fields.assigneeUserId)) {
+    const assigneeEmail = canonicalAssignee(req.project, fields.assigneeUserId);
+    if (assigneeEmail === undefined) {
       return res.status(400).json({
         error: 'The assignee must be a registered member of this project.',
       });
     }
+    fields.assigneeUserId = assigneeEmail;
 
     const now = new Date();
     const task = await Task.create({
@@ -443,6 +593,23 @@ function createKanbanRouter({
       return res.status(404).json({ error: 'Task not found in this project.' });
     }
 
+    if (fields.archived === true && previous.archived !== true && previous.status !== 'done') {
+      return res.status(400).json({ error: 'Only completed tasks can be archived.' });
+    }
+
+    if (Object.hasOwn(fields, 'assigneeUserId')) {
+      if (!canAssign) {
+        return forbidden(res, 'You do not have permission to change task assignments.');
+      }
+      const assigneeEmail = canonicalAssignee(req.project, fields.assigneeUserId);
+      if (assigneeEmail === undefined) {
+        return res.status(400).json({
+          error: 'The assignee must be a registered member of this project.',
+        });
+      }
+      fields.assigneeUserId = assigneeEmail;
+    }
+
     const viewerKeys = assignmentKeys(req.project, req.user);
     const previousAssignee =
       previous.assigneeUserId == null ? null : String(previous.assigneeUserId);
@@ -472,17 +639,6 @@ function createKanbanRouter({
 
     if (contentChanged && !canEditAll && !(canEditOwn && isAssignedToCurrentUser)) {
       return forbidden(res, 'You can only edit the content of tasks assigned to you.');
-    }
-
-    if (assignmentChanged) {
-      if (!canAssign) {
-        return forbidden(res, 'You do not have permission to change task assignments.');
-      }
-      if (!isValidAssignee(req.project, changedFields.assigneeUserId)) {
-        return res.status(400).json({
-          error: 'The assignee must be a registered member of this project.',
-        });
-      }
     }
 
     // If nothing changed (including repeated archive: true), return the existing task unchanged.
@@ -567,6 +723,11 @@ function createKanbanRouter({
       });
     }
 
+    await TaskPromptRecord.deleteMany({
+      projectId: req.params.projectId,
+      taskId: req.params.taskId,
+    });
+
     res.status(204).end();
   });
 
@@ -601,13 +762,46 @@ function createKanbanRouter({
   });
 
   // Milestones CRUD (protected by project membership and RBAC).
+  function milestoneReviewers(project) {
+    return project.members
+      .filter((member) => member.email?.trim() && hasPermission(member.role, 'create_tasks'))
+      .map((member) => ({ id: member.email.trim().toLowerCase(), name: member.name }));
+  }
+
+  function milestoneDefaults(milestone) {
+    return {
+      definitionOfDone: '',
+      requiresReview: true,
+      reviewerId: null,
+      reviewerNotes: '',
+      completedAt: null,
+      completedBy: null,
+      achievedTaskIds: [],
+      ...milestone,
+    };
+  }
+
+  function milestoneReview(req, milestone, reviewers) {
+    const actor = req.currentMember.email?.trim().toLowerCase();
+    const reviewer = reviewers.find(({ id }) => id === milestone.reviewerId) ?? null;
+    const allowed = Boolean(actor && canPerform(req, 'create_tasks') &&
+      (reviewer ? reviewer.id === actor : !milestone.requiresReview));
+    return { actor, reviewer, allowed };
+  }
+
+  function validateMilestoneReviewer(project, fields, reviewers) {
+    if (!fields.reviewerId) return true;
+    fields.reviewerId = canonicalAssignee(project, fields.reviewerId);
+    return reviewers.some(({ id }) => id === fields.reviewerId);
+  }
+
   async function milestoneTasks(projectId, ids) {
     if (!ids.length) return new Map();
     const tasks = await Task.find({ projectId, _id: { $in: ids } }).sort({ createdAt: 1 }).lean();
     return new Map(
-      tasks.map(({ _id, title, status, archived }) => [
+      tasks.map(({ _id, title, status, archived, dueDate, assigneeUserId }) => [
         String(_id),
-        { _id, title, status, archived: archived === true },
+        { _id, title, status, archived: archived === true, dueDate: dueDate ?? null, assigneeUserId: assigneeUserId ?? null },
       ]),
     );
   }
@@ -623,11 +817,25 @@ function createKanbanRouter({
     return tasks;
   }
 
-  function withLinkedTasks(milestone, tasks) {
+  function withLinkedTasks(req, record, tasks, reviewers) {
+    const milestone = milestoneDefaults(record);
     const linkedTasks = (milestone.taskIds ?? [])
       .map((id) => tasks.get(String(id)))
       .filter(Boolean);
-    return { ...milestone, taskIds: linkedTasks.map(({ _id }) => _id), linkedTasks };
+    const { reviewer, allowed } = milestoneReview(req, milestone, reviewers);
+    const complete = milestone.status === 'complete';
+    const missingTaskCount = (milestone.taskIds?.length ?? 0) - linkedTasks.length;
+    return {
+      ...milestone,
+      taskIds: linkedTasks.map(({ _id }) => _id),
+      linkedTasks,
+      missingTaskCount,
+      effectiveReviewer: reviewer,
+      canConfirm: allowed && !complete &&
+        missingTaskCount === 0 &&
+        linkedTasks.every(({ status }) => status === 'done'),
+      canWithdraw: allowed && complete,
+    };
   }
 
   router.get('/milestones', requirePermission('view_tasks'), async (req, res) => {
@@ -635,11 +843,16 @@ function createKanbanRouter({
     const milestones = await Milestone.find({ projectId }).sort({ createdAt: 1 }).lean();
     const ids = [...new Set(milestones.flatMap(({ taskIds = [] }) => taskIds.map(String)))];
     const tasks = await milestoneTasks(projectId, ids);
-    res.json(milestones.map((milestone) => withLinkedTasks(milestone, tasks)));
+    const reviewers = milestoneReviewers(req.project);
+    const items = milestones.map((milestone) => withLinkedTasks(req, milestone, tasks, reviewers));
+    res.json({ items, reviewers });
   });
 
   router.post('/milestones', requirePermission('create_tasks'), async (req, res) => {
     const fields = milestoneFields(req.body);
+    const reviewers = milestoneReviewers(req.project);
+    if (!validateMilestoneReviewer(req.project, fields, reviewers))
+      return res.status(400).json({ error: 'Choose a reviewer with milestone editing permission in this project.' });
     const tasks = await validateMilestoneLinks(req.params.projectId, fields);
     const milestone = await Milestone.create({
       ...fields,
@@ -647,26 +860,69 @@ function createKanbanRouter({
       status: 'incomplete',
     });
     const record = milestone.toObject?.() ?? milestone;
-    res.status(201).json(withLinkedTasks(record, tasks ?? new Map()));
+    res.status(201).json(withLinkedTasks(req, record, tasks ?? new Map(), reviewers));
   });
 
   router.put('/milestones/:milestoneId', requirePermission('create_tasks'), async (req, res) => {
     const fields = milestoneFields(req.body, true);
     const query = { _id: req.params.milestoneId, projectId: req.params.projectId };
-    const tasks = await validateMilestoneLinks(query.projectId, fields);
+    const previous = await Milestone.findOne(query).lean();
+    if (!previous) return res.status(404).json({ error: 'Milestone not found in this project.' });
+    const reviewers = milestoneReviewers(req.project);
+    if (!validateMilestoneReviewer(req.project, fields, reviewers))
+      return res.status(400).json({ error: 'Choose a reviewer with milestone editing permission in this project.' });
+
+    const tasks = await validateMilestoneLinks(query.projectId, fields) ??
+      await milestoneTasks(query.projectId, previous.taskIds ?? []);
+    if (fields.status) {
+      const { actor, reviewer, allowed } = milestoneReview(req, milestoneDefaults(previous), reviewers);
+      if (!allowed) {
+        return forbidden(res, reviewer
+          ? 'Only the assigned reviewer can confirm or withdraw this milestone.'
+          : 'Assign an eligible reviewer before confirming or withdrawing this milestone.');
+      }
+      if (fields.status === previous.status)
+        return res.status(400).json({ error: 'The milestone already has this confirmation status.' });
+      const confirming = fields.status === 'complete';
+      if (confirming && tasks.size !== (previous.taskIds?.length ?? 0)) {
+        return res.status(400).json({ error: 'Save the current linked task list before confirming. A linked task was removed.' });
+      }
+      if (confirming && [...tasks.values()].some(({ status }) => status !== 'done')) {
+        return res.status(400).json({ error: 'Ensure all linked tasks are Done before confirming.' });
+      }
+      Object.assign(fields, {
+        completedAt: confirming ? new Date() : null,
+        completedBy: confirming ? actor : null,
+        achievedTaskIds: confirming ? previous.taskIds ?? [] : [],
+        reviewerNotes: confirming ? fields.reviewerNotes : '',
+      });
+    }
     const milestone = await Milestone.findOneAndUpdate(
-      query,
+      { ...query, status: previous.status, updatedAt: previous.updatedAt ?? { $exists: false } },
       { $set: fields },
       { new: true, runValidators: true },
     );
-    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+    if (!milestone) return res.status(409).json({ error: 'This milestone changed. Refresh and try again.' });
     const record = milestone.toObject?.() ?? milestone;
-    res.json(
-      withLinkedTasks(
-        record,
-        tasks ?? (await milestoneTasks(query.projectId, record.taskIds ?? [])),
-      ),
+    res.json(withLinkedTasks(req, record, tasks, reviewers));
+  });
+
+  router.patch('/milestones/:milestoneId/tasks/:taskId', requirePermission('create_tasks'), async (req, res) => {
+    const { projectId, milestoneId, taskId } = req.params;
+    const { linked } = req.body ?? {};
+    if (typeof linked !== 'boolean') {
+      return res.status(400).json({ error: 'Linked must be true or false.' });
+    }
+    if (!(await Task.findOne({ projectId, _id: taskId }).lean())) {
+      return res.status(404).json({ error: 'Task not found in this project.' });
+    }
+    const milestone = await Milestone.findOneAndUpdate(
+      { projectId, _id: milestoneId },
+      linked ? { $addToSet: { taskIds: taskId } } : { $pull: { taskIds: taskId } },
+      { new: true, runValidators: true },
     );
+    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+    res.status(204).end();
   });
 
   router.delete(

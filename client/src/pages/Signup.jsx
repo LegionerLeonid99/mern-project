@@ -1,6 +1,6 @@
 /**
  * @file client/src/pages/Signup.jsx
- * @description Account creation page (hash route `#signup`). Same shell as Login: App.jsx hides Menu/Header/Footer for `login` and `signup` routes, so this page carries its own brand row and theme toggle. The form calls POST /api/auth/register and signs the new user straight in, redirecting to `#home` on success. No recent-logins section (new users have no history).
+ * @description Account creation page (hash route `#signup`). Same shell as Login: App.jsx hides Menu/Header/Footer for `login` and `signup` routes, so this page carries its own brand row and theme toggle. The form calls POST /api/auth/register and signs the new user straight in, redirecting to `#setup` on success. No recent-logins section (new users have no history).
  *
  * Fits in app: Hash route `#signup` (linked from Login "Create new account" button and "Add account" card). Uses `../api/auth` for `signUp` (POST /api/auth/register), `fetchOAuthProviders` (GET /api/auth/providers), `oauthStartUrl` (builds `/api/auth/:provider?mode=signup` redirect URL), `saveSession` (writes JWT to storage). Reads/writes `localStorage` for `theme`. Sets `document.documentElement.dataset.theme` for CSS variable switching. Client-side validation mirrors server rules in `server/models/User.js` (name ≥2 chars, valid email, password ≥8 chars, password confirmation match).
  *
@@ -22,6 +22,7 @@
 import { useEffect, useState } from "react";
 import { fetchOAuthProviders, getSession, oauthStartUrl, saveSession, signUp } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 const iconProps = {
     width: 16,
@@ -33,18 +34,6 @@ const iconProps = {
     strokeLinecap: "round",
     strokeLinejoin: "round",
 };
-
-// Light/dark preference lives in localStorage and on <html data-theme>, exactly
-// like Login.jsx and Menu.jsx.
-function getInitialTheme() {
-    try {
-        const saved = localStorage.getItem("theme");
-        if (saved === "light" || saved === "dark") return saved;
-    } catch {
-        // ignore storage errors
-    }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
 
 // Minimum rules that must match server/models/User.js so users get feedback
 // before the request runs. The server still re-checks everything.
@@ -81,7 +70,8 @@ function readOAuthErrorFromHash() {
  * - Displays field-level validation errors with aria-describedby and status messages in aria-live region.
  */
 function Signup() {
-    const [theme, setTheme] = useState(getInitialTheme);
+    const [prefs, updatePrefs] = usePreferences();
+    const theme = resolveEffectiveTheme(prefs.theme);
     const [fullName, setFullName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -112,24 +102,12 @@ function Signup() {
         return () => controller.abort();
     }, []);
 
-    // Apply theme to document root and persist to localStorage.
-    // Runs on mount and whenever `theme` state changes.
-    // Sets `document.documentElement.dataset.theme` for CSS variable switching (light/dark).
-    useEffect(() => {
-        document.documentElement.dataset.theme = theme;
-        try {
-            localStorage.setItem("theme", theme);
-        } catch {
-            // ignore storage errors
-        }
-    }, [theme]);
-
     // Shared input classes using CSS variables for theming (light/dark).
-    // inputClass: normal state. errorInputClass: red border (#b42318) for invalid fields.
+    // inputClass: normal state. errorInputClass: danger border for invalid fields.
     const inputClass =
         "min-h-9 w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
     const errorInputClass =
-        "min-h-9 w-full rounded-sm border border-[#b42318] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
+        "min-h-9 w-full rounded-sm border border-[var(--danger)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
     /**
      * Submit handler for the sign-up form.
@@ -169,7 +147,7 @@ function Signup() {
      */
     const fieldError = (key, id) =>
         errors[key] ? (
-            <p id={`${id}-error`} className="mt-1.5 text-xs font-medium text-[#b42318]">
+            <p id={`${id}-error`} className="mt-1.5 text-xs font-medium text-[var(--danger)]">
                 {errors[key]}
             </p>
         ) : null;
@@ -193,7 +171,7 @@ function Signup() {
                 </a>
                 <button
                     type="button"
-                    onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                    onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
                     aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
@@ -219,7 +197,7 @@ function Signup() {
                     Create your account
                 </h1>
                 <p className="mt-1 text-sm text-[var(--accent)]">
-                    Join KARDEX — the Kanban workspace for CM6311 Group 10 — in seconds.
+                    Join the KARDEX Kanban workspace in seconds.
                 </p>
             </div>
 
@@ -411,7 +389,7 @@ function Signup() {
                     aria-live="polite"
                     className="mt-4 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-center text-sm text-[var(--text-h)]"
                 >
-                    {status || "Your email and password are checked against the CM6311 API and saved in MongoDB."}
+                    {status || "Your email and password are checked against the KARDEX API and saved in MongoDB."}
                 </p>
             </div>
 

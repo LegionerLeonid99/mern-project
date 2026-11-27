@@ -15,6 +15,7 @@ export const DEFAULT_PREFERENCES = {
   defaultLandingPage: 'home',
   layoutWidth: 'fixed',
   cardDensity: 'comfortable',
+  sidebarCollapsed: false,
   showDeliverablesBanner: true,
   showWipLimits: true,
   showDeadlineBadges: true,
@@ -32,6 +33,10 @@ export const DEFAULT_PROFILE = {
   lastLoginAt: null,
   statusEmoji: '',
   statusText: '',
+
+  // SPRINT 4 - Additional personal profile information.
+  bio: '',
+  picture: '',
 };
 
 const VALID_THEMES = new Set(['light', 'dark', 'system']);
@@ -62,6 +67,7 @@ function sanitizePreferences(raw) {
   if (VALID_LANDING.has(raw.defaultLandingPage)) base.defaultLandingPage = raw.defaultLandingPage;
   if (VALID_WIDTH.has(raw.layoutWidth)) base.layoutWidth = raw.layoutWidth;
   if (VALID_DENSITY.has(raw.cardDensity)) base.cardDensity = raw.cardDensity;
+  if (typeof raw.sidebarCollapsed === 'boolean') base.sidebarCollapsed = raw.sidebarCollapsed;
   if (typeof raw.showDeliverablesBanner === 'boolean') base.showDeliverablesBanner = raw.showDeliverablesBanner;
   if (typeof raw.showWipLimits === 'boolean') base.showWipLimits = raw.showWipLimits;
   if (typeof raw.showDeadlineBadges === 'boolean') base.showDeadlineBadges = raw.showDeadlineBadges;
@@ -192,6 +198,11 @@ export function getUserProfile() {
               : base.handle,
           statusEmoji: typeof parsed.statusEmoji === 'string' ? parsed.statusEmoji : '',
           statusText: typeof parsed.statusText === 'string' ? parsed.statusText : '',
+
+          // SPRINT 4 - Read saved personal profile information.
+          bio: typeof parsed.bio === 'string' ? parsed.bio : '',
+          picture: typeof parsed.picture === 'string' ? parsed.picture : '',
+
           // Always reflect email and lastLoginAt from the active server session.
           email: base.email,
           lastLoginAt: base.lastLoginAt,
@@ -219,6 +230,11 @@ export function saveUserProfile(partial) {
         : fallbackHandle,
     statusEmoji: typeof merged.statusEmoji === 'string' ? merged.statusEmoji : '',
     statusText: typeof merged.statusText === 'string' ? merged.statusText.trim() : '',
+
+    // SPRINT 4 - Include personal profile information.
+    bio: typeof merged.bio === 'string' ? merged.bio.trim() : '',
+    picture: typeof merged.picture === 'string' ? merged.picture : '',
+
     email: identity?.email || '',
     lastLoginAt: identity?.lastLoginAt || null,
   };
@@ -231,6 +247,10 @@ export function saveUserProfile(partial) {
         handle: next.handle,
         statusEmoji: next.statusEmoji,
         statusText: next.statusText,
+
+        // SPRINT 4 - Cache personal profile information.
+        bio: next.bio,
+        picture: next.picture,
       }));
     } catch {
       // ignore storage errors

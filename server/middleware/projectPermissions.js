@@ -169,3 +169,10 @@ module.exports = {
   getPermissions,
   requirePermission,
 };
+
+module.exports = {
+  hasPermission,
+  getPermissions,
+  requirePermission,
+  ROLE_PERMISSIONS,
+};

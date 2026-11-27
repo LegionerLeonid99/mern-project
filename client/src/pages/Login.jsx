@@ -2,7 +2,7 @@
  * @file client/src/pages/Login.jsx
  * @description Sign-in page (hash route `#login`). Renders a two-column split layout on desktop (lg:grid-cols-2): left welcome/value-proposition panel (<aside>) and right compact sign-in column (<section>) with recent-login cards, email/password form, and OAuth buttons. No Menu/Header/Footer chrome — App.jsx strips shell on `login`/`signup` routes so the sign-in card owns the full viewport. Global keyboard shortcuts are also disabled on this route.
  *
- * Fits in app: Hash route `#login` (also reachable from Header avatar dropdown → Sign out → #login). Uses `../api/auth` for `signIn` (POST /api/auth/login), `fetchOAuthProviders` (GET /api/auth/providers), `fetchRecentUsers` (GET /api/auth/recent), `getSession` (reads JWT from localStorage/sessionStorage), `saveSession` (writes JWT to storage), `oauthStartUrl` (builds `/api/auth/:provider?mode=login` redirect URL). Reads/writes `localStorage` for `theme` and session token (via `saveSession`). Sets `document.documentElement.dataset.theme` for CSS variable switching. The page is self-contained: it fetches its own OAuth config and recent logins on mount.
+ * Fits in app: Hash route `#login` (also reachable from Header avatar dropdown → Sign out → #login). Uses `../api/auth` for `signIn` (POST /api/auth/login), `fetchOAuthProviders` (GET /api/auth/providers), `getRecentLogins` (client-only browser localStorage), `getSession` (reads JWT from localStorage/sessionStorage), `saveSession` (writes JWT to storage), `oauthStartUrl` (builds `/api/auth/:provider?mode=login` redirect URL). Reads/writes `localStorage` for `theme`, recent logins, and session token (via `saveSession`). Sets `document.documentElement.dataset.theme` for CSS variable switching.
  *
  * Authorship (from git history across all team branches):
  * Created by c24059454 on 2026-11-14 (origin branch BigD-Week1, commit "feat: initialise Kanban board SPA client and Express server with UI components and pages")
@@ -25,15 +25,19 @@
 import { useEffect, useRef, useState } from "react";
 import {
     fetchOAuthProviders,
-    fetchRecentUsers,
+    getRecentLogins,
     getSavedAccounts,
     getSession,
     oauthStartUrl,
+    removeRecentLogin,
+    removeSavedAccount,
     saveSession,
     signIn,
     verifyAndSwitchAccount,
 } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import { initialsFor } from "../utils/assignees";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -96,23 +100,6 @@ const welcomeFeatures = [
 ];
 
 /**
- * Extract initials from a name or email for avatar display.
- * Used by recent-login cards to show user initials in the avatar circle.
- * @param {string} name - User's full name.
- * @param {string} email - User's email fallback.
- * @returns {string} 1-2 uppercase letters.
- */
-function getInitials(name, email) {
-    const parts = String(name || "")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return String(email || "U").slice(0, 2).toUpperCase();
-}
-
-/**
  * Format a last-login ISO timestamp into a human-readable relative string.
  * Used by recent-login cards to show "Active now", "2h ago", "Yesterday", etc.
  * @param {string} isoDate - ISO date string from the API (user.lastLoginAt).
@@ -131,21 +118,6 @@ function formatLastLogin(isoDate) {
     if (days === 1) return "Yesterday";
     if (days < 7) return `${days}d ago`;
     return new Date(isoDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-/**
- * Read the saved theme from localStorage or fall back to system preference.
- * Mirrors the same logic in Menu.jsx and Signup.jsx so theme stays consistent across pages.
- * @returns {"light"|"dark"}
- */
-function getInitialTheme() {
-    try {
-        const saved = localStorage.getItem("theme");
-        if (saved === "light" || saved === "dark") return saved;
-    } catch {
-        // ignore storage errors (private browsing, quota exceeded)
-    }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 /**
@@ -168,13 +140,13 @@ function readEmailFromHash() {
 /**
  * Login page component.
  * - Checks for an existing session via `getSession()` (reads JWT from localStorage/sessionStorage).
- * - Fetches OAuth provider config (GitLab/GitHub) and recent logins on mount via useEffect.
+ * - Fetches OAuth provider config (GitLab/GitHub) on mount and reads client-only recent logins from browser storage.
  * - Handles email/password sign-in via `signIn()`, saves session with `saveSession()`.
  * - Manages theme toggle persisted to localStorage and `<html data-theme>`.
- * - Renders recent-login cards that prefill email and focus password input.
+ * - Renders recent-login cards from this browser that prefill email and focus password input.
  * - Provides "Forgot password?" link to `#forgot` route.
  * - Renders OAuth buttons that redirect to `/api/auth/:provider?mode=login`.
- * - Displays status messages (errors, success) in an aria-live region.
+ * - Displays pop-in toast notifications (errors, success, info) in an aria-live region.
  */
 function Login() {
     // Check for existing session or prefilled ?email=... switch-account target on initial render.
@@ -185,24 +157,38 @@ function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
-    // Initial status: show OAuth error or ?email= switch prompt if present, else session state or welcome.
-    const [status, setStatus] = useState(() => {
+    const toastIdRef = useRef(1);
+    // Initial toast: surface OAuth error or ?email= switch prompt if present; otherwise stay hidden.
+    const [toast, setToast] = useState(() => {
         const oauthError = readOAuthErrorFromHash();
-        if (oauthError) return oauthError;
+        if (oauthError) return { id: 1, message: oauthError, type: "error" };
         if (initialPrefillEmail) {
-            return `Enter the password for ${initialPrefillEmail} to switch accounts.`;
+            return {
+                id: 1,
+                message: `Enter the password for ${initialPrefillEmail} to switch accounts.`,
+                type: "info",
+            };
         }
-        return existingSession?.user
-            ? `You are already signed in as ${existingSession.user.name}. Sign in again to switch accounts.`
-            : "Sign in with your CM6311 account, or create a new one below.";
+        return null;
     });
+    const showToast = (message, type = "info") => {
+        toastIdRef.current += 1;
+        setToast({ id: toastIdRef.current, message, type });
+    };
     const [providers, setProviders] = useState(null);
-    const [recentUsers, setRecentUsers] = useState([]);
+    const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(3));
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
-    const [loadingRecent, setLoadingRecent] = useState(true);
     const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
     const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
-    const [theme, setTheme] = useState(getInitialTheme);
+    const [prefs, updatePrefs] = usePreferences();
+    const theme = resolveEffectiveTheme(prefs.theme);
+
+    // Auto-dismiss pop-in toast after 5 seconds.
+    useEffect(() => {
+        if (!toast) return undefined;
+        const timer = setTimeout(() => setToast(null), 5000);
+        return () => clearTimeout(timer);
+    }, [toast]);
 
     // Clear OAuth error / email query params from hash on mount so they don't persist on refresh,
     // and focus the password input immediately when routed via #login?email=...
@@ -216,16 +202,24 @@ function Login() {
     }, []);
 
     useEffect(() => {
-        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const syncAccounts = () => {
+            setSavedAccounts(getSavedAccounts());
+            setRecentUsers(getRecentLogins(3));
+        };
         const onStorage = (e) => {
-            if (!e.key || e.key === "g10.session" || e.key === "g10.savedAccounts") {
-                syncSaved();
+            if (
+                !e.key ||
+                e.key === "g10.session" ||
+                e.key === "g10.savedAccounts" ||
+                e.key === "g10.recentLogins"
+            ) {
+                syncAccounts();
             }
         };
-        window.addEventListener("sessionchange", syncSaved);
+        window.addEventListener("sessionchange", syncAccounts);
         window.addEventListener("storage", onStorage);
         return () => {
-            window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("sessionchange", syncAccounts);
             window.removeEventListener("storage", onStorage);
         };
     }, []);
@@ -237,38 +231,9 @@ function Login() {
         const controller = new AbortController();
         fetchOAuthProviders({ signal: controller.signal })
             .then((data) => setProviders(data))
-            .catch(() => {});
+            .catch(() => { });
         return () => controller.abort();
     }, []);
-
-    // Fetch recent logins from GET /api/auth/recent (limit 3).
-    // Shows skeleton loaders while fetching; on error, shows empty state (no recent users).
-    // Uses AbortController for cleanup. Sets loadingRecent=false in finally block.
-    // Added by c24059454, 2026-11-18 (live recent logins on login page)
-    useEffect(() => {
-        const controller = new AbortController();
-        fetchRecentUsers({ limit: 3, signal: controller.signal })
-            .then((users) => setRecentUsers(users))
-            .catch((err) => {
-                if (err.name !== "AbortError") setRecentUsers([]);
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) setLoadingRecent(false);
-            });
-        return () => controller.abort();
-    }, []);
-
-    // Apply theme to document root and persist to localStorage.
-    // Runs on mount and whenever `theme` state changes.
-    // Sets `document.documentElement.dataset.theme` for CSS variable switching (light/dark).
-    useEffect(() => {
-        document.documentElement.dataset.theme = theme;
-        try {
-            localStorage.setItem("theme", theme);
-        } catch {
-            // ignore storage errors
-        }
-    }, [theme]);
 
     // Shared input class using CSS variables for theming (light/dark).
     // Uses --border-strong for border, --bg for background, --text-h for text, --accent for focus ring.
@@ -286,14 +251,14 @@ function Login() {
     const submitSignIn = async (e) => {
         e.preventDefault();
         setBusy(true);
-        setStatus("Signing in…");
+        setToast(null);
         try {
             const { user, token } = await signIn({ email: email.trim(), password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
-            setStatus(`Signed in as ${user.name}. Opening home…`);
-            window.location.hash = "#home";
+            showToast(`Signed in as ${user.name}. Opening home…`, "success");
+            window.location.assign("#home");
         } catch (error) {
-            setStatus(error.message || "Sign-in failed. Please try again.");
+            showToast(error.message || "Sign-in failed. Please try again.", "error");
         } finally {
             setBusy(false);
         }
@@ -312,6 +277,57 @@ function Login() {
 
     return (
         <div className="grid w-full flex-1 items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
+            {toast && (
+                <div
+                    key={toast.id}
+                    role={toast.type === "error" ? "alert" : "status"}
+                    aria-live={toast.type === "error" ? "assertive" : "polite"}
+                    className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${toast.type === "error"
+                        ? "border-[#b42318]/50 border-l-4 border-l-[#b42318]"
+                        : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
+                        }`}
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        width={18}
+                        height={18}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        className={`mt-0.5 shrink-0 ${toast.type === "error"
+                            ? "text-[var(--danger)]"
+                            : "text-[var(--accent)]"
+                            }`}
+                    >
+                        {toast.type === "error" ? (
+                            <>
+                                <circle cx="12" cy="12" r="10" />
+                                <line x1="12" y1="8" x2="12" y2="12" />
+                                <line x1="12" y1="16" x2="12.01" y2="16" />
+                            </>
+                        ) : (
+                            <>
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="m9 12 2 2 4-4" />
+                            </>
+                        )}
+                    </svg>
+                    <p className="m-0 flex-1 text-xs leading-relaxed font-medium text-[var(--text-h)]">
+                        {toast.message}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => setToast(null)}
+                        aria-label="Dismiss notification"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-base leading-none text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
             {/* ---- Section: Left welcome & value-proposition panel (AnchorFlow reference) ----
                 Desktop-only: hidden below lg so mobile users land straight on the sign-in
                 section, which already carries its own KARDEX logo. */}
@@ -358,7 +374,7 @@ function Login() {
                 </div>
 
                 <p className="text-xs text-[var(--text)]">
-                    A Kanban tracker &amp; project task manager for CM6311 — Group 10.
+                    A Kanban tracker &amp; project task manager for KARDEX
                 </p>
             </aside>
 
@@ -379,7 +395,7 @@ function Login() {
                     </a>
                     <button
                         type="button"
-                        onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                        onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
                         aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
@@ -405,95 +421,107 @@ function Login() {
                         Welcome back
                     </h1>
                     <p className="mt-1 text-sm text-[var(--accent)]">
-                        Sign in to CM6311 — Group 10 Kanban workspace.
+                        Sign in to your KARDEX Kanban workspace.
                     </p>
                 </div>
 
-                {/* ---- Section: Minimalistic cards for recent logins from the database ---- */}
+                {/* ---- Section: Minimalistic cards for recent logins stored on this browser ---- */}
                 <div>
                     <h2 className="!m-0 !text-xs !font-semibold uppercase !tracking-wide text-[var(--text)]">
                         Recent logins
                     </h2>
                     <ul
                         className="m-0 mt-2 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4"
-                        aria-label="Recent logins"
+                        aria-label="Recent logins on this browser"
                     >
-                        {loadingRecent
-                            ? [0, 1, 2].map((slot) => (
-                                  <li
-                                      key={slot}
-                                      aria-hidden="true"
-                                      className="h-11 animate-pulse rounded-md border border-[var(--border)] bg-[var(--code-bg)]"
-                                  />
-                              ))
-                            : recentUsers.map((user) => {
-                                  const isSelected = email.trim().toLowerCase() === user.email.toLowerCase();
-                                  const isSavedSession = savedAccounts.some(
-                                      (acct) => acct.user?.email?.toLowerCase() === user.email.toLowerCase()
-                                  );
-                                  const handleRecentClick = async () => {
-                                      if (!isSavedSession) {
-                                          setEmail(user.email);
-                                          setStatus(`Selected ${user.name}. Enter your password to sign in.`);
-                                          passwordInputRef.current?.focus();
-                                          return;
-                                      }
-                                      setBusy(true);
-                                      setStatus(`Switching to ${user.name}…`);
-                                      try {
-                                          const result = await verifyAndSwitchAccount(user.email);
-                                          if (result.ok) {
-                                              setStatus(`Switched to ${result.user.name}. Opening home…`);
-                                              window.location.hash = "#home";
-                                              return;
-                                          }
-                                          setEmail(user.email);
-                                          setStatus("That session expired. Enter your password to sign in.");
-                                          passwordInputRef.current?.focus();
-                                      } catch {
-                                          setEmail(user.email);
-                                          setStatus(`Selected ${user.name}. Enter your password to sign in.`);
-                                          passwordInputRef.current?.focus();
-                                      } finally {
-                                          setBusy(false);
-                                      }
-                                  };
-                                  return (
-                                      <li key={user.id}>
-                                          <button
-                                              type="button"
-                                              disabled={busy}
-                                              aria-pressed={isSelected}
-                                              title={`${user.name} (${user.email})`}
-                                              onClick={handleRecentClick}
-                                              className={`flex min-h-11 w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60 ${
-                                                  isSelected
-                                                      ? "border-[var(--accent)] bg-[var(--accent-bg)]"
-                                                      : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
-                                              }`}
-                                          >
-                                              <span
-                                                  aria-hidden="true"
-                                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[11px] font-semibold text-[var(--accent)]"
-                                              >
-                                                  {getInitials(user.name, user.email)}
-                                              </span>
-                                              <span className="min-w-0 flex-1">
-                                                  <span className="block truncate text-xs font-medium text-[var(--text-h)]">
-                                                      {user.name}
-                                                  </span>
-                                                  <span className="block truncate text-[11px] text-[var(--text)]">
-                                                      {isSavedSession ? (
-                                                          <span className="font-medium text-[var(--accent)]">Signed in</span>
-                                                      ) : (
-                                                          formatLastLogin(user.lastLoginAt)
-                                                      )}
-                                                  </span>
-                                              </span>
-                                          </button>
-                                      </li>
-                                  );
-                              })}
+                        {recentUsers.map((user) => {
+                            const isSelected = email.trim().toLowerCase() === user.email.toLowerCase();
+                            const isSavedSession = savedAccounts.some(
+                                (acct) => acct.user?.email?.toLowerCase() === user.email.toLowerCase()
+                            );
+                            const handleRecentClick = async () => {
+                                if (!isSavedSession) {
+                                    setEmail(user.email);
+                                    showToast(`Selected ${user.name}. Enter your password to sign in.`, "info");
+                                    passwordInputRef.current?.focus();
+                                    return;
+                                }
+                                setBusy(true);
+                                setToast(null);
+                                try {
+                                    const result = await verifyAndSwitchAccount(user.email);
+                                    if (result.ok) {
+                                        showToast(`Switched to ${result.user.name}. Opening home…`, "success");
+                                        window.location.hash = "#home";
+                                        return;
+                                    }
+                                    setEmail(user.email);
+                                    showToast("That session expired. Enter your password to sign in.", "error");
+                                    passwordInputRef.current?.focus();
+                                } catch {
+                                    setEmail(user.email);
+                                    showToast(`Selected ${user.name}. Enter your password to sign in.`, "info");
+                                    passwordInputRef.current?.focus();
+                                } finally {
+                                    setBusy(false);
+                                }
+                            };
+                            const handleRemoveRecent = () => {
+                                if (isSavedSession) {
+                                    removeSavedAccount(user.email);
+                                } else {
+                                    removeRecentLogin(user.email);
+                                }
+                                if (isSelected) {
+                                    setEmail("");
+                                }
+                                showToast(`Removed ${user.name} from recent logins on this browser.`, "info");
+                            };
+                            return (
+                                <li key={user.email} className="relative">
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        aria-pressed={isSelected}
+                                        title={`${user.name} (${user.email})`}
+                                        onClick={handleRecentClick}
+                                        className={`flex min-h-11 w-full items-center gap-2 rounded-md border py-2 pr-7 pl-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60 ${isSelected
+                                            ? "border-[var(--accent)] bg-[var(--accent-bg)]"
+                                            : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
+                                            }`}
+                                    >
+                                        <span
+                                            aria-hidden="true"
+                                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[11px] font-semibold text-[var(--accent)]"
+                                        >
+                                            {initialsFor(user.name, "U", user.email)}
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                {user.name}
+                                            </span>
+                                            <span className="block truncate text-[11px] text-[var(--text)]">
+                                                {isSavedSession ? (
+                                                    <span className="font-medium text-[var(--accent)]">Signed in</span>
+                                                ) : (
+                                                    formatLastLogin(user.lastLoginAt)
+                                                )}
+                                            </span>
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={handleRemoveRecent}
+                                        aria-label={`Remove ${user.name} from recent logins on this browser`}
+                                        title="Remove from this browser"
+                                        className="absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-sm text-xs text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50"
+                                    >
+                                        ×
+                                    </button>
+                                </li>
+                            );
+                        })}
                         <li>
                             <a
                                 href="#signup"
@@ -506,6 +534,11 @@ function Login() {
                             </a>
                         </li>
                     </ul>
+                    {recentUsers.length === 0 && (
+                        <p className="mt-1.5 text-xs text-[var(--text)]">
+                            Accounts you sign in with on this browser appear here.
+                        </p>
+                    )}
                 </div>
 
                 {/* Divider between recent-login cards and manual entry. */}
@@ -526,7 +559,7 @@ function Login() {
                                 htmlFor="login-email"
                                 className="mb-1.5 block text-sm font-medium text-[var(--text-h)]"
                             >
-                                Email or Cardiff username
+                                Email
                             </label>
                             <input
                                 id="login-email"
@@ -670,14 +703,6 @@ function Login() {
                             );
                         })}
                     </div>
-
-                    <p
-                        role="status"
-                        aria-live="polite"
-                        className="mt-4 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-center text-sm text-[var(--text-h)]"
-                    >
-                        {status}
-                    </p>
                 </div>
 
                 {/* Fine print (reference: legal line at the bottom). */}

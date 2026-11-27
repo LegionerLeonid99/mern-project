@@ -25,6 +25,8 @@ const crypto = require('crypto');
 // TTLs for in-memory stores (milliseconds).
 const STATE_TTL_MS = 10 * 60 * 1000;      // 10 minutes — state token for OAuth CSRF protection
 const EXCHANGE_TTL_MS = 2 * 60 * 1000;    // 2 minutes — exchange code returned to client
+const MAX_OAUTH_ENTRIES = 1000;
+const OAUTH_FETCH_TIMEOUT_MS = 10_000;
 
 const states = new Map();
 const exchangeCodes = new Map();
@@ -115,6 +117,10 @@ function getOAuthConfig(provider) {
  */
 function createState(provider, returnTo = 'login') {
   pruneExpired(states);
+  if (states.size >= MAX_OAUTH_ENTRIES) {
+    const oldestKey = states.keys().next().value;
+    if (oldestKey !== undefined) states.delete(oldestKey);
+  }
   const state = crypto.randomBytes(24).toString('hex');
   states.set(state, {
     provider,
@@ -152,10 +158,14 @@ function consumeState(state, expectedProvider) {
  */
 function createExchangeCode(payload) {
   pruneExpired(exchangeCodes);
+  if (exchangeCodes.size >= MAX_OAUTH_ENTRIES) {
+    const oldestKey = exchangeCodes.keys().next().value;
+    if (oldestKey !== undefined) exchangeCodes.delete(oldestKey);
+  }
   const code = crypto.randomBytes(24).toString('hex');
   exchangeCodes.set(code, {
+    userId: payload.userId,
     user: payload.user,
-    token: payload.token,
     expiresAt: Date.now() + EXCHANGE_TTL_MS,
   });
   return code;
@@ -165,7 +175,7 @@ function createExchangeCode(payload) {
  * Consumes and validates an exchange code from the client.
  * Deletes the code on success (single-use) or if expired.
  * @param {string} code - Exchange code from client POST body
- * @returns {Object|null} { user, token } or null if invalid/expired
+ * @returns {Object|null} { userId, user } or null if invalid/expired
  */
 function consumeExchangeCode(code) {
   pruneExpired(exchangeCodes);
@@ -175,7 +185,10 @@ function consumeExchangeCode(code) {
   if (!entry || entry.expiresAt <= Date.now()) {
     return null;
   }
-  return { user: entry.user, token: entry.token };
+  return {
+    userId: entry.userId,
+    user: entry.user,
+  };
 }
 
 /**
@@ -269,6 +282,7 @@ async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
       'User-Agent': 'cm6311-group-10',
     },
     body: tokenParams.toString(),
+    signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
   });
   const tokenJson = await readJsonSafe(tokenRes);
   if (!tokenRes.ok || !tokenJson.access_token) {
@@ -288,10 +302,14 @@ async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
         Accept: 'application/json',
         'User-Agent': 'cm6311-group-10',
       },
+      signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
     });
     const profile = await readJsonSafe(userRes);
     if (!userRes.ok || profile.id == null) {
       throw new Error(`Could not fetch your profile from ${config.label}.`);
+    }
+    if ((profile.state && profile.state !== 'active') || profile.confirmed_at === null) {
+      throw new Error(`Your ${config.label} account is not active or email-confirmed.`);
     }
     const email = String(profile.email || profile.commit_email || profile.public_email || '')
       .trim()
@@ -314,7 +332,10 @@ async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'cm6311-group-10',
     };
-    const userRes = await fetchImpl(config.userUrl, { headers });
+    const userRes = await fetchImpl(config.userUrl, {
+      headers,
+      signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
+    });
     const profile = await readJsonSafe(userRes);
     if (!userRes.ok || profile.id == null) {
       throw new Error('Could not fetch your profile from GitHub.');
@@ -322,13 +343,15 @@ async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
 
     let email = typeof profile.email === 'string' ? profile.email.trim().toLowerCase() : '';
     if (!email && config.emailsUrl) {
-      const emailsRes = await fetchImpl(config.emailsUrl, { headers });
+      const emailsRes = await fetchImpl(config.emailsUrl, {
+        headers,
+        signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
+      });
       const emails = await readJsonSafe(emailsRes);
       if (emailsRes.ok && Array.isArray(emails)) {
         const picked =
           emails.find((entry) => entry.primary && entry.verified) ||
-          emails.find((entry) => entry.verified) ||
-          emails[0];
+          emails.find((entry) => entry.verified);
         if (picked && typeof picked.email === 'string') {
           email = picked.email.trim().toLowerCase();
         }
