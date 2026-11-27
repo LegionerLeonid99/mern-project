@@ -159,16 +159,34 @@ function milestoneFields(body, updating = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     invalid('Expected a milestone object.');
   const fields = {};
-  if (updating && 'status' in body) {
+  if (['completedAt', 'completedBy', 'achievedTaskIds'].some((field) => field in body))
+    invalid('Confirmation details are set by the server.');
+  if ('status' in body) {
+    if (!updating) invalid('Confirm a milestone after creating it.');
     if (!['incomplete', 'complete'].includes(body.status)) invalid('Invalid milestone status.');
-    fields.status = body.status;
-    if (Object.keys(body).length === 1) return fields;
+    const confirming = body.status === 'complete';
+    if (Object.keys(body).some((key) => key !== 'status' && !(confirming && key === 'reviewerNotes')))
+      invalid('Save milestone edits separately from confirmation or withdrawal.');
+    return confirming
+      ? { status: body.status, reviewerNotes: text('reviewerNotes' in body ? body.reviewerNotes : '', 'Reviewer notes', 2000) }
+      : { status: body.status };
   }
+  if ('reviewerNotes' in body) invalid('Reviewer notes can only be set when confirming.');
   const title = text(body.title, 'Title', 200, true).trim();
   const description = text(body.description ?? '', 'Description', 10000);
   const targetDate = body.targetDate ?? '';
   if (targetDate !== '' && !validDate(targetDate)) invalid('Enter a valid target date.');
   Object.assign(fields, { title, description, targetDate: targetDate || null });
+  if ('definitionOfDone' in body) fields.definitionOfDone = text(body.definitionOfDone, 'Definition of Done', 1000);
+  if ('requiresReview' in body) {
+    if (typeof body.requiresReview !== 'boolean') invalid('Requires review must be true or false.');
+    fields.requiresReview = body.requiresReview;
+  }
+  if ('reviewerId' in body) {
+    if (body.reviewerId !== null && (typeof body.reviewerId !== 'string' || !body.reviewerId.trim()))
+      invalid('Choose a valid reviewer or leave the reviewer unassigned.');
+    fields.reviewerId = body.reviewerId;
+  }
   if ('taskIds' in body) {
     if (!Array.isArray(body.taskIds) || body.taskIds.some((id) => typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)))
       invalid('Choose valid tasks for this milestone.');

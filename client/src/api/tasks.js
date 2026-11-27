@@ -145,7 +145,8 @@ export async function saveDeliverable(projectId, type, links) {
 
 export async function loadMilestones(projectId, signal) {
   const milestones = await request(projectId, '/milestones', { signal });
-  if (!Array.isArray(milestones)) throw new Error('The server returned invalid milestones.');
+  if (!Array.isArray(milestones?.items) || !Array.isArray(milestones?.reviewers))
+    throw new Error('The server returned invalid milestones.');
   return milestones;
 }
 

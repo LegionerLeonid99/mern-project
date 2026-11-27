@@ -122,6 +122,13 @@ const milestoneSchema = new mongoose.Schema(
     targetDate: { type: String, default: null },
     status: { type: String, enum: ['incomplete', 'complete'], default: 'incomplete' },
     taskIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'KanbanTask' }],
+    definitionOfDone: { type: String, maxlength: 1000, default: '' },
+    requiresReview: { type: Boolean, default: true },
+    reviewerId: { type: String, lowercase: true, default: null },
+    reviewerNotes: { type: String, maxlength: 2000, default: '' },
+    completedAt: { type: Date, default: null },
+    completedBy: { type: String, lowercase: true, default: null },
+    achievedTaskIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'KanbanTask' }],
   },
   { timestamps: true, collection: 'milestones' },
 );

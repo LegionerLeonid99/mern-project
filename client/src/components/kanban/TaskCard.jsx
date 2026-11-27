@@ -63,7 +63,7 @@ export function TaskPriority({ priority }) {
   const option = TASK_PRIORITIES.find(({ id }) => id === priority);
   if (!option) return null;
   return (
-    <span className={`kanban-priority-badge kanban-priority-${option.id} inline-flex shrink-0 items-center rounded-md border p-1 font-mono text-xs/4 sm:p-0.5`}>
+    <span className={`kanban-badge kanban-priority-badge kanban-priority-${option.id} shrink-0`}>
       <span className="sr-only">Priority: </span>
       {option.label}
     </span>
@@ -295,7 +295,7 @@ export default function TaskCard({
             <TaskPriority priority={task.priority} />
             <div className="flex shrink-0 items-center gap-0.5">
               <span
-                className={`inline-flex shrink-0 rounded-md border p-1 sm:p-0.5 ${
+                className={`kanban-badge shrink-0 ${
                   task.type === 'bug'
                     ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
                     : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
@@ -344,7 +344,7 @@ export default function TaskCard({
           </div>
         )}
         {showDeadlineBadges && (
-          <span className="kanban-deadline-label inline-flex w-fit max-w-full items-center rounded-md border p-1 font-mono text-xs sm:p-0.5">
+          <span className="kanban-badge kanban-deadline-label w-fit max-w-full">
             {dateLabel}
           </span>
         )}
