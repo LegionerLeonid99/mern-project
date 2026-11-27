@@ -17,19 +17,22 @@ import { ClockIcon } from './dashboardIcons';
  *
  * Real data now: GET /api/dashboard/activity (see activityFeed.js for the
  * actor/text/bold/suffix/meta phrasing shared with Activity.jsx's full
- * page). Capped at 6 rows per scope — paging past that belongs behind
- * "All activity", not in a card that grows.
+ * page). Capped at MAX_ROWS rows per scope — paging past that belongs
+ * behind "All activity", not in a card that grows.
  *
- * This card sits last in MainContent's left column, same as Upcoming
- * sits last in the right column — both columns are stretched to equal
- * height by the grid they're in, and both of these cards are `flex: 1`
- * within their column, so whichever one has less content grows to fill
- * the leftover space. That's what keeps the two columns' bottom edges
- * level in every state (empty, a couple of rows, a full list), without
- * guessing a fixed pixel height for an activity row — real rows don't
- * have a fixed height, since their text isn't truncated and can wrap.
+ * Always exactly MAX_ROWS rows' worth of height, whatever is being shown
+ * (loading, an error, a full list, fewer real rows than MAX_ROWS, or none
+ * at all) and whichever scope is picked ("Everyone" almost always has
+ * more entries than "Just me", so switching scope used to visibly resize
+ * this card). A filler row repeats a real row's exact structure with its
+ * text hidden (`visibility: hidden`) rather than a guessed pixel height,
+ * so it can't drift out of sync with how a real row actually renders —
+ * same trick UpcomingCard uses. The one thing that had to change to make
+ * this possible: a real row's text no longer wraps (it used to, since
+ * rows had no fixed height to protect) — it truncates with an ellipsis
+ * instead, same as every other truncated row on this dashboard.
  */
-const MAX_ROWS = 6;
+const MAX_ROWS = 5;
 
 const SCOPE_OPTIONS = [
   { value: 'everyone', label: 'Everyone' },
@@ -133,8 +136,29 @@ export default function RecentActivity({ onSeeAllClick }) {
   const scoped = scope === 'everyone' ? entries : entries.filter((entry) => entry.mine);
   const items = scoped.slice(0, MAX_ROWS).map((entry) => ({ ...activityPhrase(entry), meta: activityMeta(entry) }));
 
+  const isLoading = status === 'loading';
+  const isError = status === 'error';
+  const isTrulyEmpty = !isLoading && !isError && items.length === 0;
+
+  // A filler row: same markup as a real one, content hidden rather than
+  // removed, so it reserves exactly the height a real row would take.
+  function FillerRow({ isLast }) {
+    return (
+      <div aria-hidden="true" style={{ display: 'flex', gap: 12, visibility: 'hidden' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
+          <span style={{ width: 8, height: 8, borderRadius: '50%', marginTop: 5, flex: 'none' }} />
+          {!isLast && <span style={{ flex: 1, width: 1, marginTop: 2 }} />}
+        </div>
+        <div style={{ paddingBottom: 18, minWidth: 0 }}>
+          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.4 }}>Placeholder activity line</p>
+          <p style={{ margin: '3px 0 0', fontSize: 12 }}>Placeholder meta</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <section aria-label="Recent activity" style={{ display: 'flex', flexDirection: 'column', flex: 1, background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
+    <section aria-label="Recent activity" style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Recent activity</h2>
@@ -143,73 +167,89 @@ export default function RecentActivity({ onSeeAllClick }) {
         <ActivityScopeDropdown scope={scope} onChange={setScope} />
       </div>
 
-      {status === 'loading' ? (
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 0' }}>
-          <p role="status" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>Loading activity…</p>
-        </div>
-      ) : status === 'error' ? (
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 0' }}>
-          <p role="alert" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>
-            Couldn't load activity.{' '}
-            <button
-              type="button"
-              onClick={load}
-              style={{ fontSize: 13, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-            >
-              Try again
-            </button>
-          </p>
-        </div>
-      ) : items.length === 0 ? (
-        // Centered icon + two-line message. `flex: 1` lets this block (and
-        // so the card as a whole) grow to match the column next to it
-        // instead of needing a guessed height.
-        <div
-          role="status"
-          style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center', padding: '24px 0' }}
-        >
-          <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
-            <ClockIcon size={18} color={DASHBOARD_COLORS.accentGreen} />
-          </span>
-          <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Nothing here yet</p>
-          <p style={{ margin: 0, fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
-            {scope === 'everyone' ? 'Activity across your projects will show up here.' : "You haven't done anything yet."}
-          </p>
+      {isTrulyEmpty ? (
+        // Same MAX_ROWS-filler-row stack used below, so this block is
+        // exactly as tall as a full list would be — the message just sits
+        // centered on top of it instead of replacing it.
+        <div style={{ position: 'relative' }}>
+          {Array.from({ length: MAX_ROWS }).map((_, index) => (
+            <FillerRow key={`empty-filler-${index}`} isLast={index === MAX_ROWS - 1} />
+          ))}
+          <div
+            role="status"
+            style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center' }}
+          >
+            <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
+              <ClockIcon size={18} color={DASHBOARD_COLORS.accentGreen} />
+            </span>
+            <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Nothing here yet</p>
+            <p style={{ margin: 0, fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+              {scope === 'everyone' ? 'Activity across your projects will show up here.' : "You haven't done anything yet."}
+            </p>
+          </div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          {items.map((item, index) => (
-            <div key={index} style={{ display: 'flex', gap: 12 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: DASHBOARD_COLORS.accentGreen, marginTop: 5, flex: 'none' }} />
-                {/* No connector line under the last row — nothing below it to connect to. */}
-                {index < items.length - 1 && (
-                  <span style={{ flex: 1, width: 1, background: DASHBOARD_COLORS.border, marginTop: 2 }} />
-                )}
+          {Array.from({ length: MAX_ROWS }).map((_, index) => {
+            const isLast = index === MAX_ROWS - 1;
+
+            // Only the first slot carries the loading/error message —
+            // mirrors ForYouSection's "one message row + fillers" pattern.
+            if (isLoading || isError) {
+              if (index !== 0) return <FillerRow key={`status-filler-${index}`} isLast={isLast} />;
+              return (
+                <div key="status-slot" style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
+                  <p role={isError ? 'alert' : 'status'} style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>
+                    {isError ? (
+                      <>
+                        Couldn't load activity.{' '}
+                        <button
+                          type="button"
+                          onClick={load}
+                          style={{ fontSize: 13, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                        >
+                          Try again
+                        </button>
+                      </>
+                    ) : (
+                      'Loading activity…'
+                    )}
+                  </p>
+                </div>
+              );
+            }
+
+            const item = items[index];
+            if (!item) return <FillerRow key={`filler-${index}`} isLast={isLast} />;
+            return (
+              <div key={index} style={{ display: 'flex', gap: 12 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: DASHBOARD_COLORS.accentGreen, marginTop: 5, flex: 'none' }} />
+                  {/* No connector line under the last row — nothing below it to connect to. */}
+                  {!isLast && items[index + 1] && (
+                    <span style={{ flex: 1, width: 1, background: DASHBOARD_COLORS.border, marginTop: 2 }} />
+                  )}
+                </div>
+                <div style={{ paddingBottom: 18, minWidth: 0 }}>
+                  <p style={{ margin: 0, fontSize: 13.5, color: DASHBOARD_COLORS.textPrimary, lineHeight: 1.4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <span style={{ fontWeight: 700 }}>{item.actor}</span>
+                    {item.text}
+                    {item.bold && <span style={{ fontWeight: 700 }}>{item.bold}</span>}
+                    {item.suffix}
+                  </p>
+                  <p style={{ margin: '3px 0 0', fontSize: 12, color: DASHBOARD_COLORS.textFaint }}>{item.meta}</p>
+                </div>
               </div>
-              <div style={{ paddingBottom: 18, minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 13.5, color: DASHBOARD_COLORS.textPrimary, lineHeight: 1.4 }}>
-                  <span style={{ fontWeight: 700 }}>{item.actor}</span>
-                  {item.text}
-                  {item.bold && <span style={{ fontWeight: 700 }}>{item.bold}</span>}
-                  {item.suffix}
-                </p>
-                <p style={{ margin: '3px 0 0', fontSize: 12, color: DASHBOARD_COLORS.textFaint }}>{item.meta}</p>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* marginTop: 'auto' pins this to the bottom of the card — when
-          `flex: 1` above gives the card extra height to match the column
-          next to it, the gap lands here instead of stretching the
-          activity list apart. */}
       <a
         href="#activity"
         aria-label="See all activity"
         onClick={onSeeAllClick}
-        style={{ display: 'block', marginTop: 'auto', paddingTop: 20, fontSize: 12.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen }}
+        style={{ display: 'block', marginTop: 20, fontSize: 12.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen }}
       >
         All activity →
       </a>
