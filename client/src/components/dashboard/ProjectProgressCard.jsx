@@ -96,6 +96,33 @@ export default function ProjectProgressCard() {
   }, [loadProjects]);
 
   const items = projects.length > 0 ? projects : (apiConnected ? [] : FALLBACK_PROJECTS);
+  const isTrulyEmpty = apiConnected && items.length === 0;
+
+  // A filler bar: same markup/spacing as a real one, just invisible —
+  // guarantees this card is always exactly MAX_PROGRESS_PROJECTS bars tall,
+  // whether the account has 0, 1, 2, or 3+ projects. Without this, a card
+  // with fewer bars just shrank, and because nothing else in this column
+  // (or the one beside it) was forced to fill that gap, nothing visibly
+  // held the layout together — a sibling card could end up sliding up
+  // into the space, or (once the grid stopped cross-stretching the two
+  // dashboard columns — see MainContent.jsx) another card in the same
+  // column could look like it "grew" to cover it. Reserving the full 3
+  // slots here, same trick as UpcomingCard/RecentActivity, means this
+  // card's own height never depends on how many projects currently exist.
+  function FillerBar() {
+    return (
+      <div aria-hidden="true" style={{ visibility: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', flex: 'none' }} />
+            Placeholder project
+          </span>
+          <span style={{ fontSize: 12, fontWeight: 700 }}>00%</span>
+        </div>
+        <div style={{ height: 5, borderRadius: 3 }} />
+      </div>
+    );
+  }
 
   return (
     <section aria-label="Project progress" style={{ display: 'flex', flexDirection: 'column', background: 'linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%)', borderRadius: 10, padding: '18px 18px 16px' }}>
@@ -105,61 +132,68 @@ export default function ProjectProgressCard() {
       </div>
       <p style={{ margin: '0 0 14px', fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>Your active workspaces</p>
 
-      {/* No flex: 1 here any more — this list only ever takes the height
-          its own content needs (3 bars + fixed 20px gaps), so the bars
-          always sit at the same, tight spacing. Previously this div
-          stretched to fill the card's full height (to match the left
-          column), which pushed the 20px gaps apart with extra slack
-          instead of leaving that slack after the content. The right
-          column's other cards (AIContextPanel above, UpcomingCard below)
-          absorb that leftover height instead — UpcomingCard already has
-          its own `flex: 1`. */}
+      {/* No flex: 1 here — this list is always exactly MAX_PROGRESS_PROJECTS
+          bars' worth of height (real bars + invisible filler bars for any
+          unused slots), so the card never resizes depending on how many
+          projects actually exist. */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        {apiConnected && items.length === 0 ? (
-          <div style={{ padding: '12px 0 16px' }}>
-            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#fff' }}>No projects yet</p>
-            <p style={{ margin: '4px 0 12px', fontSize: 12, color: 'rgba(255,255,255,0.65)' }}>
-              Create your first project to start tracking progress here.
-            </p>
-            <a
-              href="#setup"
-              style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreenBright, textDecoration: 'underline' }}
-            >
-              Create your first project →
-            </a>
+        {isTrulyEmpty ? (
+          // Same MAX_PROGRESS_PROJECTS-filler-bar stack used below, so this
+          // block is exactly as tall as a full set of bars would be — the
+          // message just sits centered on top of it instead of replacing it.
+          <div style={{ position: 'relative' }}>
+            {Array.from({ length: MAX_PROGRESS_PROJECTS }).map((_, index) => (
+              <FillerBar key={`empty-filler-${index}`} />
+            ))}
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#fff' }}>No projects yet</p>
+              <p style={{ margin: '4px 0 12px', fontSize: 12, color: 'rgba(255,255,255,0.65)' }}>
+                Create your first project to start tracking progress here.
+              </p>
+              <a
+                href="#setup"
+                style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreenBright, textDecoration: 'underline' }}
+              >
+                Create your first project →
+              </a>
+            </div>
           </div>
         ) : (
-          items.map((project) => (
-          <a
-            key={project.id || project.name}
-            href="#kanban"
-            onClick={() => {
-              if (project.id) {
-                recordProjectVisit(project.id, project.name);
-              } else {
-                try {
-                  localStorage.setItem('activeProjectName', project.name);
-                  window.dispatchEvent(new Event('activeprojectchange'));
-                } catch {
-                  // ignore storage errors
-                }
-              }
-            }}
-            aria-label={`Open ${project.name}, ${project.percent} percent done`}
-            style={{ display: 'block' }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: '#fff' }}>
-                <span style={{ width: 7, height: 7, borderRadius: '50%', background: project.color, flex: 'none' }} />
-                {project.name}
-              </span>
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.65)' }}>{project.percent}%</span>
-            </div>
-            <div style={{ height: 5, borderRadius: 3, background: 'rgba(255,255,255,0.15)', overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${project.percent}%`, borderRadius: 3, background: project.color }} />
-            </div>
-          </a>
-          ))
+          Array.from({ length: MAX_PROGRESS_PROJECTS }).map((_, index) => {
+            const project = items[index];
+            if (!project) return <FillerBar key={`filler-${index}`} />;
+            return (
+              <a
+                key={project.id || project.name}
+                href="#kanban"
+                onClick={() => {
+                  if (project.id) {
+                    recordProjectVisit(project.id, project.name);
+                  } else {
+                    try {
+                      localStorage.setItem('activeProjectName', project.name);
+                      window.dispatchEvent(new Event('activeprojectchange'));
+                    } catch {
+                      // ignore storage errors
+                    }
+                  }
+                }}
+                aria-label={`Open ${project.name}, ${project.percent} percent done`}
+                style={{ display: 'block' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: '#fff' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: project.color, flex: 'none' }} />
+                    {project.name}
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.65)' }}>{project.percent}%</span>
+                </div>
+                <div style={{ height: 5, borderRadius: 3, background: 'rgba(255,255,255,0.15)', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${project.percent}%`, borderRadius: 3, background: project.color }} />
+                </div>
+              </a>
+            );
+          })
         )}
       </div>
     </section>
