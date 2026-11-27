@@ -118,11 +118,11 @@ export default function AIContextPanel({ onViewAllClick }) {
   // "ready, has tasks, just none with a prompt logged yet" (recentTasks
   // empty but totalTaskCount > 0), which still shows the real 0-of-N line.
   const isNoTasks = status === 'ready' && totalTaskCount === 0;
-  // Only this exact state gets the dedicated "No AI context logged yet."
-  // message in the Most recent block — loading/error/no-tasks already say
-  // so up in the stat line, so that area just stays blank (filler rows)
-  // rather than saying it twice.
-  const isTrulyNoRecent = status === 'ready' && totalTaskCount > 0 && recentTasks.length === 0;
+  // What to show in the "Most recent" block when there's nothing real to
+  // show there (loading, an error, no tasks, or ready with zero logged) —
+  // deliberately generic/short wording rather than repeating the stat
+  // line's own message a second time right below it.
+  const recentEmptyMessage = isLoading ? 'Loading…' : isError ? "Couldn't load." : 'Nothing logged yet.';
 
   return (
     <section
@@ -147,13 +147,30 @@ export default function AIContextPanel({ onViewAllClick }) {
           same height regardless of which state it's in. Previously
           loading/error/no-tasks skipped this whole block for a single
           short line instead, which made the card visibly shorter in
-          those states than once real data arrived. */}
-      <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1, minHeight: 30 }}>
+          those states than once real data arrived.
+
+          Number and label stay on one line together (e.g. "1 of 1 tasks
+          have a prompt logged") — `whiteSpace: 'nowrap'` plus ellipsis
+          overflow stops this text from wrapping (it used to, and whether
+          "N of M tasks have a prompt logged" wrapped or not depended on
+          the digits involved, which changed the card's height).
+
+          This line also has a fixed `height` (not just a font-size) and
+          centers its content with flex, because line-height is inherited
+          as a ratio, not a fixed pixel value: the loading/error/no-tasks
+          branches render a smaller 13px <span> instead of this <p>'s own
+          26px text, so without a fixed height their line box came out
+          noticeably shorter than the real-data line's — the actual cause
+          of this card looking "slightly longer" with real numbers than
+          with little/no data, which in turn pushed ProjectProgressCard
+          and UpcomingCard down below it. Fixing the height directly means
+          the line is the same regardless of which font-size is inside. */}
+      <p style={{ margin: '14px 0 0', height: 30, display: 'flex', alignItems: 'center', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {isLoading ? (
           <span role="status" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>Loading…</span>
         ) : isError ? (
           <span role="alert" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>
-            Couldn't load your tasks.{' '}
+            Couldn't load tasks.{' '}
             <button
               type="button"
               onClick={load}
@@ -167,10 +184,27 @@ export default function AIContextPanel({ onViewAllClick }) {
             No active tasks assigned to you yet.
           </span>
         ) : (
-          <>
+          // A single wrapping <span> here, not a Fragment, is what matters:
+          // this <p> is `display: 'flex'` (for the fixed-height centering
+          // above), so any direct children are their own separate flex
+          // items — and a flex item's own box edge trims leading/trailing
+          // whitespace, same as a block edge does. With the number and the
+          // label <span> as two separate flex items, the space between them
+          // sat right on that boundary and got silently dropped ("0of 1"
+          // instead of "0 of 1"). Making them both live inside one <span>
+          // means there's only one flex item under the <p>; the number and
+          // label flow as ordinary inline text inside it, where a space
+          // between them isn't at any box edge and renders normally.
+          <span>
             {activeTaskCount}{' '}
-            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} tasks have a prompt logged</span>
-          </>
+            {/* Smaller than the number on purpose (11px, down from 14px) —
+                sized for the worst realistic case (e.g. "20 of 100"), not
+                just today's numbers, so this stays readable instead of
+                getting cut off as task counts grow. `nowrap` + ellipsis on
+                the <p> is still the fallback behind this for anything even
+                longer than that. */}
+            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} tasks have a prompt logged</span>
+          </span>
         )}
       </p>
 
@@ -184,9 +218,14 @@ export default function AIContextPanel({ onViewAllClick }) {
         <p style={{ margin: '0 0 3px', fontSize: 10, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--ai-ctx-label)' }}>
           Most recent
         </p>
-        {isTrulyNoRecent ? (
+        {recentTasks.length === 0 ? (
+          // Covers every reason this list could be empty (still loading,
+          // errored, no tasks assigned, or ready with nothing logged) —
+          // a visible message filling the full MAX_RECENT-rows height,
+          // not blank space, so the card doesn't look like it's missing
+          // content.
           <div style={{ height: RECENT_ROW_HEIGHT * MAX_RECENT + 10, display: 'flex', alignItems: 'center' }}>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>No AI context logged yet.</p>
+            <p role={isLoading ? 'status' : isError ? 'alert' : 'status'} style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>{recentEmptyMessage}</p>
           </div>
         ) : (
           Array.from({ length: MAX_RECENT }).map((_, index) => {
@@ -194,10 +233,14 @@ export default function AIContextPanel({ onViewAllClick }) {
             const marginTop = index === 0 ? 0 : 10;
             if (!task) {
               // Keeps this block always MAX_RECENT rows tall even when
-              // fewer tasks qualify (or none have loaded yet), so the
-              // card's height doesn't depend on how many of them happen
-              // to have a prompt logged right now.
-              return <div key={`recent-filler-${index}`} aria-hidden="true" style={{ height: RECENT_ROW_HEIGHT, marginTop }} />;
+              // fewer tasks qualify than MAX_RECENT — a faint placeholder
+              // row rather than a blank gap, so the reserved space still
+              // reads as "deliberately empty" instead of looking broken.
+              return (
+                <div key={`recent-filler-${index}`} style={{ display: 'flex', alignItems: 'center', height: RECENT_ROW_HEIGHT, marginTop, opacity: 0.45 }}>
+                  <p style={{ margin: 0, fontSize: 12, fontStyle: 'italic', color: 'var(--ai-ctx-text)' }}>Nothing else logged yet</p>
+                </div>
+              );
             }
             return (
               <a

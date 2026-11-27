@@ -98,26 +98,43 @@ export default function ProjectProgressCard() {
   const items = projects.length > 0 ? projects : (apiConnected ? [] : FALLBACK_PROJECTS);
   const isTrulyEmpty = apiConnected && items.length === 0;
 
-  // A filler bar: same markup/spacing as a real one, just invisible —
-  // guarantees this card is always exactly MAX_PROGRESS_PROJECTS bars tall,
-  // whether the account has 0, 1, 2, or 3+ projects. Without this, a card
-  // with fewer bars just shrank, and because nothing else in this column
-  // (or the one beside it) was forced to fill that gap, nothing visibly
-  // held the layout together — a sibling card could end up sliding up
-  // into the space, or (once the grid stopped cross-stretching the two
-  // dashboard columns — see MainContent.jsx) another card in the same
-  // column could look like it "grew" to cover it. Reserving the full 3
-  // slots here, same trick as UpcomingCard/RecentActivity, means this
-  // card's own height never depends on how many projects currently exist.
+  // A filler bar: same markup/spacing as a real one, guarantees this card
+  // is always exactly MAX_PROGRESS_PROJECTS bars tall, whether the account
+  // has 0, 1, 2, or 3+ projects. Without this, a card with fewer bars just
+  // shrank, and because nothing else in this column (or the one beside it)
+  // was forced to fill that gap, nothing visibly held the layout together —
+  // a sibling card could end up sliding up into the space, or (once the
+  // grid stopped cross-stretching the two dashboard columns — see
+  // MainContent.jsx) another card in the same column could look like it
+  // "grew" to cover it. Reserving the full 3 slots here, same trick as
+  // UpcomingCard/RecentActivity, means this card's own height never depends
+  // on how many projects currently exist. Shown faint and dashed rather
+  // than fully invisible — an invisible filler still reserved the right
+  // height, but left what looked like unexplained empty space; this reads
+  // as a deliberately-empty slot instead.
   function FillerBar() {
+    return (
+      <div style={{ opacity: 0.4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', border: '1px dashed rgba(255,255,255,0.6)', flex: 'none' }} />
+            No project yet
+          </span>
+        </div>
+        <div style={{ height: 5, borderRadius: 3, border: '1px dashed rgba(255,255,255,0.3)' }} />
+      </div>
+    );
+  }
+
+  // Used only behind the big centered "No projects yet" message below — that
+  // message already explains the empty state on its own, so the bars behind
+  // it stay invisible (reserving height, not adding a second, redundant
+  // "No project yet" x 3 underneath it).
+  function HiddenHeightBar() {
     return (
       <div aria-hidden="true" style={{ visibility: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
-            <span style={{ width: 7, height: 7, borderRadius: '50%', flex: 'none' }} />
-            Placeholder project
-          </span>
-          <span style={{ fontSize: 12, fontWeight: 700 }}>00%</span>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>Placeholder project</span>
         </div>
         <div style={{ height: 5, borderRadius: 3 }} />
       </div>
@@ -143,7 +160,7 @@ export default function ProjectProgressCard() {
           // message just sits centered on top of it instead of replacing it.
           <div style={{ position: 'relative' }}>
             {Array.from({ length: MAX_PROGRESS_PROJECTS }).map((_, index) => (
-              <FillerBar key={`empty-filler-${index}`} />
+              <HiddenHeightBar key={`empty-filler-${index}`} />
             ))}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
               <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#fff' }}>No projects yet</p>

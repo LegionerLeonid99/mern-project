@@ -61,12 +61,11 @@ const ROW_STYLE = {
  * is centered over them absolutely, so the card never resizes depending
  * on how many deadlines currently exist.
  *
- * Sits last in MainContent's right column, same as Recent Activity sits
- * last in the left column — both columns are stretched to equal height
- * by the grid they're in, and both of these cards are `flex: 1` within
- * their column, so whichever column has less content grows to fill the
- * leftover space. That keeps the two columns' bottom edges level
- * regardless of which side has more content.
+ * Sits last in MainContent's right column, below AIContextPanel and
+ * ProjectProgressCard. The column is sized to its own content (no forced
+ * stretching to match the left column — see MainContent.jsx's grid), so
+ * this card always sits at the height its rows actually need, never
+ * taller just because the left column happens to be taller.
  */
 export default function UpcomingCard({ onViewAllClick }) {
   const [status, setStatus] = useState('loading'); // loading | ready | error
@@ -134,7 +133,7 @@ export default function UpcomingCard({ onViewAllClick }) {
   }
 
   return (
-    <section aria-label="Upcoming" style={{ display: 'flex', flexDirection: 'column', flex: 1, background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: 18 }}>
+    <section aria-label="Upcoming" style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Upcoming</h2>
         <CalendarIcon />
@@ -223,11 +222,7 @@ export default function UpcomingCard({ onViewAllClick }) {
         })
       )}
 
-      {/* marginTop: 'auto' pins this to the bottom of the card — when
-          `flex: 1` above gives the card extra height to match the column
-          next to it, the gap lands here instead of stretching the
-          deadline list apart. */}
-      <div style={{ marginTop: 'auto', paddingTop: 12 }}>
+      <div style={{ marginTop: 12 }}>
         <button
           type="button"
           aria-label="View all upcoming deadlines"
