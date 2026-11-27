@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
-import { authHeaders, clearSession, fetchMe, getSession } from "../api/auth";
+import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
+import { resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
+import { authHeaders, fetchMe, getSession, logout } from "../api/auth";
 import { api as projectsApi } from "../api/projects";
 import CreateProjectDialog from "./CreateProjectDialog";
+import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import {
     MAX_SIDEBAR_PROJECTS,
     getProjectVisitMap,
@@ -132,7 +134,6 @@ const archivedIcon = (
     </svg>
 );
 const dashboardNavItems = [
-    { id: "kanban", hash: "#kanban", label: "Kanban Board", icon: projectBoardIcon },
     { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
     { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
     { id: "allprompts", hash: "#allprompts", label: "Prompt Library", icon: promptsIcon },
@@ -145,7 +146,7 @@ const dashboardNavItems = [
 ];
 
 const projectNavItems = [
-    { id: "home", hash: "#kanban", label: "Home", icon: homeIcon },
+    { id: "home", hash: "#kanban", label: "Board", icon: homeIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     // Per-project calendar page: the Kanban route's Calendar tab (KanbanPage
     // readView() honours ?view= on #kanban), not the workspace-wide Tasks Due list.
@@ -198,13 +199,12 @@ function getInitials(name) {
 
 function Menu() {
     // Sidebar highlight/tab state derived from the URL, incl. the Kanban view
-    // param (#kanban?view=calendar → "Calendar" entry/tab instead of "Kanban Board").
+    // param (#kanban?view=calendar → "Calendar" entry/tab instead of the project "Board" entry).
     const [active, setActive] = useState(() => {
         const key = getHashKey();
         if (key === "kanban" && getHashView() === "calendar") return "calendar";
         return HASH_TO_ACTIVE[key] || "home";
     });
-    const [collapsed, setCollapsed] = useState(false);
     const [projectsOpen, setProjectsOpen] = useState(true);
     const [showCreateProject, setShowCreateProject] = useState(false);
     const [allProjects, setAllProjects] = useState([]);
@@ -212,11 +212,38 @@ function Menu() {
     const [visitMap, setVisitMap] = useState(getProjectVisitMap);
     const [selectedProject, setSelectedProject] = useState(null);
     const projectOpenedRef = useRef(false);
+    const selectedProjectIdRef = useRef("");
     const [projectTab, setProjectTab] = useState(() =>
         getHashKey() === "kanban" && getHashView() === "calendar" ? "calendar" : "home",
     );
     const [prefs, updatePrefs] = usePreferences();
+    const [profile] = useUserProfile();
+
+    console.log(prefs);
+    console.log(updatePrefs);
+    const collapsed = Boolean(prefs.sidebarCollapsed);
+    const [animateWidth, setAnimateWidth] = useState(false);
+    const widthAnimTimerRef = useRef(null);
     const [session, setSession] = useState(getSession);
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+    useEffect(() => {
+        return () => {
+            if (widthAnimTimerRef.current) {
+                window.clearTimeout(widthAnimTimerRef.current);
+            }
+        };
+    }, []);
+
+    const toggleCollapsed = () => {
+        if (widthAnimTimerRef.current) window.clearTimeout(widthAnimTimerRef.current);
+        setAnimateWidth(true);
+        updatePrefs({ sidebarCollapsed: !collapsed });
+        widthAnimTimerRef.current = window.setTimeout(() => {
+            setAnimateWidth(false);
+            widthAnimTimerRef.current = null;
+        }, 240);
+    };
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
 
@@ -233,6 +260,7 @@ function Menu() {
                 "allprompts",
                 "tasksitems",
                 "tasksdone",
+                "tasksdue",
                 "invitations",
                 "activity",
                 "personalcalendar",
@@ -241,43 +269,36 @@ function Menu() {
             ].includes(key) ||
             (key === "projects" && !projectOpenedRef.current)
         ) {
+            selectedProjectIdRef.current = "";
             setSelectedProject(null);
             return;
         }
         if (
-            !["kanban", "members", "tasksdue"].includes(key) &&
+            !["kanban", "members"].includes(key) &&
             !(key === "projects" && projectOpenedRef.current)
         ) {
             return;
         }
-        if (key === "tasksdue") {
-            try {
-                if (sessionStorage.getItem("kardexProjectCalendar") !== "1") {
-                    setSelectedProject(null);
-                    return;
-                }
-            } catch {
-                setSelectedProject(null);
-                return;
-            }
-        }
         let projectId = "";
         try {
-            projectId = localStorage.getItem("activeProjectId") || "";
+            projectId = localStorage.getItem("activeProjectId") || selectedProjectIdRef.current || "";
         } catch {
-            // Storage may be disabled; leave the sidebar on its existing state.
+            // Storage may be disabled; fall back to in-memory selection.
+            projectId = selectedProjectIdRef.current || "";
         }
         if (!projectId) {
+            selectedProjectIdRef.current = "";
             setSelectedProject(null);
             return;
         }
         const project = projects.find((p) => String(p.id) === String(projectId));
+        selectedProjectIdRef.current = project ? String(project.id) : "";
         setSelectedProject(project || null);
         if (project) {
             setProjectTab(
                 key === "members"
                     ? "members"
-                    : key === "tasksdue" || (key === "kanban" && getHashView() === "calendar")
+                    : key === "kanban" && getHashView() === "calendar"
                       ? "calendar"
                       : "home",
             );
@@ -329,14 +350,14 @@ function Menu() {
         const onProjectVisit = () => {
             setVisitMap(getProjectVisitMap());
             const key = getHashKey();
-            if (["projects", "kanban", "members", "tasksdue"].includes(key)) {
+            if (["projects", "kanban", "members"].includes(key)) {
                 projectOpenedRef.current = true;
                 const query = window.location.hash.split("?")[1];
                 const view = new URLSearchParams(query).get("view");
                 setProjectTab(
                     key === "members"
                         ? "members"
-                        : key === "tasksdue" || (key === "kanban" && view === "calendar")
+                        : key === "kanban" && view === "calendar"
                           ? "calendar"
                           : "home",
                 );
@@ -355,6 +376,7 @@ function Menu() {
                     "allprompts",
                     "tasksitems",
                     "tasksdone",
+                    "tasksdue",
                     "invitations",
                     "activity",
                     "personalcalendar",
@@ -363,6 +385,7 @@ function Menu() {
                 ].includes(key)
             ) {
                 projectOpenedRef.current = false;
+                selectedProjectIdRef.current = "";
                 setSelectedProject(null);
             }
             if (key === "kanban") {
@@ -376,8 +399,6 @@ function Menu() {
                 }
                 if (key === "members") {
                     setProjectTab("members");
-                } else if (key === "tasksdue") {
-                    setProjectTab("calendar");
                 }
             }
             loadSidebarProjects();
@@ -431,11 +452,7 @@ function Menu() {
 
     const navigateDashboard = (id, hash) => {
         projectOpenedRef.current = false;
-        try {
-            sessionStorage.removeItem("kardexProjectCalendar");
-        } catch {
-            /* storage unavailable */
-        }
+        selectedProjectIdRef.current = "";
         setSelectedProject(null);
         setActive(id);
         window.location.hash = hash;
@@ -445,10 +462,10 @@ function Menu() {
     // (Kanban route Calendar tab); every project has one, so no per-project check needed.
     const selectProject = (project) => {
         projectOpenedRef.current = true;
+        selectedProjectIdRef.current = String(project.id);
         try {
             localStorage.setItem("activeProjectId", String(project.id));
             localStorage.setItem("activeProjectName", project.name);
-            sessionStorage.removeItem("kardexProjectCalendar");
         } catch {
             /* storage unavailable */
         }
@@ -460,12 +477,6 @@ function Menu() {
     };
 
     const navigateProjectItem = (item) => {
-        try {
-            if (item.id === "calendar") sessionStorage.setItem("kardexProjectCalendar", "1");
-            else sessionStorage.removeItem("kardexProjectCalendar");
-        } catch {
-            /* storage unavailable */
-        }
         setProjectTab(item.id);
         if (item.id === "calendar" && selectedProject) {
             recordProjectVisit(selectedProject.id, selectedProject.name);
@@ -475,14 +486,10 @@ function Menu() {
 
     const handleBackToProjects = () => {
         projectOpenedRef.current = false;
+        selectedProjectIdRef.current = "";
         if (getHashKey() === "projects") {
             window.location.reload();
             return;
-        }
-        try {
-            sessionStorage.removeItem("kardexProjectCalendar");
-        } catch {
-            /* storage unavailable */
         }
         setSelectedProject(null);
         setActive("projects");
@@ -498,7 +505,7 @@ function Menu() {
     // Below 1024px the sidebar is hidden and opens as a modal drawer instead
     // of the persistent rail. Header.jsx owns the hamburger trigger; the two
     // components stay decoupled via custom window events.
-    const [isWide, setIsWide] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+    const [isWide, setIsWide] = useState(() => window.matchMedia(DESKTOP_BREAKPOINT_QUERY).matches);
     const [mobileOpen, setMobileOpen] = useState(false);
     const drawerRef = useRef(null);
     const drawerCloseRef = useRef(null);
@@ -515,7 +522,7 @@ function Menu() {
     }, []);
 
     useEffect(() => {
-        const mql = window.matchMedia("(min-width: 1024px)");
+        const mql = window.matchMedia(DESKTOP_BREAKPOINT_QUERY);
         const sync = () => {
             setIsWide(mql.matches);
             // Growing past lg removes the drawer; the sticky rail takes over.
@@ -600,6 +607,9 @@ function Menu() {
                 aria-label="Sidebar"
                 {...(drawerMode ? { role: "dialog", "aria-modal": "true" } : {})}
                 onKeyDown={onDrawerKeyDown}
+                onTransitionEnd={(event) => {
+                    if (event.propertyName === "width") setAnimateWidth(false);
+                }}
                 onClick={(event) => {
                     // A link/button press inside the drawer means the user navigated — dismiss it.
                     if (drawerMode && mobileOpen && event.target.closest("a, button")) {
@@ -609,11 +619,11 @@ function Menu() {
                 className={
                     drawerMode
                         ? mobileOpen
-                            ? "kardex-drawer fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
+                            ? "kardex-drawer fixed inset-y-0 left-0 z-50 flex w-[256px] max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
                             : "hidden"
-                        : `sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left transition-[width] duration-200 ${
-                              effectiveCollapsed ? "w-14" : "w-64"
-                          }`
+                        : `sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left ${
+                              animateWidth ? "transition-[width] duration-200 " : ""
+                          }${effectiveCollapsed ? "w-[56px]" : "w-[256px]"}`
                 }
             >
             <div className={effectiveCollapsed ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3" : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"}>
@@ -621,6 +631,7 @@ function Menu() {
                     href="#home"
                     onClick={() => {
                         projectOpenedRef.current = false;
+                        selectedProjectIdRef.current = "";
                         setSelectedProject(null);
                         setActive("home");
                     }}
@@ -652,7 +663,7 @@ function Menu() {
                 ) : (
                     <button
                         type="button"
-                        onClick={() => setCollapsed((c) => !c)}
+                        onClick={toggleCollapsed}
                         aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                         aria-expanded={!effectiveCollapsed}
                         title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -873,25 +884,38 @@ function Menu() {
                     <>
                         <div
                             className={`flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--text-h)] ${effectiveCollapsed ? "justify-center" : ""}`}
-                            title={`${session.user.name} (${session.user.email})`}
+                            title={`${profile.name} (${session.user.email})`}
                         >
+                            {/* SPRINT 4 - Display the saved profile picture.
+                                Fall back to initials when no picture is available. */}
                             <span
                                 aria-hidden="true"
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                                className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
                             >
-                                {getInitials(session.user.name)}
+                                {profile.picture ? (
+                                    <img
+                                        src={profile.picture}
+                                        alt=""
+                                        className="h-full w-full rounded-full object-cover"
+                                    />
+                                ) : (
+                                    getInitials(profile.name)
+                                )}
                             </span>
-                            {effectiveCollapsed ? <span className="sr-only">{session.user.name}</span> : (
-                                <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>
+
+                            {effectiveCollapsed ? (
+                                <span className="sr-only">
+                                    {profile.name}
+                                </span>
+                            ) : (
+                                <span className="min-w-0 flex-1 truncate font-medium">
+                                    {profile.name}
+                                </span>
                             )}
                         </div>
                         <button
                             type="button"
-                            onClick={() => {
-                                clearSession();
-                                setSession(null);
-                                window.location.hash = "#login";
-                            }}
+                            onClick={() => setLogoutConfirmOpen(true)}
                             title={effectiveCollapsed ? "Log out" : undefined}
                             aria-label={effectiveCollapsed ? "Log out" : undefined}
                             className={rowClass(false)}
@@ -954,13 +978,25 @@ function Menu() {
                     )}
                 </button>
             </div>
-            {showCreateProject && (
-                <CreateProjectDialog
-                    onCreate={handleCreateProject}
-                    onClose={() => setShowCreateProject(false)}
-                />
-            )}
         </aside>
+        {showCreateProject && (
+            <CreateProjectDialog
+                onCreate={handleCreateProject}
+                onClose={() => setShowCreateProject(false)}
+            />
+        )}
+        {logoutConfirmOpen && (
+            <LogoutConfirmDialog
+                user={session?.user}
+                onConfirm={async () => {
+                    await logout();
+                    setSession(null);
+                    setLogoutConfirmOpen(false);
+                    window.location.hash = "#login";
+                }}
+                onClose={() => setLogoutConfirmOpen(false)}
+            />
+        )}
         </>
     );
 }

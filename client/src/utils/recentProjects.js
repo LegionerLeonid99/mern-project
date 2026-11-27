@@ -1,7 +1,7 @@
 import { authHeaders } from '../api/auth';
 import { recordView } from './recentViews';
 
-export const MAX_SIDEBAR_PROJECTS = 5;
+export const MAX_SIDEBAR_PROJECTS = 3;
 export const PROJECT_VISITS_KEY = 'cm6311_project_visits';
 
 const API_BASE = (

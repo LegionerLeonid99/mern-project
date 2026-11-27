@@ -209,7 +209,15 @@ export default function StatCardsRow() {
         href="#projects"
         ariaLabel={`Open active projects, ${projectsVal} projects`}
         icon={<FolderIcon size={12} />}
-        pillLabel={loadError ? 'Unavailable' : loading ? 'Loading' : 'Synced with DB'}
+        pillLabel={
+          loadError
+            ? 'Unavailable'
+            : loading
+              ? 'Loading'
+              : projectsVal > 0
+                ? 'In progress'
+                : 'Get started'
+        }
         label="Active projects"
         value={projectsVal}
         subtitle={projectsSub}

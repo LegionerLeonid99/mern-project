@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     authHeaders,
-    clearSession,
-    fetchRecentUsers,
+    getRecentLogins,
     getSavedAccounts,
     getSession,
     isSessionRemembered,
+    logout,
+    removeRecentLogin,
     removeSavedAccount,
     verifyAndSwitchAccount,
 } from "../api/auth";
+import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import { formatDateTime } from "../utils/formatDate";
-import { isMac, shortcutAria, shortcutLabel } from "../utils/platform";
+import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
 import { initialsFor } from "../utils/assignees";
 import { describeSessionMode } from "../utils/sessionStatus";
@@ -37,7 +39,7 @@ const pageMeta = {
     prompts: { crumb: "Prompt Library", blurb: "Prompts and AI context saved on this project's tasks." },
     taskarchive: { crumb: "Task Archive", blurb: "Finished tasks hidden from this project's board." },
     allprompts: { crumb: "Prompt Library", blurb: "Prompts saved on the tasks of all your projects." },
-    kanban: { crumb: "Kanban Board", blurb: "Organise tasks across workflow stages." },
+    kanban: { crumb: "Kanban Board", blurb: "Track tasks through each stage." },
     members: { crumb: "Members", blurb: "Manage project members and their roles." },
     memberprofile: { crumb: "Member Profile", blurb: "View member details and assigned tasks." },
     invitations: { crumb: "Invitations", blurb: "Projects that have invited you to collaborate." },
@@ -45,6 +47,8 @@ const pageMeta = {
     tasksitems: { crumb: "Tasks Items", blurb: "Tasks currently on the board." },
     tasksdone: { crumb: "Tasks Done", blurb: "Completed task history." },
     tasksdue: { crumb: "Tasks Due", blurb: "Scheduled task dates." },
+    // SPRINT 4 - Personal profile settings page.
+    myprofile: { crumb: "My Profile", blurb: "Manage your personal information and account settings." },
     preferences: { crumb: "Preferences", blurb: "Accessibility, shortcuts, and Kanban board display." },
 };
 
@@ -62,6 +66,8 @@ const baseSearchableItems = [
     { id: "tasksitems", label: "Tasks Items", href: "#tasksitems", category: "Board", blurb: "Tasks currently on the board" },
     { id: "tasksdone", label: "Tasks Done", href: "#tasksdone", category: "Board", blurb: "Completed task history" },
     { id: "tasksdue", label: "Tasks Due", href: "#tasksdue", category: "Calendar", blurb: "Scheduled task dates" },
+    // SPRINT 4 - Searchable personal profile settings.
+    { id: "myprofile", label: "My Profile", href: "#myprofile", category: "Settings", blurb: "Manage personal information and profile picture" },
     { id: "preferences", label: "Preferences", href: "#preferences", category: "Settings", blurb: "Contrast themes, keyboard shortcuts, layout width" },
 ];
 
@@ -318,11 +324,9 @@ function Header({ page, currentUserRole }) {
     }, [loadSearchProjects]);
 
     const [profileOpen, setProfileOpen] = useState(false);
-    const [activePanel, setActivePanel] = useState(null); // null | "status" | "edit" | "switch"
+    const [activePanel, setActivePanel] = useState(null); // null | "status" | "switch"
     const [statusDraftEmoji, setStatusDraftEmoji] = useState(profile.statusEmoji || "");
     const [statusDraftText, setStatusDraftText] = useState(profile.statusText || "");
-    const [nameDraft, setNameDraft] = useState(profile.name);
-    const [handleDraft, setHandleDraft] = useState(profile.handle);
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
     // Which storage tier holds g10.session: localStorage = 30-day session,
     // sessionStorage = ends when the tab closes. Label shown in the account menu.
@@ -330,8 +334,12 @@ function Header({ page, currentUserRole }) {
         describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
     );
     const [recentUsers, setRecentUsers] = useState([]);
+    const [activeProjectName, setActiveProjectName] = useState(
+        () => localStorage.getItem("activeProjectName") || ""
+    );
     const [switchingEmail, setSwitchingEmail] = useState("");
     const [switchError, setSwitchError] = useState("");
+    const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
     const inputRef = useRef(null);
     const searchWrapRef = useRef(null);
@@ -342,6 +350,20 @@ function Header({ page, currentUserRole }) {
     const mobileSearchBtnRef = useRef(null);
     const profileWrapRef = useRef(null);
     const profileBtnRef = useRef(null);
+
+    useEffect(() => {
+        if (page !== "kanban") return undefined;
+        const syncProjectName = () => {
+            setActiveProjectName(localStorage.getItem("activeProjectName") || "");
+        };
+        queueMicrotask(syncProjectName);
+        window.addEventListener("activeprojectchange", syncProjectName);
+        window.addEventListener("storage", syncProjectName);
+        return () => {
+            window.removeEventListener("activeprojectchange", syncProjectName);
+            window.removeEventListener("storage", syncProjectName);
+        };
+    }, [page]);
 
     // Detect when the member profile opens or closes.
     useEffect(() => {
@@ -440,22 +462,24 @@ function Header({ page, currentUserRole }) {
                     ? "Manage project members and their roles."
                     : "View project members and their roles."
             }
-            : pageMeta[page] || pageMeta.home;
+            : page === "kanban"
+                ? { ...pageMeta.kanban, crumb: activeProjectName || "Project" }
+                : pageMeta[page] || pageMeta.home;
 
     useEffect(() => {
         // ⌘K/Ctrl+K mirrors the App-level shortcut policy: on mobile layouts
         // (< lg) it only fires when the 'Keyboard shortcuts on mobile'
         // accessibility preference is enabled.
-        const mobileQuery = window.matchMedia("(max-width: 1023.98px)");
+        const desktopQuery = window.matchMedia(DESKTOP_BREAKPOINT_QUERY);
         const shortcutsActive = () =>
-            prefs.allowShortcuts && (!mobileQuery.matches || prefs.mobileShortcuts);
+            prefs.allowShortcuts && (desktopQuery.matches || prefs.mobileShortcuts);
         const onKeyDown = (e) => {
             if (shortcutsActive()) {
                 const hasModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
                 if (hasModifier && !e.altKey && e.key.toLowerCase() === "k") {
                     e.preventDefault();
                     setProfileOpen(false);
-                    if (mobileQuery.matches) {
+                    if (!desktopQuery.matches) {
                         // Below lg the inline input is display:none — open the
                         // full-width mobile search row instead; an effect focuses it.
                         setOpen(false);
@@ -468,6 +492,7 @@ function Header({ page, currentUserRole }) {
                 }
             }
             if (e.key === "Escape") {
+                if (logoutConfirmOpen) return;
                 if (mobileSearchOpen) {
                     // Close the mobile search row, clear the draft query, and
                     // return focus to the toggle that opened it (WCAG focus mgmt).
@@ -517,7 +542,7 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("mousedown", onMouseDown);
         };
-    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen, mobileSearchOpen]);
+    }, [prefs.allowShortcuts, prefs.mobileShortcuts, profileOpen, mobileSearchOpen, logoutConfirmOpen]);
 
     // dbProjects comes from the now-scoped GET /api/projects, so an empty
     // array genuinely means this account has no projects to search for yet.
@@ -577,8 +602,6 @@ function Header({ page, currentUserRole }) {
             if (next) {
                 setStatusDraftEmoji(profile.statusEmoji || "");
                 setStatusDraftText(profile.statusText || "");
-                setNameDraft(profile.name);
-                setHandleDraft(profile.handle);
                 setActivePanel(null);
                 setOpen(false);
             } else {
@@ -604,24 +627,22 @@ function Header({ page, currentUserRole }) {
         setActivePanel(null);
     };
 
-    const handleSaveProfile = (e) => {
-        e.preventDefault();
-        updateProfile({
-            name: nameDraft,
-            handle: handleDraft,
-        });
-        setActivePanel(null);
-    };
 
     useEffect(() => {
         const syncSaved = () => {
             setSavedAccounts(getSavedAccounts());
+            setRecentUsers(getRecentLogins(5));
             setSessionMode(
                 describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
             );
         };
         const onStorage = (e) => {
-            if (!e.key || e.key === "g10.session" || e.key === "g10.savedAccounts") {
+            if (
+                !e.key ||
+                e.key === "g10.session" ||
+                e.key === "g10.savedAccounts" ||
+                e.key === "g10.recentLogins"
+            ) {
                 syncSaved();
             }
         };
@@ -632,15 +653,6 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("storage", onStorage);
         };
     }, []);
-
-    useEffect(() => {
-        if (activePanel !== "switch") return undefined;
-        const controller = new AbortController();
-        fetchRecentUsers({ limit: 5, signal: controller.signal })
-            .then((users) => setRecentUsers(users))
-            .catch(() => {});
-        return () => controller.abort();
-    }, [activePanel]);
 
     const navigateFromMenu = (hash) => {
         setProfileOpen(false);
@@ -684,6 +696,7 @@ function Header({ page, currentUserRole }) {
     });
 
     return (
+        <>
         <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
             {/* Hamburger trigger for the mobile sidebar drawer (Menu.jsx).
                 Only shown below lg; at lg+ the persistent rail is visible. */}
@@ -710,11 +723,15 @@ function Header({ page, currentUserRole }) {
                     {mobileNavOpen ? <path d="M18 6 6 18M6 6l12 12" /> : <path d="M3 6h18M3 12h18M3 18h18" />}
                 </svg>
             </button>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-left">
-                <nav aria-label="Breadcrumb">
+            {/* flex-1 + min-w-0 + nowrap: the breadcrumb group absorbs width
+                loss (blurb truncates) so the fixed-size right group never
+                wraps to its own flex line — resizing the window between
+                ~1024–1200px no longer flips the header to two rows. */}
+            <div className="flex min-w-0 flex-1 items-center gap-x-3 gap-y-1 text-left">
+                <nav aria-label="Breadcrumb" className="min-w-0 shrink">
                     <span
                         aria-current="page"
-                        className="truncate text-sm font-semibold text-[var(--text-h)]"
+                        className="block truncate text-sm font-semibold text-[var(--text-h)]"
                     >
                         {meta.crumb}
                     </span>
@@ -722,15 +739,15 @@ function Header({ page, currentUserRole }) {
 
                 <span
                     aria-hidden="true"
-                    className="hidden h-4 w-px bg-[var(--border)] sm:block"
+                    className="hidden h-4 w-px shrink-0 bg-[var(--border)] sm:block"
                 />
 
-                <p className="hidden text-[13px] text-[var(--text)] sm:block">
+                <p className="hidden min-w-0 truncate text-[13px] text-[var(--text)] sm:block">
                     {meta.blurb}
                 </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex shrink-0 flex-wrap items-center gap-4">
                 {/* Workspace search (lg+). Below lg the same search is reachable via
                     the icon toggle beside it, revealing a full-width row under the header. */}
                 <div className="hidden lg:block">
@@ -809,20 +826,34 @@ function Header({ page, currentUserRole }) {
                         title={`${profile.name} (@${profile.handle})`}
                         className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-[var(--accent)] transition-colors hover:border-[var(--accent)] ${focusRing}`}
                     >
-                        {/* Initials avatar — same 1-2 letter rule + accent tokens as the
-                            sidebar footer and login cards; the button's aria-label/title
-                            already announce identity for screen readers. */}
-                        <span aria-hidden="true" className="text-[13px] font-bold leading-none tracking-wide">
+                      {/* SPRINT 4 - Display the saved personal profile picture.
+                        Fall back to initials when no profile picture is available.
+                        The account menu and status indicator remain unchanged. */}
+                    {profile.picture ? (
+                        <img
+                            src={profile.picture}
+                            alt=""
+                            aria-hidden="true"
+                            className="h-full w-full rounded-full object-cover"
+                        />
+                    ) : (
+                        <span
+                            aria-hidden="true"
+                            className="text-[13px] font-bold leading-none tracking-wide"
+                        >
                             {initialsFor(profile.name)}
                         </span>
-                        {(profile.statusEmoji || profile.statusText) && (
-                            <span
-                                aria-hidden="true"
-                                className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[10px] leading-none"
-                            >
-                                {profile.statusEmoji || "•"}
-                            </span>
-                        )}
+                    )}
+
+                    {(profile.statusEmoji || profile.statusText) && (
+                        <span
+                            aria-hidden="true"
+                            className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[10px] leading-none"
+                        >
+                            {profile.statusEmoji || "•"}
+                        </span>
+                    )}
+                                                
                     </button>
 
                     {profileOpen && (
@@ -945,11 +976,11 @@ function Header({ page, currentUserRole }) {
                                     </form>
                                 )}
 
+                                {/* SPRINT 4 - Open the dedicated profile settings page. */}
                                 <button
                                     type="button"
                                     role="menuitem"
-                                    aria-expanded={activePanel === "edit"}
-                                    onClick={() => setActivePanel((p) => (p === "edit" ? null : "edit"))}
+                                    onClick={() => navigateFromMenu("#myprofile")}
                                     className={menuItemClass}
                                 >
                                     <svg
@@ -971,63 +1002,6 @@ function Header({ page, currentUserRole }) {
                                     <span>Edit profile</span>
                                 </button>
 
-                                {activePanel === "edit" && (
-                                    <form
-                                        onSubmit={handleSaveProfile}
-                                        className="kardex-panel-in mx-3 my-1.5 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5"
-                                    >
-                                        <div>
-                                            <label
-                                                htmlFor="header-profile-name"
-                                                className="mb-1 block text-[11px] font-medium text-[var(--text)]"
-                                            >
-                                                Display name
-                                            </label>
-                                            <input
-                                                id="header-profile-name"
-                                                type="text"
-                                                value={nameDraft}
-                                                onChange={(e) => setNameDraft(e.target.value)}
-                                                maxLength={60}
-                                                className={`min-h-8 w-full rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 text-xs text-[var(--text-h)] ${focusRing}`}
-                                            />
-                                        </div>
-                                        <div>
-                                            <label
-                                                htmlFor="header-profile-handle"
-                                                className="mb-1 block text-[11px] font-medium text-[var(--text)]"
-                                            >
-                                                Handle
-                                            </label>
-                                            <input
-                                                id="header-profile-handle"
-                                                type="text"
-                                                value={handleDraft}
-                                                onChange={(e) => setHandleDraft(e.target.value)}
-                                                maxLength={40}
-                                                className={`min-h-8 w-full rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 text-xs text-[var(--text-h)] ${focusRing}`}
-                                            />
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2 pt-1">
-                                            <a
-                                                href="#members"
-                                                onClick={(e) => {
-                                                    e.preventDefault();
-                                                    navigateFromMenu("#members");
-                                                }}
-                                                className={`text-[11px] font-medium text-[var(--accent)] hover:underline ${focusRing}`}
-                                            >
-                                                View team members →
-                                            </a>
-                                            <button
-                                                type="submit"
-                                                className={`min-h-7 rounded bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--bg)] ${focusRing}`}
-                                            >
-                                                Save
-                                            </button>
-                                        </div>
-                                    </form>
-                                )}
 
                                 <button
                                     type="button"
@@ -1126,32 +1100,42 @@ function Header({ page, currentUserRole }) {
                                             {otherRecent.length > 0 && (
                                                 <div className="space-y-1 border-t border-[var(--border)] pt-1.5">
                                                     <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text)]">
-                                                        Other workspace users
+                                                        Recent on this browser
                                                     </p>
                                                     {otherRecent.map((u) => (
-                                                        <button
-                                                            key={u.id || u.email}
-                                                            type="button"
-                                                            onClick={() =>
-                                                                navigateFromMenu(`#login?email=${encodeURIComponent(u.email)}`)
-                                                            }
-                                                            className={`flex min-h-8 w-full items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
-                                                        >
-                                                            <span
-                                                                aria-hidden="true"
-                                                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
+                                                        <div key={u.email} className="flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    navigateFromMenu(`#login?email=${encodeURIComponent(u.email)}`)
+                                                                }
+                                                                className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
                                                             >
-                                                                {getInitials(u.name, u.email)}
-                                                            </span>
-                                                            <span className="min-w-0 flex-1">
-                                                                <span className="block truncate text-xs font-medium text-[var(--text-h)]">
-                                                                    {u.name}
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
+                                                                >
+                                                                    {getInitials(u.name, u.email)}
                                                                 </span>
-                                                                <span className="block truncate text-[10px] text-[var(--text)]">
-                                                                    Sign in as {u.email}
+                                                                <span className="min-w-0 flex-1">
+                                                                    <span className="block truncate text-xs font-medium text-[var(--text-h)]">
+                                                                        {u.name}
+                                                                    </span>
+                                                                    <span className="block truncate text-[10px] text-[var(--text)]">
+                                                                        Sign in as {u.email}
+                                                                    </span>
                                                                 </span>
-                                                            </span>
-                                                        </button>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => removeRecentLogin(u.email)}
+                                                                aria-label={`Remove ${u.name} from recent logins on this browser`}
+                                                                title="Remove from this browser"
+                                                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-xs text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                                            >
+                                                                ×
+                                                            </button>
+                                                        </div>
                                                     ))}
                                                 </div>
                                             )}
@@ -1201,9 +1185,9 @@ function Header({ page, currentUserRole }) {
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
-                                        // End the real session too, not just the view.
-                                        clearSession();
-                                        navigateFromMenu("#login");
+                                        setProfileOpen(false);
+                                        setActivePanel(null);
+                                        setLogoutConfirmOpen(true);
                                     }}
                                     className={menuItemClass}
                                 >
@@ -1253,6 +1237,18 @@ function Header({ page, currentUserRole }) {
                 </div>
             )}
         </header>
+        {logoutConfirmOpen && (
+            <LogoutConfirmDialog
+                user={profile}
+                onConfirm={async () => {
+                    await logout();
+                    setLogoutConfirmOpen(false);
+                    window.location.hash = "#login";
+                }}
+                onClose={() => setLogoutConfirmOpen(false)}
+            />
+        )}
+        </>
     );
 }
 

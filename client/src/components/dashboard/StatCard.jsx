@@ -15,6 +15,9 @@ import { DASHBOARD_COLORS } from './dashboardColors';
  * accessibility reason as InvitationsBar — no dead href="#"), or as a
  * genuine <a href> when `href` is passed (e.g. "My tasks" linking to
  * the Work items page).
+ *
+ * `pillLabel` is optional: pass an empty string/falsy value to hide the
+ * pill entirely when a card has nothing useful to say beyond its value.
  */
 export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel, href, onClick }) {
   const Tag = href ? 'a' : 'button';
@@ -31,9 +34,13 @@ export default function StatCard({ icon, label, value, valueColor = DASHBOARD_CO
         <span style={{ width: 24, height: 24, borderRadius: 6, background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           {icon}
         </span>
-        <span style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
-          {pillLabel}
-        </span>
+        {/* Hide the pill rather than render it empty — an empty chip with
+            background/padding would still show as a stray green dot. */}
+        {pillLabel && (
+          <span style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
+            {pillLabel}
+          </span>
+        )}
       </div>
       <p style={{ margin: '8px 0 0', fontSize: 10.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted }}>{label}</p>
       <p style={{ margin: '1px 0 0', fontSize: 20, fontWeight: 700, color: valueColor, lineHeight: 1.2 }}>{value}</p>

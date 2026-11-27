@@ -47,6 +47,43 @@ const userSchema = new mongoose.Schema(
     },
 
     /**
+     * SPRINT 4 - Personal profile settings.
+     * Stores additional profile information for the My Profile page.
+     * Optional fields allow existing accounts to remain compatible.
+     */
+
+    // Personal username displayed within the workspace.
+    handle: {
+      type: String,
+      trim: true,
+      maxlength: 40,
+      default: '',
+      match: [
+        /^[A-Za-z0-9_.-]*$/,
+        'Please enter a valid username.',
+      ],
+    },
+
+    // Short personal introduction written by the user.
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: 250,
+      default: '',
+    },
+
+    // Profile picture stored as an image data URL.
+    // Excluded from normal queries to avoid loading large images
+    // during authentication and unrelated workspace requests.
+    // Image content and size will also be validated by the profile API.
+    picture: {
+      type: String,
+      default: '',
+      select: false,
+      maxlength: 2796300,
+    },
+
+    /**
      * bcrypt hash of the user's password. select:false keeps it out of normal queries.
      * Required only for local accounts — optional when gitlabId or githubId is set
      * (OAuth-only accounts). The required validator is a function checking for OAuth IDs.
@@ -65,7 +102,18 @@ const userSchema = new mongoose.Schema(
     githubId: { type: String, unique: true, sparse: true },
 
     // Updated on every successful sign-in (shown on "Recent logins" later).
+    // Updated on every successful sign-in (shown in browser-local recent logins & profile).
     lastLoginAt: { type: Date, default: null },
+
+    /**
+     * Single-browser active session lock. Kept out of normal queries and toPublic()
+     * so other browsers cannot log in while an active session exists.
+     */
+    activeSessionId: { type: String, default: null, select: false },
+    activeSessionBrowserHash: { type: String, default: null, select: false },
+    activeSessionExpiresAt: { type: Date, default: null, select: false },
+    activeSessionBootId: { type: String, default: null, select: false },
+    activeSessionRemembered: { type: Boolean, default: false, select: false },
 
     /**
      * Password-reset token (SHA-256 hash of the single-use random token) and
@@ -132,6 +180,21 @@ userSchema.methods.toPublic = function toPublic() {
     email: this.email,
     lastLoginAt: this.lastLoginAt,
     createdAt: this.createdAt,
+  };
+};
+
+/**
+ * SPRINT 4 - Personal profile response.
+ * Returns the information required by the My Profile page
+ * without exposing passwords, reset tokens or session details.
+ * The profile API must explicitly select the picture field.
+ */
+userSchema.methods.toProfile = function toProfile() {
+  return {
+    ...this.toPublic(),
+    handle: this.handle || '',
+    bio: this.bio || '',
+    picture: this.picture || '',
   };
 };
 

@@ -154,6 +154,7 @@ function createExchangeCode(payload) {
   pruneExpired(exchangeCodes);
   const code = crypto.randomBytes(24).toString('hex');
   exchangeCodes.set(code, {
+    ...(payload.userId !== undefined && { userId: payload.userId }),
     user: payload.user,
     token: payload.token,
     expiresAt: Date.now() + EXCHANGE_TTL_MS,
@@ -165,7 +166,7 @@ function createExchangeCode(payload) {
  * Consumes and validates an exchange code from the client.
  * Deletes the code on success (single-use) or if expired.
  * @param {string} code - Exchange code from client POST body
- * @returns {Object|null} { user, token } or null if invalid/expired
+ * @returns {Object|null} { userId?, user, token } or null if invalid/expired
  */
 function consumeExchangeCode(code) {
   pruneExpired(exchangeCodes);
@@ -175,7 +176,11 @@ function consumeExchangeCode(code) {
   if (!entry || entry.expiresAt <= Date.now()) {
     return null;
   }
-  return { user: entry.user, token: entry.token };
+  return {
+    ...(entry.userId !== undefined && { userId: entry.userId }),
+    user: entry.user,
+    token: entry.token,
+  };
 }
 
 /**
