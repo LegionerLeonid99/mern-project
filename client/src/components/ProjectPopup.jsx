@@ -20,6 +20,7 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
   const [role, setRole] = useState(''); // '' = no role chosen yet, it is required
   const [inviteError, setInviteError] = useState('');
   const [inviteMessage, setInviteMessage] = useState('');
+  const [sending, setSending] = useState(false); // true while the invite is on its way, so it cannot be sent twice
 
   // Only people with the invite permission see the invite box (the server checks it again).
   const canInvite = Boolean(project.permissions?.includes('invite_members'));
@@ -39,6 +40,8 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
       setInviteError('Choose a role for this person.');
       return;
     }
+    if (sending) return;
+    setSending(true);
     try {
       await onInvite(project.id, email, role);
       setInviteMessage(`${email.trim()} invited as ${roleLabel(role)}. They can accept it on their Invitations page.`);
@@ -46,6 +49,8 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
       setRole(''); // the next person needs a role chosen too
     } catch (err) {
       setInviteError(err.message);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -137,9 +142,10 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
                   )}
                   <button
                     type="submit"
-                    className={`min-h-9 self-start rounded-md border border-[var(--border-strong)] px-4 hover:text-[var(--accent)] ${focusRing}`}
+                    disabled={sending}
+                    className={`min-h-9 self-start rounded-md border border-[var(--border-strong)] px-4 hover:text-[var(--accent)] disabled:opacity-60 ${focusRing}`}
                   >
-                    Invite
+                    {sending ? 'Inviting…' : 'Invite'}
                   </button>
                 </form>
               ) : (

@@ -676,10 +676,12 @@ router.post('/:id/invite', async (req, res) => {
       {
         _id: project._id,
         archived: { $ne: true },
+        // The person inviting must still be a member with the same role. Older projects have no userId saved
+        // on their members (they were matched by email above), so email counts here too.
         members: {
           $elemMatch: {
-            userId: userId(req),
             role: currentMember.role,
+            $or: [{ userId: userId(req) }, { email: userEmail(req) }],
           },
         },
         'members.email': { $ne: email },
