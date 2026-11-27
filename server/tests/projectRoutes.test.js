@@ -8,6 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const mongoose = require('mongoose');
 const Project = require('../models/Project');
 const projectRoutes = require('../routes/projectRoutes');
 
@@ -249,6 +250,60 @@ test('POST /:id/invite: saves the chosen role, and only an owner can invite a pr
     assert.equal((await call(`/${managed._id}/invite`, 'POST', { email: 'c@test.com', role: 'project manager' })).status, 403);
     assert.equal((await call(`/${managed._id}/invite`, 'POST', { email: 'c@test.com', role: 'designer' })).status, 201);
   }));
+
+// A signed-in account on a connected database uses one atomic update to save the invite.
+// The tests pretend the database is connected and replace findOneAndUpdate, to look at what the route asks for.
+async function withConnectedUser(fakeUpdate, check) {
+  const originalUpdate = Project.findOneAndUpdate;
+  Object.defineProperty(mongoose.connection, 'readyState', { get: () => 1, configurable: true });
+  Project.findOneAndUpdate = fakeUpdate;
+  try {
+    await withServer(async (call) => {
+      currentUser = { _id: 'abc123', email: ME, name: 'Me' }; // an account has an id (the demo user has none)
+      await check(call);
+    });
+  } finally {
+    Project.findOneAndUpdate = originalUpdate;
+    delete mongoose.connection.readyState; // back to the real value
+  }
+}
+
+test('POST /:id/invite (signed in): the inviter is matched by user id or email, so older projects work too', () => {
+  const asked = [];
+  return withConnectedUser(
+    async (filter, update) => {
+      asked.push({ filter, update });
+      const project = docs[0];
+      project.invites.push(update.$addToSet.invites);
+      project.inviteDetails.push(update.$push.inviteDetails);
+      return project;
+    },
+    async (call) => {
+      const project = addProject({ members: [{ name: 'Me', email: ME, role: 'owner' }] }); // no userId saved on the member
+      const { status, body } = await call(`/${project._id}/invite`, 'POST', { email: 'New@Test.com', role: 'designer' });
+      assert.equal(status, 201);
+      assert.equal(body.data.generatedInvitation.role, 'designer');
+
+      const [{ filter, update }] = asked;
+      assert.equal(filter.members.$elemMatch.role, 'owner');
+      assert.deepEqual(filter.members.$elemMatch.$or, [{ userId: 'abc123' }, { email: ME }]);
+      assert.deepEqual(filter['inviteDetails.email'], { $ne: 'new@test.com' }); // nobody is invited twice
+      assert.equal(update.$push.inviteDetails.role, 'designer');
+    },
+  );
+});
+
+test('POST /:id/invite (signed in): gives 409 when the project changed while the invite was being saved', () =>
+  withConnectedUser(
+    async () => null, // the database found nothing that still matches
+    async (call) => {
+      const project = addProject({});
+      const { status, body } = await call(`/${project._id}/invite`, 'POST', { email: 'a@test.com', role: 'member' });
+      assert.equal(status, 409);
+      assert.match(body.error, /changed/);
+      assert.equal(project.invites.length, 0); // nothing was saved
+    },
+  ));
 
 test('PATCH /reorder: needs a list of valid project ids', () =>
   withServer(async (call) => {
