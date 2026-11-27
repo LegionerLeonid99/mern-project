@@ -115,7 +115,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
 
   if (!canAssign || !onAssign) {
     return (
-      <div className="flex min-w-0 items-center gap-2 border-l border-[var(--border)] px-3 text-sm text-[var(--text)]">
+      <div className="flex min-w-0 items-center gap-2 border-l border-[var(--border)] px-3 text-[13px] text-[var(--text)]">
         {assignee && (
           <span
             aria-hidden="true"
@@ -146,7 +146,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
         onClick={(event) => {
           if (busy && !open) event.preventDefault();
         }}
-        className="flex h-full w-full min-w-0 items-center gap-2 rounded-br-md px-3 text-left text-sm font-normal text-[var(--text)] hover:bg-[var(--accent-bg)] aria-disabled:opacity-50"
+        className="flex h-full w-full min-w-0 items-center gap-2 rounded-br-md px-3 text-left text-[13px] font-normal text-[var(--text)] hover:bg-[var(--accent-bg)] aria-disabled:opacity-50"
       >
         {assignee && (
           <span
@@ -178,7 +178,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
             type="button"
             aria-current={selectedEmail === value || undefined}
             onClick={() => choose(value)}
-            className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--accent-bg)]"
+            className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-[13px] text-[var(--text)] hover:bg-[var(--accent-bg)]"
           >
             <span className="min-w-0 break-words">{label}</span>
             {selectedEmail === value && <span aria-hidden="true">✓</span>}
@@ -186,6 +186,46 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function TaskDescription({ description }) {
+  const id = useId();
+  const textRef = useRef(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const text = textRef.current;
+    const observer = new ResizeObserver(() => {
+      const lineHeight = Number.parseFloat(window.getComputedStyle(text).lineHeight);
+      setOverflows(text.scrollHeight > Math.ceil(lineHeight * 3));
+    });
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [description]);
+
+  return (
+    <div className="min-w-0">
+      <p
+        id={id}
+        ref={textRef}
+        className={`text-[13px] leading-relaxed text-[var(--text)] sm:leading-normal ${expanded ? '' : 'line-clamp-3'}`}
+      >
+        {description}
+      </p>
+      {overflows && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={id}
+          className="relative z-[2] min-h-6 rounded-sm text-[13px] font-bold text-[var(--text)] hover:text-[var(--accent)]"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
     </div>
   );
 }
@@ -298,50 +338,52 @@ export default function TaskCard({
         draggable={desktopDrag && draggable}
         onDragStart={handleCardDragStart}
         onDragEnd={onDragEnd}
-        className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-3 sm:gap-1.5 sm:px-3 sm:pb-1.5 sm:pt-2.5"
+        className="kanban-task-card-body relative grid gap-2 px-4 py-1.5 sm:gap-1.5 sm:px-3 sm:py-1"
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs tabular-nums text-[var(--text)]">
-            {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
-          </span>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <TaskPriority priority={task.priority} />
-            <div className="flex shrink-0 items-center gap-0.5">
-              <span
-                className={`kanban-badge shrink-0 ${
-                  task.type === 'bug'
-                    ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
-                    : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
-                }`}
-              >
-                <TaskType type={task.type} />
-              </span>
-              {canMove && desktopDrag && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  draggable={draggable}
-                  onDragStart={handleDragStart}
-                  onClick={() => onEdit(task)}
-                  aria-label={`Move task: ${task.title}`}
-                  title="Drag to move, or click to change status"
-                  className="kanban-drag-handle relative z-[1] -mr-3.5 grid h-8 w-6 shrink-0 place-items-center rounded-sm text-[var(--text)] enabled:hover:text-[var(--accent)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        <div className="grid gap-y-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs tabular-nums text-[var(--text)]">
+              {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
+            </span>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+              <TaskPriority priority={task.priority} />
+              <div className="flex shrink-0 items-center gap-0.5">
+                <span
+                  className={`kanban-badge shrink-0 ${
+                    task.type === 'bug'
+                      ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
+                      : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
+                  }`}
                 >
-                  <svg aria-hidden="true" className="pointer-events-none size-4" viewBox="0 0 16 16" fill="currentColor">
-                    <circle cx="6" cy="3" r="1.3" />
-                    <circle cx="10" cy="3" r="1.3" />
-                    <circle cx="6" cy="8" r="1.3" />
-                    <circle cx="10" cy="8" r="1.3" />
-                    <circle cx="6" cy="13" r="1.3" />
-                    <circle cx="10" cy="13" r="1.3" />
-                  </svg>
-                </button>
-              )}
+                  <TaskType type={task.type} />
+                </span>
+                {canMove && desktopDrag && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    draggable={draggable}
+                    onDragStart={handleDragStart}
+                    onClick={() => onEdit(task)}
+                    aria-label={`Move task: ${task.title}`}
+                    title="Drag to move, or click to change status"
+                    className="kanban-drag-handle relative z-[1] -mr-3.5 grid h-8 w-6 shrink-0 place-items-center rounded-sm text-[var(--text)] enabled:hover:text-[var(--accent)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    <svg aria-hidden="true" className="pointer-events-none size-4" viewBox="0 0 16 16" fill="currentColor">
+                      <circle cx="6" cy="3" r="1.3" />
+                      <circle cx="10" cy="3" r="1.3" />
+                      <circle cx="6" cy="8" r="1.3" />
+                      <circle cx="10" cy="8" r="1.3" />
+                      <circle cx="6" cy="13" r="1.3" />
+                      <circle cx="10" cy="13" r="1.3" />
+                    </svg>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
+          <h4 className="m-0 text-sm font-semibold leading-snug">{task.title}</h4>
+          {task.description && <TaskDescription description={task.description} />}
         </div>
-        <h4 className="text-sm font-semibold leading-snug">{task.title}</h4>
-        <p className="text-sm leading-relaxed text-[var(--text)] sm:leading-normal">{task.description}</p>
         {(assignmentOnly || readOnly) && (
           <div className="flex flex-wrap items-center gap-2">
             {assignmentOnly && (
@@ -379,14 +421,14 @@ export default function TaskCard({
           <span className="sr-only">{actionLabel}</span>
         </button>
       </div>
-      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] border-t border-[var(--border)] sm:grid-cols-[3rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] border-t border-[var(--border)]">
         <button
           type="button"
           disabled={copyStatus?.pending}
           onClick={copyContext}
           aria-label={`Copy Markdown for ${task.title}`}
           title="Copy Markdown"
-          className="flex h-11 w-full items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50 sm:h-9"
+          className="kanban-button kanban-button-square kanban-task-copy rounded-none rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
         >
           <svg
             aria-hidden="true"

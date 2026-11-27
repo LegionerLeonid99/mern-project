@@ -23,11 +23,11 @@ function readableDate(value) {
 }
 
 const EMPTY_COMMENT = { text: '', mentions: [] };
-const fieldClass =
-  'mt-1 block min-h-11 w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
-const textareaClass = `${fieldClass} kanban-placeholder resize-y`;
-const taskButtonClass =
-  'inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--border)] px-4 py-2 text-center text-sm font-medium enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
+const inputClass =
+  'mt-1 block w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
+const fieldClass = `${inputClass} kanban-field`;
+const textareaClass = `${inputClass} kanban-placeholder min-h-11 resize-y py-2`;
+const taskButtonClass = 'kanban-button kanban-button-bordered kanban-dialog-action';
 
 function changeCommentText(draft, text) {
   let start = 0;
@@ -85,8 +85,6 @@ function TaskComments({ projectId, taskId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const buttonClass =
-    'min-h-9 rounded-md border border-[var(--border-strong)] p-2 text-xs font-semibold enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
   const inlineAction =
     'min-h-6 text-sm font-medium text-[var(--text)] no-underline enabled:hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
 
@@ -275,7 +273,7 @@ function TaskComments({ projectId, taskId }) {
           <p role="alert">{loadError}</p>
           <button
             type="button"
-            className={buttonClass}
+            className={taskButtonClass}
             onClick={() => {
               setLoadError('');
               setAttempt((value) => value + 1);
@@ -578,6 +576,7 @@ export default function TaskModal({
   }
 
   const buttonClass = taskButtonClass;
+  const createButtonClass = `${buttonClass} kanban-primary kanban-filled-button whitespace-normal leading-tight`;
   const restrictedFieldClass = 'cursor-not-allowed opacity-75';
   const contentFieldClass = canEditContent ? fieldClass : `${fieldClass} ${restrictedFieldClass}`;
   const contentTextareaClass = canEditContent ? textareaClass : `${textareaClass} ${restrictedFieldClass}`;
@@ -648,7 +647,7 @@ export default function TaskModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close task dialog"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-2xl leading-none text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  className="kanban-button kanban-button-square text-2xl leading-none text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
                   <span aria-hidden="true">×</span>
                 </button>
@@ -835,7 +834,6 @@ export default function TaskModal({
                   onOutcomeChange={(value) => setDraft((current) => ({ ...current, contextOutcome: value }))}
                   onNoteChange={(event) => setDraft((current) => ({ ...current, contextNote: event.target.value }))}
                   onLatestRecord={receiveLatestRecord}
-                  onRequestTaskSave={() => document.getElementById(formId)?.requestSubmit()}
                   contextClassName={contentTextareaClass}
                 />
               </div>
@@ -887,16 +885,49 @@ export default function TaskModal({
               Archive task
             </button>
           )}
-          {canSave ? (
-            <button
-              type="submit"
-              form={formId}
-              disabled={pending}
-              className={`${buttonClass} kanban-primary kanban-filled-button ml-auto`}
-            >
-              {!task ? 'Create task' : assignmentOnly ? 'Save assignment' : 'Save'}
-            </button>
-          ) : (
+          {canSave && !task && (
+            <div className="flex w-full min-w-0 items-center justify-between gap-2">
+              <button
+                type="button"
+                form={formId}
+                disabled={pending}
+                className={`${createButtonClass} min-w-0`}
+                onClick={(event) => {
+                  if (!hasRealBriefing(draft.context)) {
+                    setSaveError('Enter briefing content, not only the template headings.');
+                    return;
+                  }
+                  event.currentTarget.form?.requestSubmit();
+                }}
+              >
+                Save to Prompt Library and Create Task
+              </button>
+              <button
+                type="submit"
+                form={formId}
+                disabled={pending}
+                className={`${createButtonClass} shrink-0`}
+              >
+                Create task
+              </button>
+            </div>
+          )}
+          {canSave && task && (
+            <div className="ml-auto flex items-center gap-2">
+              <button type="button" disabled={pending} onClick={onClose} className={buttonClass}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form={formId}
+                disabled={pending}
+                className={`${buttonClass} kanban-primary kanban-filled-button`}
+              >
+                {assignmentOnly ? 'Save assignment' : 'Save'}
+              </button>
+            </div>
+          )}
+          {!canSave && (
             <button type="button" onClick={onClose} className={`${buttonClass} ml-auto`}>
               Done
             </button>

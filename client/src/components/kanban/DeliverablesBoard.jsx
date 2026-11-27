@@ -286,7 +286,7 @@ function DeliverableGroup({
                   ? `${inputId}-error`
                   : undefined
               }
-              className="min-h-9 min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13px] text-[var(--text-h)]"
+              className="kanban-field min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[13px] text-[var(--text-h)]"
             />
 
             <button
@@ -396,9 +396,9 @@ export default function DeliverablesBoard({
   return (
     <section
       aria-label="Final Deliverables"
-      className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] sm:mb-6"
+      className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)]"
     >
-      <div className="flex h-11 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 md:h-auto md:py-2">
+      <div className="flex h-11 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 md:h-auto md:py-1.5">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">
           Final Deliverables
         </h3>
@@ -436,7 +436,7 @@ export default function DeliverablesBoard({
           onClick={() =>
             setExpanded((value) => !value)
           }
-          className="kanban-button ml-auto min-h-8 gap-2 px-2 py-0 font-medium text-[var(--text-h)] sm:px-2.5 sm:py-1"
+          className="kanban-button ml-auto gap-2 px-2 font-medium text-[var(--text-h)] sm:px-2.5"
         >
           {expanded
             ? 'Hide'

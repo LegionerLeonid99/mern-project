@@ -53,7 +53,8 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
   });
   const taskOptions = new Map((milestone?.linkedTasks ?? []).map((task) => [task._id, task]));
   for (const task of tasks) taskOptions.set(task.id, task);
-  const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text-h)]';
+  const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 text-sm text-[var(--text-h)]';
+  const fieldClass = `${formClass} kanban-field`;
   const actionClass = `${headerButtonClass} items-center px-2.5 disabled:opacity-50`;
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
@@ -128,7 +129,7 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
                     setDraft({ ...draft, title: event.target.value });
                     setTitleError('');
                   }}
-                  className={formClass}
+                  className={fieldClass}
                 />
               </label>
               {titleError && <p id={`${id}-title-error`} role="alert" className="text-sm">{titleError}</p>}
@@ -140,7 +141,7 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
                   value={draft.description}
                   readOnly={!canEdit}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                  className={formClass}
+                  className={`${formClass} py-2`}
                 />
               </label>
               <label className="block space-y-1 text-sm">
@@ -150,7 +151,7 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
                   value={draft.targetDate}
                   disabled={!canEdit}
                   onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
-                  className={formClass}
+                  className={fieldClass}
                 />
               </label>
               <div className="space-y-1">
@@ -162,7 +163,7 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
                     value={draft.definitionOfDone}
                     readOnly={!canEdit}
                     onChange={(event) => setDraft({ ...draft, definitionOfDone: event.target.value })}
-                    className={formClass}
+                    className={`${formClass} py-2`}
                   />
                 </label>
                 <label className="flex min-h-8 items-center gap-2 text-sm">
@@ -197,7 +198,7 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
                     value={draft.reviewerId ?? ''}
                     disabled={!canEdit}
                     onChange={(event) => setDraft({ ...draft, reviewerId: event.target.value || null })}
-                    className={formClass}
+                    className={fieldClass}
                   >
                     <option value="" disabled>Select a reviewer</option>
                     {reviewers.map(({ id, name }) => <option key={id} value={id}>{name || id}</option>)}
@@ -1209,7 +1210,7 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
   }
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-3">
+    <div className="mb-3 flex flex-wrap items-center gap-3">
       <button
         type="button"
         disabled={busy || view === 'milestones'}
@@ -1266,7 +1267,7 @@ function ProjectRoleBadge({ role }) {
     : roleKey.replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   return (
-    <span className={`kanban-role-badge kanban-role-${badgeType} inline-flex items-center rounded-md border p-1 font-mono text-xs/4`}>
+    <span className={`kanban-role-badge kanban-role-${badgeType} inline-flex items-center rounded-md border px-1 font-mono text-xs/[14px]`}>
       {label}
     </span>
   );
@@ -1305,16 +1306,14 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, mo
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex w-full items-center gap-2">
-            <h1 className="!m-0 min-w-0 [overflow-wrap:anywhere] !text-2xl/8 !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]/9">{projectName || 'Project'}</h1>
-            {mobileProjectSwitcher}
-          </div>
+          <h1 className="!m-0 [overflow-wrap:anywhere] !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">{projectName || 'Project'}</h1>
           <p className="mt-1 text-xs text-[var(--text)]">
             Organise project tasks, track deadlines, and see work move through each stage.
           </p>
         </div>
+        {mobileProjectSwitcher}
       </div>
     </header>
   );
@@ -1363,7 +1362,16 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false
       >
         {compact ? (
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5" /></svg>
-        ) : <><span className="flex items-center px-2.5">Switch Projects</span><span className="flex w-8 shrink-0 items-center justify-center border-l border-[var(--border-strong)]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></span></>}
+        ) : (
+          <>
+            <span className="flex items-center px-2.5">Switch Projects</span>
+            <span className="flex w-[calc(var(--kanban-control-size)-2px)] shrink-0 items-center justify-center border-l border-[var(--border-strong)]">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
+          </>
+        )}
       </button>
       <ul
         id={optionsId}
@@ -1962,7 +1970,7 @@ function ProjectKanban({
   if (!board) {
     return (
       <section
-        className="prototype-kanban"
+        className="prototype-kanban kanban-project-page"
         aria-label={`${projectName} Kanban`}
         aria-busy={!loadError}
       >
@@ -1998,7 +2006,7 @@ function ProjectKanban({
 
   return (
     <section
-      className="prototype-kanban"
+      className="prototype-kanban kanban-project-page"
       aria-label={`${projectName} Kanban`}
     >
       <a
@@ -2016,7 +2024,7 @@ function ProjectKanban({
         projectName={projectName}
         showBreadcrumb={showBreadcrumb}
         currentUserRole={currentUserRole}
-        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div> : null}
+        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div> : null}
       />
 
       <KanbanViewControls
@@ -2064,7 +2072,9 @@ function ProjectKanban({
         />
       )}
 
-      {view !== 'milestones' && <TaskFilters filters={filters} members={members} onChange={setFilters} />}
+      {view !== 'milestones' && (
+        <TaskFilters filters={filters} members={members} onChange={setFilters} compactSpacing={view === 'board'} />
+      )}
 
       <div role="status" aria-live="polite" className="sr-only">
         {saving ? 'Saving...' : ''}

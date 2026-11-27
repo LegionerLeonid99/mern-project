@@ -37,7 +37,7 @@ const pageMeta = {
     prompts: { crumb: "Prompt Library", blurb: "Prompts and AI context saved on this project's tasks." },
     taskarchive: { crumb: "Task Archive", blurb: "Finished tasks hidden from this project's board." },
     allprompts: { crumb: "Prompt Library", blurb: "Prompts saved on the tasks of all your projects." },
-    kanban: { crumb: "Kanban Board", blurb: "Organise tasks across workflow stages." },
+    kanban: { crumb: "Kanban Board", blurb: "Track tasks through each stage." },
     members: { crumb: "Members", blurb: "Manage project members and their roles." },
     memberprofile: { crumb: "Member Profile", blurb: "View member details and assigned tasks." },
     invitations: { crumb: "Invitations", blurb: "Projects that have invited you to collaborate." },

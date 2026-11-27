@@ -13,9 +13,17 @@
 }
 
 @layer components {
+  :is(.prototype-kanban, .prototype-dialog) {
+    --kanban-control-size: 2.75rem;
+  }
+
+  .kanban-button,
+  .kanban-field {
+    height: var(--kanban-control-size);
+  }
+
   .kanban-button {
     display: inline-flex;
-    height: 2.75rem;
     align-items: center;
     border-radius: 0.375rem;
     font-size: 13px;
@@ -23,6 +31,22 @@
 
   .kanban-button-bordered {
     border: 1px solid var(--border-strong);
+  }
+
+  .kanban-dialog-action {
+    justify-content: center;
+    padding-inline: 0.75rem;
+    text-align: center;
+    font-weight: 500;
+  }
+
+  .kanban-dialog-action:enabled:hover {
+    background-color: var(--accent-bg);
+    color: var(--accent);
+  }
+
+  .kanban-dialog-action:disabled {
+    opacity: 0.5;
   }
 
   .kanban-badge {
@@ -43,7 +67,7 @@
   }
 
   .kanban-button-square {
-    width: 2.75rem;
+    width: var(--kanban-control-size);
     flex-shrink: 0;
     justify-content: center;
     padding: 0;
@@ -65,12 +89,14 @@
   }
 
   @media (min-width: 768px) {
-    .kanban-button {
-      height: 2rem;
+    :is(.prototype-kanban, .prototype-dialog) {
+      --kanban-control-size: 1.75rem;
     }
+  }
 
-    .kanban-button-square {
-      width: 2rem;
+  @media (width < 1024px) {
+    :root[data-large-tap-targets='true'] :is(.prototype-kanban, .prototype-dialog) {
+      --kanban-control-size: 44px;
     }
   }
 
@@ -115,6 +141,11 @@
   max-width: 100%;
   padding: 24px;
   text-align: left;
+}
+@media (width < 768px) {
+  .prototype-kanban.kanban-project-page {
+    padding: 1rem;
+  }
 }
 :root[data-layout-width="fixed"] .prototype-kanban {
   max-width: 72rem;
@@ -204,13 +235,18 @@
 }
 .prototype-kanban .kanban-task-card {
   --kanban-card-stripe: var(--kanban-green);
-  box-shadow: inset 4px 0 0 var(--kanban-card-stripe);
+  --kanban-card-stripe-width: 4px;
+  box-shadow: inset var(--kanban-card-stripe-width) 0 0 var(--kanban-card-stripe);
 }
 :root[data-card-density='compact'] .prototype-kanban article.kanban-task-card {
   padding: 0 !important;
 }
 :root[data-card-density='compact'] .prototype-kanban .kanban-task-card-body {
-  padding: 0.625rem 0.625rem 0.5rem;
+  padding: 0.25rem 0.625rem;
+}
+.prototype-kanban .kanban-task-copy {
+  box-sizing: content-box;
+  padding-inline-start: var(--kanban-card-stripe-width);
 }
 .prototype-kanban .kanban-task-card:is(.kanban-task-bug, .kanban-deadline-overdue) {
   --kanban-card-stripe: var(--kanban-red);
@@ -222,6 +258,9 @@
   color: color-mix(in srgb, var(--kanban-deadline-accent, var(--text-h)) 90%, light-dark(black, white));
   border-color: var(--kanban-deadline-accent, var(--text-h));
   background: color-mix(in srgb, var(--kanban-deadline-accent, var(--text-h)) 12%, transparent);
+}
+.prototype-kanban .kanban-task-card.kanban-deadline-done .kanban-deadline-label {
+  --kanban-deadline-accent: var(--kanban-green);
 }
 .prototype-kanban .kanban-task-card.kanban-deadline-later .kanban-deadline-label {
   --kanban-deadline-accent: var(--kanban-feature);
