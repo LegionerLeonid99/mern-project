@@ -327,22 +327,16 @@ export default function ForYouSection() {
         </div>
       </div>
 
-      {/* The "Today" label only makes sense above a real list — skip it
-          over the empty-state block below. */}
-      {!isTrulyEmpty && (
-        <div style={{ marginBottom: 4 }}>
-          <p style={{ margin: 0, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: DASHBOARD_COLORS.textFaint }}>Today</p>
-        </div>
-      )}
-
       {isTrulyEmpty ? (
         // One centered block instead of a blank row — same total height
-        // as MAX_ROWS real rows (ROW_HEIGHT * MAX_ROWS) so the card still
-        // doesn't resize, but reads as an actual empty state rather than
-        // a task row with nothing in it.
+        // as MAX_ROWS real rows (ROW_HEIGHT * MAX_ROWS, with only
+        // horizontal padding so that height isn't padded taller than the
+        // real rows are) so the card stays exactly the same height
+        // whether a tab is empty or full, but reads as an actual empty
+        // state rather than a task row with nothing in it.
         <div
           role="status"
-          style={{ minHeight: ROW_HEIGHT * MAX_ROWS, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center', padding: '12px 8px' }}
+          style={{ height: ROW_HEIGHT * MAX_ROWS, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center', padding: '0 8px' }}
         >
           <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
             {(() => {

@@ -10,6 +10,15 @@ const API_BASE = (
   'http://localhost:5001'
 ).replace(/\/$/, '');
 
+// "Most recent" always reserves space for exactly this many rows, whether
+// 0, 1, or MAX_RECENT tasks actually have a prompt logged — otherwise the
+// card gets shorter every time fewer tasks qualify (most recently: when
+// hasLoggedContext() stopped counting an untouched CONTEXT_TEMPLATE as
+// "logged"), which throws off its height against the dashboard's other
+// cards next to it.
+const MAX_RECENT = 2;
+const RECENT_ROW_HEIGHT = 34;
+
 function timeAgo(isoDate) {
   if (!isoDate) return 'recently';
   const diffMs = Date.now() - new Date(isoDate).getTime();
@@ -74,7 +83,7 @@ export default function AIContextPanel({ onViewAllClick }) {
         const withContext = mine.filter((t) => hasLoggedContext(t.context));
         const recent = [...withContext]
           .sort((a, b) => new Date(b.contextUpdatedAt || 0) - new Date(a.contextUpdatedAt || 0))
-          .slice(0, 2)
+          .slice(0, MAX_RECENT)
           .map((t) => ({
             title: t.title,
             project: t.projectName,
@@ -156,27 +165,40 @@ export default function AIContextPanel({ onViewAllClick }) {
               Most recent
             </p>
             {recentTasks.length === 0 ? (
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>No AI context logged yet.</p>
+              <div style={{ height: RECENT_ROW_HEIGHT * MAX_RECENT + 10, display: 'flex', alignItems: 'center' }}>
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>No AI context logged yet.</p>
+              </div>
             ) : (
-              recentTasks.map((task, index) => (
-                <a
-                  key={task.title}
-                  href="#kanban"
-                  aria-label={`${task.title}, ${task.project}, logged ${task.loggedAgo}, opens that task on the Kanban board`}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    openTaskOnBoard({ id: task.taskId, projectId: task.projectId, projectName: task.project });
-                  }}
-                  style={{ display: 'block', marginTop: index === 0 ? 0 : 10 }}
-                >
-                  <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {task.title}
-                  </p>
-                  <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
-                    {task.project} · logged {task.loggedAgo}
-                  </p>
-                </a>
-              ))
+              Array.from({ length: MAX_RECENT }).map((_, index) => {
+                const task = recentTasks[index];
+                const marginTop = index === 0 ? 0 : 10;
+                if (!task) {
+                  // Keeps this block always MAX_RECENT rows tall even when
+                  // fewer tasks qualify, so the card's height doesn't
+                  // depend on how many of them happen to have a prompt
+                  // logged right now.
+                  return <div key={`recent-filler-${index}`} aria-hidden="true" style={{ height: RECENT_ROW_HEIGHT, marginTop }} />;
+                }
+                return (
+                  <a
+                    key={task.taskId || task.title}
+                    href="#kanban"
+                    aria-label={`${task.title}, ${task.project}, logged ${task.loggedAgo}, opens that task on the Kanban board`}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      openTaskOnBoard({ id: task.taskId, projectId: task.projectId, projectName: task.project });
+                    }}
+                    style={{ display: 'block', height: RECENT_ROW_HEIGHT, overflow: 'hidden', marginTop }}
+                  >
+                    <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {task.title}
+                    </p>
+                    <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
+                      {task.project} · logged {task.loggedAgo}
+                    </p>
+                  </a>
+                );
+              })
             )}
           </div>
         </>
