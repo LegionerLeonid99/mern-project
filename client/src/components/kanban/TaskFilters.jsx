@@ -48,7 +48,7 @@ export default function TaskFilters({ filters, members = [], projects, onChange 
   return <>
     <section aria-label="Find tasks" className="mb-4 space-y-3 sm:hidden">
       <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--code-bg)]">
-        <div className="flex h-9 items-center gap-3 px-3 py-0">
+        <div className="flex h-11 items-center gap-3 px-3 py-0">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">Filters</h3>
           <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded((value) => !value)} className="kanban-button ml-auto min-h-8 gap-2 px-2 font-medium text-[var(--text-h)]">
             {expanded ? 'Hide' : 'Edit filters'}

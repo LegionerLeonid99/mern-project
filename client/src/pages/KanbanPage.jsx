@@ -50,7 +50,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
   const taskOptions = new Map((milestone?.linkedTasks ?? []).map((task) => [task._id, task]));
   for (const task of tasks) taskOptions.set(task.id, task);
   const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text-h)]';
-  const actionClass = `${headerButtonClass} items-center px-3 disabled:opacity-50`;
+  const actionClass = `${headerButtonClass} items-center px-2.5 disabled:opacity-50`;
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
   }, [confirming]);
@@ -267,7 +267,7 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
     }
   }
 
-  const buttonClass = `${headerButtonClass} items-center px-3`;
+  const buttonClass = `${headerButtonClass} items-center px-2.5`;
   const total = result.items?.length ?? 0;
   const completed = result.items?.filter((milestone) => milestone.status === 'complete').length ?? 0;
   const percent = total ? Math.round((completed / total) * 100) : 0;
@@ -293,7 +293,7 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
             disabled={result.status !== 'success'}
             aria-label="Add milestone"
             title="Add milestone"
-            className={`${headerButtonClass} ${filledButtonClass} kanban-button-square disabled:opacity-50 sm:w-auto sm:px-3`}
+            className={`${headerButtonClass} ${filledButtonClass} kanban-button-square disabled:opacity-50 sm:w-auto sm:px-2.5`}
           >
             <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             <span className="hidden sm:inline">Add Milestone</span>
@@ -546,7 +546,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   }
 
   const controlClass = `${headerButtonClass} ${filledButtonClass} items-center justify-center hover:opacity-90`;
-  const arrowClass = `${controlClass} kanban-button-square sm:w-9`;
+  const arrowClass = `${controlClass} kanban-button-square`;
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
@@ -569,7 +569,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
                 <path d="m15 18-6-6 6-6" />
               </svg>
             </button>
-            <button type="button" className={`${controlClass} px-3`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
+            <button type="button" className={`${controlClass} px-2.5`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
             <button type="button" className={arrowClass} aria-label="Next month" onClick={() => moveMonth(1)}>
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m9 18 6-6-6-6" />
@@ -769,7 +769,7 @@ export function PersonalCalendar() {
       {result.status === 'error' && (
         <div className="space-y-2">
           <p role="alert" className="text-sm">{result.message}</p>
-          <button type="button" className={`${headerButtonClass} items-center px-3`} onClick={() => {
+          <button type="button" className={`${headerButtonClass} items-center px-2.5`} onClick={() => {
             setResult({ status: 'loading' });
             setAttempt((value) => value + 1);
           }}>Retry</button>
@@ -821,7 +821,7 @@ function ViewIcon({ view }) {
 
 function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
   const tabs = useRef([]);
-  const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-3.5`;
+  const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-2.5`;
 
   function navigateTabs(event, index) {
     let next;
@@ -992,7 +992,7 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false
       >
         {compact ? (
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5" /></svg>
-        ) : <><span className="flex items-center px-3.5">Switch Projects</span><span className="flex w-9 shrink-0 items-center justify-center border-l border-[var(--border-strong)]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></span></>}
+        ) : <><span className="flex items-center px-2.5">Switch Projects</span><span className="flex w-8 shrink-0 items-center justify-center border-l border-[var(--border-strong)]"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></span></>}
       </button>
       <ul
         id={optionsId}
@@ -1734,7 +1734,7 @@ function ProjectKanban({
           hidden={view !== 'board'}
           className="min-w-0"
         >
-          <div className="overflow-x-auto">
+          <div className="kanban-board-container">
             <KanbanBoard
               projectId={projectId}
               tasks={visibleTasks}

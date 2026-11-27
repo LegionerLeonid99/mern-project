@@ -5,7 +5,7 @@ import { STAGES } from '../../utils/kanban.js';
 // SPRINT 3 - Receive permissions from KanbanPage to control
 // task creation, editing, assignment, deletion and drag-and-drop.
 const columnButtonClass =
-  'kanban-button kanban-button-square text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50 sm:size-7';
+  'kanban-button kanban-button-square text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
 
 const COLOUR_KEY = [
   { swatch: 'bg-[var(--kanban-green)]', label: 'Feature, a future due date, or a stripe with no deadline warning' },
@@ -69,7 +69,7 @@ export function KanbanColourKey({ buttonClass }) {
         aria-describedby={open ? id : undefined}
         onFocus={showPreview}
         onClick={() => setDisplay((current) => (current === 'pinned' ? 'closed' : 'pinned'))}
-        className={`${buttonClass} items-center justify-center bg-[var(--bg)] px-3.5 text-[var(--text-h)] hover:bg-[var(--code-bg)]`}
+        className={`${buttonClass} items-center justify-center bg-[var(--bg)] px-2.5 text-[var(--text-h)] hover:bg-[var(--code-bg)]`}
       >
         Colour key
       </button>
@@ -185,7 +185,7 @@ export default function KanbanBoard({
   }
 
   return (
-    <div className="grid w-full min-w-0 grid-cols-1 gap-6 md:min-w-[880px] md:grid-cols-4 md:gap-4">
+    <div className="kanban-board-grid">
       {STAGES.map((stage) => {
         const columnTasks = tasks.filter((task) => task.status === stage.id);
         const collapsed = collapsedColumns.includes(stage.id);
