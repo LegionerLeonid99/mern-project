@@ -37,6 +37,13 @@ export function fetchRecentActivity(limit = 30) {
   return api(`/activity?limit=${limit}`);
 }
 
+// GET /api/dashboard/mentions — backs ForYouSection.jsx's "Mentions" tab:
+// every task comment, across the signed-in user's own projects, whose
+// @-mention names them.
+export function fetchMentions(limit = 30) {
+  return api(`/mentions?limit=${limit}`);
+}
+
 // GET /api/dashboard/my-invitations
 export function fetchMyInvitations() {
   return api('/my-invitations');

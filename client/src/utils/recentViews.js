@@ -1,16 +1,27 @@
+import { getSession } from '../api/auth';
+
 // Shared "recently viewed" log for ForYouSection's "Recently viewed" tab —
 // a single list mixing individual tasks and projects the signed-in user has
 // actually opened (not everything they *could* see), most-recently-viewed
 // first. This is a VISIT log, not a change log: entries only ever say
 // "Viewed X ago", never what changed, and it's per-device/per-browser
 // localStorage state, same as recentProjects.js's own project visit map.
-const KEY = 'cm6311_recent_views';
+//
+// Keyed by the signed-in user's email rather than one shared key — without
+// that, switching accounts (or creating a new one) on the same browser
+// would show the previous account's "recently viewed" rows under the new
+// one, since they're otherwise indistinguishable localStorage entries.
 const MAX_STORED = 20;
+
+function storageKey() {
+  const email = getSession()?.user?.email || 'guest';
+  return `cm6311_recent_views:${email}`;
+}
 
 function readAll() {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(storageKey());
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -40,7 +51,7 @@ export function recordView({ type, id, title, subtitle, projectId }) {
       { type, id, title, subtitle: subtitle || null, projectId: projectId || null, timestamp: Date.now() },
       ...rest,
     ].slice(0, MAX_STORED);
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(storageKey(), JSON.stringify(next));
   } catch {
     // ignore storage errors
   }
