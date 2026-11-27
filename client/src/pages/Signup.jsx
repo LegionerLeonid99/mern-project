@@ -197,7 +197,7 @@ function Signup() {
                     Create your account
                 </h1>
                 <p className="mt-1 text-sm text-[var(--accent)]">
-                    Join KARDEX — the Kanban workspace for CM6311 Group 10 — in seconds.
+                    Join the KARDEX Kanban workspace in seconds.
                 </p>
             </div>
 
@@ -389,7 +389,7 @@ function Signup() {
                     aria-live="polite"
                     className="mt-4 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-center text-sm text-[var(--text-h)]"
                 >
-                    {status || "Your email and password are checked against the CM6311 API and saved in MongoDB."}
+                    {status || "Your email and password are checked against the KARDEX API and saved in MongoDB."}
                 </p>
             </div>
 

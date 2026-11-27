@@ -231,7 +231,7 @@ function Login() {
         const controller = new AbortController();
         fetchOAuthProviders({ signal: controller.signal })
             .then((data) => setProviders(data))
-            .catch(() => {});
+            .catch(() => { });
         return () => controller.abort();
     }, []);
 
@@ -282,11 +282,10 @@ function Login() {
                     key={toast.id}
                     role={toast.type === "error" ? "alert" : "status"}
                     aria-live={toast.type === "error" ? "assertive" : "polite"}
-                    className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${
-                        toast.type === "error"
-                            ? "border-[#b42318]/50 border-l-4 border-l-[#b42318]"
-                            : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
-                    }`}
+                    className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${toast.type === "error"
+                        ? "border-[#b42318]/50 border-l-4 border-l-[#b42318]"
+                        : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
+                        }`}
                 >
                     <svg
                         viewBox="0 0 24 24"
@@ -298,11 +297,10 @@ function Login() {
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
-                        className={`mt-0.5 shrink-0 ${
-                            toast.type === "error"
-                                ? "text-[var(--danger)]"
-                                : "text-[var(--accent)]"
-                        }`}
+                        className={`mt-0.5 shrink-0 ${toast.type === "error"
+                            ? "text-[var(--danger)]"
+                            : "text-[var(--accent)]"
+                            }`}
                     >
                         {toast.type === "error" ? (
                             <>
@@ -376,7 +374,7 @@ function Login() {
                 </div>
 
                 <p className="text-xs text-[var(--text)]">
-                    A Kanban tracker &amp; project task manager for CM6311 — Group 10.
+                    A Kanban tracker &amp; project task manager for KARDEX
                 </p>
             </aside>
 
@@ -423,7 +421,7 @@ function Login() {
                         Welcome back
                     </h1>
                     <p className="mt-1 text-sm text-[var(--accent)]">
-                        Sign in to CM6311 — Group 10 Kanban workspace.
+                        Sign in to your KARDEX Kanban workspace.
                     </p>
                 </div>
 
@@ -487,11 +485,10 @@ function Login() {
                                         aria-pressed={isSelected}
                                         title={`${user.name} (${user.email})`}
                                         onClick={handleRecentClick}
-                                        className={`flex min-h-11 w-full items-center gap-2 rounded-md border py-2 pr-7 pl-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60 ${
-                                            isSelected
-                                                ? "border-[var(--accent)] bg-[var(--accent-bg)]"
-                                                : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
-                                        }`}
+                                        className={`flex min-h-11 w-full items-center gap-2 rounded-md border py-2 pr-7 pl-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60 ${isSelected
+                                            ? "border-[var(--accent)] bg-[var(--accent-bg)]"
+                                            : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
+                                            }`}
                                     >
                                         <span
                                             aria-hidden="true"
