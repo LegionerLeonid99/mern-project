@@ -130,9 +130,22 @@ export default function MainContent() {
           <StatCardsRow />
 
           {/* Responsive grid: stacked single column on mobile, 3+1 split at lg
-              (lg matches StatCardsRow's 4-column breakpoint so card edges align). */}
-          <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-4">
-            <div className="flex min-w-0 flex-col gap-6 lg:col-span-3">
+              (lg matches StatCardsRow's 4-column breakpoint so card edges
+              align). The grid's default items-stretch makes both column
+              divs the same height (so Upcoming's bottom edge lines up
+              with RecentActivity's, whichever column is naturally
+              taller) — but each column is `justify-between`, so any
+              leftover height that stretch creates becomes extra *gap*
+              between that column's cards, never extra height on any one
+              card. That's the key difference from the bug this used to
+              have: earlier, a card with `flex: 1` soaked up the whole
+              leftover amount itself and visibly grew depending on how
+              much data it had; now every card (ForYouSection,
+              RecentActivity, AIContextPanel, ProjectProgressCard,
+              UpcomingCard) keeps its own fixed, data-independent height
+              always, and only the space between cards changes. */}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
+            <div className="flex min-w-0 flex-col justify-between gap-6 lg:col-span-3">
               <ForYouSection />
               <RecentActivity
                 onSeeAllClick={(e) => {
@@ -142,7 +155,7 @@ export default function MainContent() {
               />
             </div>
 
-            <div className="flex min-w-0 flex-col gap-6 lg:col-span-1">
+            <div className="flex min-w-0 flex-col justify-between gap-6 lg:col-span-1">
               <AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();
@@ -158,7 +171,11 @@ export default function MainContent() {
               <ProjectProgressCard />
               <UpcomingCard
                 onViewAllClick={() => {
-                  window.location.hash = '#tasksdue';
+                  // The sidebar's own home-menu "Calendar" link (Menu.jsx)
+                  // goes to the user's personal calendar, not a project's
+                  // Kanban-scoped one (#tasksdue/#kanban?view=calendar) — this
+                  // card's "View all" should land in that same place.
+                  window.location.hash = '#personalcalendar';
                 }}
               />
             </div>

@@ -4,6 +4,7 @@ import useDialog from '../../utils/useKanbanDialog.js';
 import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadMilestones, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
+import { PENDING_OPEN_COMMENT_KEY } from '../../utils/taskLinks.js';
 
 function readableDate(value) {
   if (!value) return 'Not available';
@@ -229,6 +230,9 @@ function TaskComments({ projectId, taskId }) {
             : [...current.comments, saved],
         }));
         resetEditor();
+        // Lets ForYouSection's "Mentions" tab pick up a new/changed
+        // @-mention without waiting for its next scheduled refresh.
+        window.dispatchEvent(new Event('commentschange'));
       },
       editing ? 'Comment updated.' : 'Comment posted.',
     );

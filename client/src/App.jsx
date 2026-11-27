@@ -26,6 +26,7 @@ import ForgotPassword from './pages/ForgotPassword'
 import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
 import { getSession } from './api/auth'
+import { DESKTOP_BREAKPOINT_QUERY } from './utils/platform'
 import { usePreferences } from './utils/preferences'
 
 const pages = {
@@ -159,8 +160,8 @@ function App() {
     if (!prefs.allowShortcuts || chromePages.has(page)) return
     // Mobile layouts (< lg / 1024px) ignore keyboard shortcuts unless the
     // 'Keyboard shortcuts on mobile' accessibility preference is enabled.
-    const mobileQuery = window.matchMedia('(max-width: 1023.98px)')
-    const shortcutsAllowed = () => !mobileQuery.matches || prefs.mobileShortcuts
+    const desktopQuery = window.matchMedia(DESKTOP_BREAKPOINT_QUERY)
+    const shortcutsAllowed = () => desktopQuery.matches || prefs.mobileShortcuts
     const onKeyDown = (event) => {
       if (!shortcutsAllowed()) return
       if (event.metaKey || event.ctrlKey || event.altKey) return

@@ -15,6 +15,7 @@ export const DEFAULT_PREFERENCES = {
   defaultLandingPage: 'home',
   layoutWidth: 'fixed',
   cardDensity: 'comfortable',
+  sidebarCollapsed: false,
   showDeliverablesBanner: true,
   showWipLimits: true,
   showDeadlineBadges: true,
@@ -62,6 +63,7 @@ function sanitizePreferences(raw) {
   if (VALID_LANDING.has(raw.defaultLandingPage)) base.defaultLandingPage = raw.defaultLandingPage;
   if (VALID_WIDTH.has(raw.layoutWidth)) base.layoutWidth = raw.layoutWidth;
   if (VALID_DENSITY.has(raw.cardDensity)) base.cardDensity = raw.cardDensity;
+  if (typeof raw.sidebarCollapsed === 'boolean') base.sidebarCollapsed = raw.sidebarCollapsed;
   if (typeof raw.showDeliverablesBanner === 'boolean') base.showDeliverablesBanner = raw.showDeliverablesBanner;
   if (typeof raw.showWipLimits === 'boolean') base.showWipLimits = raw.showWipLimits;
   if (typeof raw.showDeadlineBadges === 'boolean') base.showDeadlineBadges = raw.showDeadlineBadges;
