@@ -20,11 +20,20 @@ function readStoredProjectId() {
 
 function writeActiveProject(project) {
   if (!project) return;
+  const nextId = String(project.id);
+  const nextName = project.name || '';
+  let changed = false;
   try {
-    localStorage.setItem('activeProjectId', project.id);
-    localStorage.setItem('activeProjectName', project.name);
+    changed =
+      localStorage.getItem('activeProjectId') !== nextId ||
+      localStorage.getItem('activeProjectName') !== nextName;
+    localStorage.setItem('activeProjectId', nextId);
+    localStorage.setItem('activeProjectName', nextName);
   } catch {
     // ignore storage errors
+  }
+  if (changed) {
+    window.dispatchEvent(new Event('activeprojectchange'));
   }
 }
 
@@ -128,7 +137,7 @@ export default function KanbanDemo() {
 
   if (!loaded) {
     return (
-      <section className="prototype-kanban" aria-label="Kanban Board" aria-busy="true">
+      <section className="prototype-kanban kanban-project-page" aria-label="Kanban Board" aria-busy="true">
         <KanbanHeading showBreadcrumb />
         <p role="status" className="my-3 text-sm text-[var(--text)]">
           Loading projects...
@@ -139,7 +148,7 @@ export default function KanbanDemo() {
 
   if (error) {
     return (
-      <section className="prototype-kanban" aria-label="Kanban Board">
+      <section className="prototype-kanban kanban-project-page" aria-label="Kanban Board">
         <KanbanHeading showBreadcrumb />
         <p role="alert" className="my-3 text-sm text-red-500">
           {error}
@@ -162,7 +171,7 @@ export default function KanbanDemo() {
 
   if (!activeDbProject) {
     return (
-      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
+      <div className="layout-container mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
         <NewUserSetupCard
           onCreated={(created) => {
             setProjects([created]);
@@ -180,12 +189,12 @@ export default function KanbanDemo() {
   const currentUserRole = activeDbProject.currentUserRole || '';
 
   const projectMembers = (activeDbProject.members || [])
-    .filter((member) => member.userId || member.email || member.name)
+    .filter((member) => member.email)
     .map((member) => ({
-      id: String(member.userId || member.email || member.name),
+      id: String(member.email).trim().toLowerCase(),
       userId: member.userId ? String(member.userId) : '',
       name: member.name,
-      email: member.email,
+      email: String(member.email).trim().toLowerCase(),
       role: member.role,
     }));
 

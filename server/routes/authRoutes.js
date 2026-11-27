@@ -1,11 +1,11 @@
 /**
  * server/routes/authRoutes.js
- * Purpose: Express router for /api/auth — handles registration, login, session restoration,
- * recent logins display, password reset (forgot/reset), OAuth provider metadata, OAuth code exchange,
+ * Purpose: Express router for /api/auth — handles registration, login, logout, session
+ * restoration, password reset (forgot/reset), OAuth provider metadata, OAuth code exchange,
  * and provider authorization/callback flows for GitHub and Cardiff GitLab.
  *
  * Fits into: Mounted at /api/auth in server/index.js (after attachUser middleware so req.user is available).
- * Endpoints: POST /register, POST /login, GET /me, GET /recent, POST /forgot-password,
+ * Endpoints: POST /register, POST /login, POST /logout, GET /me, POST /forgot-password,
  * POST /reset-password, GET /providers, POST /oauth/exchange, GET /:provider, GET /:provider/callback.
  * Works with User model (models/User.js), auth middleware (middleware/auth.js), and OAuth utilities (utils/oauth.js).
  *
@@ -24,7 +24,18 @@
 const express = require('express');
 const crypto = require('crypto');
 const User = require('../models/User');
-const { signToken, requireAuth } = require('../middleware/auth');
+const httpError = require('../utils/httpError');
+const { requireDbReady } = require('../middleware/dbReady');
+const {
+  requireAuth,
+  SESSION_SELECT,
+  BOOT_ID,
+  hashBrowserId,
+  readBrowserId,
+  canBrowserStartSession,
+  bindUserSession,
+  clearUserSession,
+} = require('../middleware/auth');
 const {
   getOAuthConfig,
   createState,
@@ -39,11 +50,27 @@ const {
 
 const router = express.Router();
 
-// Makes an error that carries an HTTP status code (same pattern as projectRoutes).
-function httpError(status, message) {
-  const error = new Error(message);
-  error.status = status;
-  return error;
+const OTHER_BROWSER_ERROR =
+  'This account is already signed in on another browser. Please log out from that browser first.';
+
+function requireBrowserIdIfOrigin(req) {
+  const browserId = readBrowserId(req);
+  if (req.headers?.origin && !browserId) {
+    throw httpError(400, 'Missing browser session identifier.');
+  }
+  return browserId;
+}
+
+function sessionLockFilter(browserHash, now = new Date()) {
+  const orClauses = [
+    { activeSessionId: null },
+    { activeSessionExpiresAt: { $lte: now } },
+    { activeSessionRemembered: { $ne: true }, activeSessionBootId: { $ne: BOOT_ID } },
+  ];
+  if (browserHash) {
+    orClauses.push({ activeSessionBrowserHash: browserHash });
+  }
+  return { $or: orClauses };
 }
 
 // Maps Mongoose errors to a readable message + status.
@@ -72,8 +99,9 @@ function mongoError(err) {
  *   Hashes password via user.setPassword(), sets lastLoginAt to now, saves user.
  *   Returns public user profile (id, name, email, lastLoginAt, createdAt) and a signed JWT.
  */
-router.post('/register', async (req, res) => {
+router.post('/register', requireDbReady, async (req, res) => {
   const { name, email, password, remember } = req.body || {};
+  const browserId = requireBrowserIdIfOrigin(req);
 
   const problem = User.checkSignupFields({ name, email, password });
   if (problem) throw httpError(400, problem);
@@ -81,6 +109,10 @@ router.post('/register', async (req, res) => {
   const user = new User({ name, email });
   await user.setPassword(password);
   user.lastLoginAt = new Date();
+  const { token } = bindUserSession(user, {
+    remember: remember === true,
+    browserId,
+  });
   try {
     await user.save();
   } catch (err) {
@@ -88,7 +120,7 @@ router.post('/register', async (req, res) => {
   }
 
   // remember=true from the Signup tick box → token survives server restarts (30d TTL).
-  res.status(201).json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: remember === true }) } });
+  res.status(201).json({ ok: true, data: { user: user.toPublic(), token } });
 });
 
 /**
@@ -100,31 +132,70 @@ router.post('/register', async (req, res) => {
  * @returns {Object} 200 { ok: true, data: { user: UserPublic, token: string } }
  * @throws {400} Missing email or password
  * @throws {401} Invalid credentials (same message for both unknown email and wrong password)
+ * @throws {409} Account is already signed in on another browser
  * @throws {500} Unexpected server error
  * @description Authenticates a user. Finds user by email (case-insensitive) selecting the
- *   passwordHash field (which has select:false in schema). Verifies password via
- *   user.checkPassword(). Updates lastLoginAt to now and saves. Returns public profile
- *   and fresh JWT. Uses single error message for both unknown email and wrong password
- *   to prevent account enumeration.
+ *   passwordHash and activeSession fields. Verifies password via user.checkPassword(),
+ *   checks single-browser exclusivity via canBrowserStartSession(), binds the session to the
+ *   requesting browser, updates lastLoginAt, and returns public profile and fresh JWT.
  */
-router.post('/login', async (req, res) => {
+router.post('/login', requireDbReady, async (req, res) => {
   const { email, password, remember } = req.body || {};
   if (typeof email !== 'string' || typeof password !== 'string' || !password) {
     throw httpError(400, 'Please enter your email and password.');
   }
+  const browserId = requireBrowserIdIfOrigin(req);
 
-  // passwordHash has select:false, so ask for it explicitly here.
-  const user = await User.findOne({ email: String(email).trim().toLowerCase() }).select('+passwordHash');
+  // passwordHash and activeSession* have select:false, so ask for them explicitly here.
+  const user = await User.findOne({ email: String(email).trim().toLowerCase() }).select(
+    `+passwordHash ${SESSION_SELECT}`
+  );
   if (!user || !(await user.checkPassword(password))) {
     // One message for both cases, so the form does not reveal which emails exist.
     throw httpError(401, 'Email or password is not correct.');
   }
 
-  user.lastLoginAt = new Date();
-  await user.save();
+  const now = new Date();
+  if (!canBrowserStartSession(user, browserId, { now })) {
+    throw httpError(409, OTHER_BROWSER_ERROR);
+  }
+
+  const { token } = bindUserSession(user, { remember: remember === true, browserId, now });
+  const browserHash = hashBrowserId(browserId);
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: user._id, ...sessionLockFilter(browserHash, now) },
+    {
+      $set: {
+        activeSessionId: user.activeSessionId,
+        activeSessionBrowserHash: user.activeSessionBrowserHash,
+        activeSessionExpiresAt: user.activeSessionExpiresAt,
+        activeSessionBootId: user.activeSessionBootId,
+        activeSessionRemembered: user.activeSessionRemembered,
+        lastLoginAt: now,
+      },
+    },
+    { new: true }
+  );
+  if (!updatedUser) {
+    throw httpError(409, OTHER_BROWSER_ERROR);
+  }
   // remember=true from the "stay signed in for 30 days" tick box → the token is
   // exempt from the boot-binding check and survives future server restarts.
-  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: remember === true }) } });
+  res.json({ ok: true, data: { user: updatedUser.toPublic(), token } });
+});
+
+/**
+ * @route POST /api/auth/logout
+ * @description Revokes the signed-in user's active browser session so the account
+ *   can be signed in from another browser.
+ */
+router.post('/logout', requireAuth, requireDbReady, async (req, res) => {
+  const user = await User.findById(req.user._id).select(SESSION_SELECT);
+  if (user) {
+    clearUserSession(user);
+    await user.save();
+  }
+  res.json({ ok: true, data: { loggedOut: true } });
 });
 
 /**
@@ -143,49 +214,9 @@ router.get('/me', requireAuth, (req, res) => {
   res.json({
     ok: true,
     data: {
-      user: {
-        id: String(req.user._id),
-        name: req.user.name,
-        email: req.user.email,
-        lastLoginAt: req.user.lastLoginAt,
-        createdAt: req.user.createdAt,
-      },
+      user: User.prototype.toPublic.call(req.user),
     },
   });
-});
-
-// GET /api/auth/recent : public list of recently active accounts for the Login screen.
-// Added by c24059454 on 2026-11-18 (feat: live recent logins on login page)
-/**
- * @route GET /api/auth/recent
- * @param {Object} req - Express request object
- * @param {string} [req.query.limit] - Number of users to return (1-8, default 3)
- * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: { users: UserPublic[] } }
- * @description Returns up to `limit` recently logged-in users, filtering out smoke-test accounts
- *   (emails starting with "new.tester" or "board.tester") when enough real accounts exist.
- *   Deduplicates by user name (case-insensitive). Sorted by lastLoginAt desc, then createdAt desc.
- *   Added by c24059454 on 2026-11-18 (feat: live recent logins on login page)
- * @throws {500} Unexpected server error
- */
-router.get('/recent', async (req, res) => {
-  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 3, 1), 8);
-  const all = await User.find().sort({ lastLoginAt: -1, createdAt: -1 }).limit(30);
-
-  const nonTest = all.filter((u) => !/^(new\.tester|board\.tester)/i.test(u.email));
-  const pool = nonTest.length >= limit ? nonTest : all;
-
-  const seenNames = new Set();
-  const selected = [];
-  for (const user of pool) {
-    const key = String(user.name || '').trim().toLowerCase();
-    if (seenNames.has(key)) continue;
-    seenNames.add(key);
-    selected.push(user);
-    if (selected.length >= limit) break;
-  }
-
-  res.json({ ok: true, data: { users: selected.map((u) => u.toPublic()) } });
 });
 
 /**
@@ -202,7 +233,7 @@ router.get('/recent', async (req, res) => {
  * @throws {400} Missing or invalid email
  * @throws {500} Unexpected server error
  */
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', requireDbReady, async (req, res) => {
   const { email } = req.body || {};
   if (typeof email !== 'string' || !email.trim()) {
     throw httpError(400, 'Please enter your email address.');
@@ -218,7 +249,11 @@ router.post('/forgot-password', async (req, res) => {
   const rawToken = crypto.randomBytes(24).toString('hex');
   user.setResetToken(rawToken);
   await user.save();
-  res.json({ ok: true, data: { sent: true, resetToken: rawToken } });
+  const data = { sent: true };
+  if (process.env.NODE_ENV !== 'production') {
+    data.resetToken = rawToken;
+  }
+  res.json({ ok: true, data });
 });
 
 /**
@@ -235,31 +270,62 @@ router.post('/forgot-password', async (req, res) => {
  * @throws {400} Missing token/password, password too short, or token invalid/expired/used
  * @throws {500} Unexpected server error
  */
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', requireDbReady, async (req, res) => {
   const { token, password } = req.body || {};
   if (typeof token !== 'string' || !token || typeof password !== 'string' || !password) {
     throw httpError(400, 'Please provide the reset token and a new password.');
   }
+  if (password.length < 8) {
+    throw httpError(400, 'Your password must be at least 8 characters.');
+  }
+  const browserId = requireBrowserIdIfOrigin(req);
 
+  const now = new Date();
+  const hashedToken = User.hashResetToken(token);
   const user = await User.findOne({
-    resetPasswordToken: User.hashResetToken(token),
-    resetPasswordExpires: { $gt: new Date() },
-  }).select('+passwordHash');
+    resetPasswordToken: hashedToken,
+    resetPasswordExpires: { $gt: now },
+  }).select(`+passwordHash ${SESSION_SELECT}`);
   if (!user) {
     // One message for wrong, expired, or already-used tokens (no enumeration).
     throw httpError(400, 'That reset link is not valid or has expired.');
   }
-  if (password.length < 8) {
-    throw httpError(400, 'Your password must be at least 8 characters.');
+  if (!canBrowserStartSession(user, browserId, { now })) {
+    throw httpError(409, OTHER_BROWSER_ERROR);
   }
 
   await user.setPassword(password);
-  user.resetPasswordToken = null; // single-use: burn the token
-  user.resetPasswordExpires = null;
-  user.lastLoginAt = new Date();
-  await user.save();
+  const { token: sessionToken } = bindUserSession(user, {
+    remember: true,
+    browserId,
+    now,
+  });
+  const updatedUser = await User.findOneAndUpdate(
+    {
+      _id: user._id,
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gt: now },
+    },
+    {
+      $set: {
+        passwordHash: user.passwordHash,
+        resetPasswordToken: null,
+        resetPasswordExpires: null,
+        lastLoginAt: now,
+        activeSessionId: user.activeSessionId,
+        activeSessionBrowserHash: user.activeSessionBrowserHash,
+        activeSessionExpiresAt: user.activeSessionExpiresAt,
+        activeSessionBootId: user.activeSessionBootId,
+        activeSessionRemembered: user.activeSessionRemembered,
+      },
+    },
+    { new: true }
+  );
+  if (!updatedUser) {
+    throw httpError(400, 'That reset link is not valid or has expired.');
+  }
   // The client's resetPassword() always stores this session as remembered (30d).
-  res.json({ ok: true, data: { user: user.toPublic(), token: signToken(user, { remember: true }) } });
+  res.json({ ok: true, data: { user: updatedUser.toPublic(), token: sessionToken } });
 });
 
 /**
@@ -306,13 +372,42 @@ router.get('/providers', (req, res) => {
  * @throws {400} Missing, expired, or already-used exchange code
  * @throws {500} Unexpected server error
  */
-router.post('/oauth/exchange', (req, res) => {
+router.post('/oauth/exchange', requireDbReady, async (req, res) => {
+  const browserId = requireBrowserIdIfOrigin(req);
   const { code } = req.body || {};
   const exchanged = consumeExchangeCode(code);
-  if (!exchanged) {
+  if (!exchanged || !exchanged.userId) {
     throw httpError(400, 'That sign-in link has expired. Please try again.');
   }
-  res.json({ ok: true, data: { user: exchanged.user, token: exchanged.token } });
+
+  const user = await User.findById(exchanged.userId).select(SESSION_SELECT);
+  if (!user) {
+    throw httpError(400, 'That sign-in link has expired. Please try again.');
+  }
+  const now = new Date();
+  if (!canBrowserStartSession(user, browserId, { now })) {
+    throw httpError(409, OTHER_BROWSER_ERROR);
+  }
+  const { token } = bindUserSession(user, { remember: true, browserId, now });
+  const browserHash = hashBrowserId(browserId);
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: user._id, ...sessionLockFilter(browserHash, now) },
+    {
+      $set: {
+        activeSessionId: user.activeSessionId,
+        activeSessionBrowserHash: user.activeSessionBrowserHash,
+        activeSessionExpiresAt: user.activeSessionExpiresAt,
+        activeSessionBootId: user.activeSessionBootId,
+        activeSessionRemembered: user.activeSessionRemembered,
+        lastLoginAt: now,
+      },
+    },
+    { new: true }
+  );
+  if (!updatedUser) {
+    throw httpError(409, OTHER_BROWSER_ERROR);
+  }
+  res.json({ ok: true, data: { user: updatedUser.toPublic(), token } });
 });
 
 // GET /api/auth/:provider : start OAuth 2.0 flow with Cardiff GitLab or GitHub.
@@ -337,9 +432,13 @@ router.get('/:provider', (req, res) => {
   const returnTo = req.query.from === 'signup' ? 'signup' : 'login';
   const config = getOAuthConfig(provider);
   if (!config.configured) {
+    const oauthError =
+      process.env.NODE_ENV === 'production'
+        ? `${config.label} OAuth is not available right now.`
+        : `${config.label} OAuth is not configured yet. Add ${provider.toUpperCase()}_CLIENT_ID and ${provider.toUpperCase()}_CLIENT_SECRET to server/.env (callback URL: ${config.redirectUri}).`;
     res.redirect(
       buildClientRedirect(config.clientUrl, returnTo, {
-        oauthError: `${config.label} OAuth is not configured yet. Add ${provider.toUpperCase()}_CLIENT_ID and ${provider.toUpperCase()}_CLIENT_SECRET to server/.env (callback URL: ${config.redirectUri}).`,
+        oauthError,
       })
     );
     return;
@@ -365,7 +464,7 @@ router.get('/:provider', (req, res) => {
  * @throws {404} Unsupported provider
  * @throws {500} Provider profile fetch failed, redirect with error
  */
-router.get('/:provider/callback', async (req, res) => {
+router.get('/:provider/callback', requireDbReady, async (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
   if (provider !== 'gitlab' && provider !== 'github') {
     throw httpError(404, 'OAuth provider not supported.');
@@ -406,25 +505,22 @@ router.get('/:provider/callback', async (req, res) => {
     const idField = provider === 'gitlab' ? 'gitlabId' : 'githubId';
     const email = String(profile.email).trim().toLowerCase();
 
-    let user = await User.findOne({ $or: [{ [idField]: profile.providerId }, { email }] });
-    if (user) {
-      user[idField] = profile.providerId;
-      user.lastLoginAt = new Date();
-      await user.save();
-    } else {
+    let user = await User.findOne({ [idField]: profile.providerId });
+    if (!user) {
+      const existingByEmail = await User.findOne({ email });
+      if (existingByEmail) {
+        throw new Error('An account with this email already exists. Please sign in with your password instead.');
+      }
       user = new User({
         name: normalizeOAuthName(profile.name, email),
         email,
         [idField]: profile.providerId,
-        lastLoginAt: new Date(),
       });
       await user.save();
     }
 
-    // The client's OAuthCallback always exchanges with remember=true (localStorage),
-    // so sign this token as remembered to keep the token/session tiers in sync.
-    const token = signToken(user, { remember: true });
-    const exchangeCode = createExchangeCode({ user: user.toPublic(), token });
+    // Bind the browser session during POST /oauth/exchange so X-Browser-Id can be enforced.
+    const exchangeCode = createExchangeCode({ userId: String(user._id), user: user.toPublic() });
     res.redirect(buildClientRedirect(config.clientUrl, 'oauth', { code: exchangeCode }));
   } catch (err) {
     res.redirect(

@@ -1,0 +1,46 @@
+// SPRINT 4 - Personal profile API.
+// Connects the My Profile page to the MongoDB backend.
+
+import { authHeaders } from './auth'
+
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  'http://localhost:5001'
+
+// Send an authenticated profile request.
+async function profileRequest(options = {}) {
+  const response = await fetch(`${API_BASE}/api/profile`, {
+    ...options,
+    cache: 'no-store',
+    headers: {
+      ...authHeaders(),
+      'Content-Type': 'application/json',
+    },
+  })
+
+  const result = await response.json().catch(() => null)
+
+  if (!response.ok || !result?.ok) {
+    throw new Error(
+      result?.error || 'Unable to access your profile.'
+    )
+  }
+
+  return result.data
+}
+
+// Retrieve the signed-in user's saved profile.
+export function getProfile() {
+  return profileRequest({
+    method: 'GET',
+  })
+}
+
+// Save personal profile changes to MongoDB.
+export function saveProfile(updates) {
+  return profileRequest({
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  })
+}

@@ -13,6 +13,9 @@ const createTaskArchiveRouter = require('./routes/taskArchiveRoutes'); // ADDED 
 // SPRINT 3 - Secure invitation management.
 const invitationRoutes = require('./routes/invitationRoutes');
 
+// SPRINT 4 - Personal profile management.
+const profileRoutes = require('./routes/profileRoutes');
+
 const Project = require('./models/Project');
 const authRoutes = require('./routes/authRoutes');
 const User = require('./models/User');
@@ -21,10 +24,30 @@ const User = require('./models/User');
 const { attachUser, requireAuth } = require('./middleware/auth');
 const { hasPermission } = require('./middleware/projectPermissions');
 const { logActivity } = require('./utils/activityLog');
+const httpError = require('./utils/httpError');
 const { taskFields, STAGE_LABELS } = require('./kanban/validation');
 
 const app = express();
-app.use(cors());
+const allowedOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+app.use(
+  process.env.NODE_ENV === 'production' && allowedOrigins.length > 0
+    ? cors({
+        origin(origin, callback) {
+          if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
+            return callback(null, true);
+          }
+          return callback(httpError(403, 'Not allowed by CORS.'));
+        },
+      })
+    : cors(),
+);
+
+// SPRINT 4 - Support profile picture uploads up to 2 MB.
+app.use('/api/profile', express.json({ limit: '3mb' }));
 app.use(express.json());
 
 // When a request carries "Authorization: Bearer ***", attach req.user.
@@ -33,6 +56,9 @@ app.use(attachUser(User));
 
 // Sign-in / sign-up API (tokens come back as { ok, data: { user, token } }).
 app.use('/api/auth', authRoutes);
+
+// SPRINT 4 - Personal profile settings endpoints.
+app.use('/api/profile', profileRoutes);
 
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects/:projectId/members', memberRoutes);
@@ -48,13 +74,6 @@ const kanbanModels = require('./kanban/models');
 
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/dashboard', createDashboardRouter());
-
-// SPRINT 3 - Consistent HTTP errors for global task routes.
-function httpError(status, message) {
-  const error = new Error(message);
-  error.status = status;
-  return error;
-}
 
 // SPRINT 3 - Find the authenticated member of a project (matching userId first, email fallback).
 function findCurrentMember(project, user) {
@@ -202,9 +221,9 @@ async function getWorkspaceSnapshot(user) {
   };
 }
 
-// GET /api/users — public list of database users for task assignee pickers.
+// GET /api/users — authenticated list of database users for task assignee pickers.
 // Returns only safe fields via User.toPublic() (never passwordHash or reset tokens).
-app.get('/api/users', async (req, res) => {
+app.get('/api/users', requireAuth, async (req, res) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({ ok: false, error: 'Database is unavailable.' });
   }
@@ -277,7 +296,6 @@ app.post('/api/tasks', async (req, res) => {
 
   const member = checkProjectPermission(project, req.user, 'create_tasks');
 
-  // Preserve open/closed status compatibility.
   const mappedStatus =
     status === 'closed' ? 'done' : status === 'open' ? 'todo' : status;
 
@@ -545,12 +563,6 @@ const pageRoutes = [
     note: 'Project team members and roles management.',
   },
   {
-    path: '/TasksDone',
-    name: 'Tasks Done',
-    component: 'client/src/pages/TasksDone.jsx',
-    note: 'Completed work items and closed task history.',
-  },
-  {
     path: '/TasksItems',
     name: 'Tasks Items',
     component: 'client/src/pages/TasksItems.jsx',
@@ -571,7 +583,7 @@ const pageRoutes = [
 ];
 
 pageRoutes.forEach((page) => {
-  const isTaskRoute = ['/TasksDone', '/TasksItems', '/TasksDue'].includes(page.path);
+  const isTaskRoute = ['/TasksItems', '/TasksDue'].includes(page.path);
   const middleware = isTaskRoute ? [requireAuth] : [];
 
   app.get(page.path, ...middleware, async (req, res) => {

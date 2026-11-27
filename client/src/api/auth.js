@@ -1,9 +1,17 @@
-// Session storage and the /api/auth calls (sign up, sign in, who am I).
+// Session storage and the /api/auth calls (sign up, sign in, logout, who am I).
 // The token from the server is kept in the browser: localStorage when
 // "Remember for 30 days" is ticked, sessionStorage otherwise (cleared at tab close).
 
+import {
+  mergeClientRecentUsers,
+  normalizeEmail,
+  readRecentLogins,
+  recordRecentLogin,
+  removeRecentLoginByEmail,
+} from '../utils/recentLogins.js';
+
 // Same base URL rules as api/tasks.js; VITE_API_BASE_URL wins when set.
-const API_BASE = (
+export const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
   'http://localhost:5001'
@@ -11,10 +19,42 @@ const API_BASE = (
 
 const SESSION_KEY = 'g10.session'; // { token, user }
 const SAVED_ACCOUNTS_KEY = 'g10.savedAccounts'; // [{ user, token, remember }]
+const BROWSER_ID_KEY = 'g10.browserId';
 const MAX_SAVED_ACCOUNTS = 5;
 
-function normalizeEmail(email) {
-  return String(email || '').trim().toLowerCase();
+let cachedBrowserId = '';
+
+function generateBrowserId() {
+  if (typeof window !== 'undefined' && window.crypto?.randomUUID) {
+    return window.crypto.randomUUID();
+  }
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+// Persistent per-browser identifier sent via X-Browser-Id and auth payloads so
+// the server can bind an active session exclusively to this browser.
+export function getBrowserId() {
+  if (typeof window === 'undefined') return '';
+  if (cachedBrowserId) return cachedBrowserId;
+  try {
+    const existing = window.localStorage.getItem(BROWSER_ID_KEY);
+    if (existing && existing.trim()) {
+      cachedBrowserId = existing.trim();
+      return cachedBrowserId;
+    }
+    const created = generateBrowserId();
+    window.localStorage.setItem(BROWSER_ID_KEY, created);
+    cachedBrowserId = created;
+    return cachedBrowserId;
+  } catch {
+    if (!cachedBrowserId) cachedBrowserId = generateBrowserId();
+    return cachedBrowserId;
+  }
 }
 
 function readSavedFrom(store) {
@@ -71,6 +111,9 @@ export function saveSession(session, remember = true) {
     const store = remember ? window.localStorage : window.sessionStorage;
     store.setItem(SESSION_KEY, JSON.stringify(session));
     upsertSavedAccount(session, remember);
+    if (session?.user) {
+      recordRecentLogin(session.user, window.localStorage);
+    }
   } catch {
     // ignore storage errors (private mode, quota)
   }
@@ -126,9 +169,54 @@ export function getSavedAccounts() {
   return valid;
 }
 
+async function revokeTokenOnServer(token) {
+  if (!token) return;
+  const browserId = getBrowserId();
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(browserId && { 'X-Browser-Id': browserId }),
+      },
+    });
+  } catch {
+    // Best-effort revocation so network errors never trap the user locally signed in.
+  }
+}
+
+export async function logout() {
+  const token = getSession()?.token;
+  if (token) {
+    await revokeTokenOnServer(token);
+  }
+  clearSession();
+}
+
+export function getRecentLogins(limit = 5) {
+  if (typeof window === 'undefined') return [];
+  return mergeClientRecentUsers(
+    readRecentLogins(window.localStorage, limit),
+    getSavedAccounts(),
+    limit
+  );
+}
+
+export function removeRecentLogin(email) {
+  if (typeof window === 'undefined') return;
+  removeRecentLoginByEmail(email, window.localStorage);
+  window.dispatchEvent(new CustomEvent('sessionchange', { detail: getSession() }));
+}
+
 export function removeSavedAccount(email) {
   if (typeof window === 'undefined') return;
+  const normalized = normalizeEmail(email);
+  const match = getSavedAccounts().find((entry) => normalizeEmail(entry?.user?.email) === normalized);
+  if (match?.token) {
+    void revokeTokenOnServer(match.token);
+  }
   deleteSavedAccountByEmail(email);
+  removeRecentLoginByEmail(email, window.localStorage);
   window.dispatchEvent(new CustomEvent('sessionchange', { detail: getSession() }));
 }
 
@@ -166,6 +254,51 @@ export async function verifyAndSwitchAccount(email) {
   }
 
   try {
+    const browserId = getBrowserId();
+    // Hold the transition overlay briefly so the switch feels intentional rather than flickering.
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
+    const verifyRequest = (async () => {
+      let response;
+      try {
+        response = await fetch(`${API_BASE}/api/auth/me`, {
+          headers: {
+            ...(browserId && { 'X-Browser-Id': browserId }),
+            Authorization: `Bearer ${target.token}`,
+          },
+        });
+      } catch (error) {
+        if (error.name === 'AbortError') throw error;
+        throw new Error('Cannot reach the server. Check that the backend is running.', { cause: error });
+      }
+      if (response.status === 401) {
+        return { expired: true, user: null };
+      }
+      let envelope;
+      try {
+        envelope = await response.json();
+      } catch {
+        throw new Error('The server returned an unexpected response.');
+      }
+      if (!response.ok || envelope.ok === false) {
+        const err = new Error(envelope.error || 'The request failed. Please try again.');
+        err.status = response.status;
+        throw err;
+      }
+      return { expired: false, user: envelope.data?.user || null };
+    })();
+
+    const [verification] = await Promise.all([verifyRequest, minDelay]);
+
+    if (verification.expired || !verification.user) {
+      deleteSavedAccountByEmail(email);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sessionchange', { detail: getSession() }));
+        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
+      }
+      return { ok: false, expired: true, email };
+    }
+
+    const freshUser = verification.user;
     const switched = switchAccount(email);
     if (!switched) {
       if (typeof window !== 'undefined') {
@@ -173,17 +306,7 @@ export async function verifyAndSwitchAccount(email) {
       }
       return { ok: false, notFound: true, email };
     }
-
-    // Hold the transition overlay briefly so the switch feels intentional rather than flickering.
-    const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
-    const [freshUser] = await Promise.all([fetchMe(), minDelay]);
-
-    if (!freshUser) {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
-      }
-      return { ok: false, expired: true, email };
-    }
+    saveSession({ user: freshUser, token: target.token }, target.remember);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('projectschange'));
@@ -200,10 +323,15 @@ export async function verifyAndSwitchAccount(email) {
   }
 }
 
-// Headers for fetch calls that should run as the signed-in user.
+// Headers for fetch calls that should run as the signed-in user (and carry browser ID).
 export function authHeaders(extra = {}) {
   const session = getSession();
-  return session?.token ? { ...extra, Authorization: `Bearer ${session.token}` } : extra;
+  const browserId = getBrowserId();
+  return {
+    ...extra,
+    ...(browserId && { 'X-Browser-Id': browserId }),
+    ...(session?.token && { Authorization: `Bearer ${session.token}` }),
+  };
 }
 
 async function request(path, { method = 'GET', body, signal } = {}) {
@@ -240,19 +368,19 @@ async function request(path, { method = 'GET', body, signal } = {}) {
 // `remember` mirrors the Signup tick box so the server can mark the JWT as a
 // 30-day remembered session (survives server restarts) or a per-boot one.
 export async function signUp({ name, email, password, remember = true }) {
-  return request('/register', { method: 'POST', body: { name, email, password, remember: Boolean(remember) } });
+  return request('/register', {
+    method: 'POST',
+    body: { name, email, password, remember: Boolean(remember), browserId: getBrowserId() },
+  });
 }
 
 // POST /api/auth/login -> { user, token }
 // `remember` mirrors the "Remember for 30 days" tick box (same tiers as saveSession).
 export async function signIn({ email, password, remember = true }) {
-  return request('/login', { method: 'POST', body: { email, password, remember: Boolean(remember) } });
-}
-
-// GET /api/auth/recent -> public list of recently signed-in accounts
-export async function fetchRecentUsers({ limit = 3, signal } = {}) {
-  const data = await request(`/recent?limit=${encodeURIComponent(limit)}`, { signal });
-  return Array.isArray(data?.users) ? data.users : [];
+  return request('/login', {
+    method: 'POST',
+    body: { email, password, remember: Boolean(remember), browserId: getBrowserId() },
+  });
 }
 
 // GET /api/auth/me -> { user } (checks a saved token after a page reload)
@@ -288,7 +416,10 @@ export async function forgotPassword(email) {
 
 // POST /api/auth/reset-password -> { user, token }
 export async function resetPassword(token, password) {
-  const data = await request('/reset-password', { method: 'POST', body: { token, password } });
+  const data = await request('/reset-password', {
+    method: 'POST',
+    body: { token, password, browserId: getBrowserId() },
+  });
   // On success the server returns a fresh JWT — persist it like signIn does.
   saveSession({ user: data.user, token: data.token }, true);
   return data;
@@ -311,14 +442,16 @@ export async function exchangeOAuthCode(code, remember = true) {
   if (inFlightExchanges.has(code)) {
     return inFlightExchanges.get(code);
   }
-  const promise = request('/oauth/exchange', { method: 'POST', body: { code } })
+  const promise = request('/oauth/exchange', {
+    method: 'POST',
+    body: { code, browserId: getBrowserId() },
+  })
     .then((data) => {
       saveSession({ user: data.user, token: data.token }, remember);
       return data;
     })
-    .catch((err) => {
-      inFlightExchanges.delete(code);
-      throw err;
+    .finally(() => {
+      setTimeout(() => inFlightExchanges.delete(code), 5000);
     });
   inFlightExchanges.set(code, promise);
   return promise;

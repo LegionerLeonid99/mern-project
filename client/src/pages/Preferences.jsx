@@ -22,12 +22,14 @@
 
 import { useEffect, useId, useState } from "react";
 import {
-    fetchRecentUsers,
+    getRecentLogins,
     getSavedAccounts,
+    removeRecentLogin,
     removeSavedAccount,
     verifyAndSwitchAccount,
 } from "../api/auth";
 import { formatDateTime } from "../utils/formatDate";
+import { initialsFor } from "../utils/assignees";
 import { isMac } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
 
@@ -85,7 +87,7 @@ const THEME_OPTIONS = [
  * - colorblind-safe: Deuteranopia/Protanopia-safe Kanban status tokens
  *                    (replaces red/green with blue, amber, magenta).
  * Only the IDs are stored in preferences; the actual CSS variable swaps happen
- * in index.css via [data-contrast-theme="..."] attribute selectors on <html>.
+ * in index.css via [data-contrast="..."] attribute selectors on <html>.
  * Stored as `prefs.contrastTheme` via usePreferences().
  */
 const CONTRAST_OPTIONS = [
@@ -212,16 +214,6 @@ function SwitchRow({ id, label, description, checked, onToggle }) {
     );
 }
 
-function getInitials(name, email) {
-    const parts = String(name || "")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return String(email || "U").slice(0, 2).toUpperCase();
-}
-
 /**
  * Editable display-name and handle form keyed by the active profile identity so
  * switching accounts or editing from Header resets draft inputs cleanly without effects.
@@ -269,7 +261,7 @@ function AccountProfileForm({ profile, onSave }) {
                         className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] ${focusRing}`}
                     />
                     {error && (
-                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[#b42318]">
+                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[var(--danger)]">
                             {error}
                         </p>
                     )}
@@ -318,16 +310,24 @@ function Preferences() {
     const [profile, updateProfile] = useUserProfile();
     const [statusMessage, setStatusMessage] = useState("");
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
-    const [recentUsers, setRecentUsers] = useState([]);
+    const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(5));
     const [switchingEmail, setSwitchingEmail] = useState("");
     const headingId = useId();
     const landingSelectId = useId();
     const mobileTextSelectId = useId();
 
     useEffect(() => {
-        const syncSaved = () => setSavedAccounts(getSavedAccounts());
+        const syncSaved = () => {
+            setSavedAccounts(getSavedAccounts());
+            setRecentUsers(getRecentLogins(5));
+        };
         const onStorage = (event) => {
-            if (!event.key || event.key === "g10.session" || event.key === "g10.savedAccounts") {
+            if (
+                !event.key ||
+                event.key === "g10.session" ||
+                event.key === "g10.savedAccounts" ||
+                event.key === "g10.recentLogins"
+            ) {
                 syncSaved();
             }
         };
@@ -337,14 +337,6 @@ function Preferences() {
             window.removeEventListener("sessionchange", syncSaved);
             window.removeEventListener("storage", onStorage);
         };
-    }, []);
-
-    useEffect(() => {
-        const controller = new AbortController();
-        fetchRecentUsers({ limit: 5, signal: controller.signal })
-            .then((users) => setRecentUsers(users))
-            .catch(() => {});
-        return () => controller.abort();
     }, []);
 
     const applyUpdate = (partial, announcement) => {
@@ -396,9 +388,7 @@ function Preferences() {
     return (
         <section
             aria-labelledby={headingId}
-            className={`layout-container mx-auto w-full space-y-8 text-left ${
-                prefs.layoutWidth === "fluid" ? "max-w-full" : "max-w-6xl"
-            }`}
+            className="layout-container mx-auto w-full max-w-6xl space-y-8 text-left"
         >
             {/* ---- Section: Header & Breadcrumb ---- */}
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-5">
@@ -481,7 +471,7 @@ function Preferences() {
                         aria-hidden="true"
                         className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-sm font-bold text-[var(--accent)]"
                     >
-                        {getInitials(profile.name, profile.email)}
+                        {initialsFor(profile.name, "U", profile.email)}
                     </span>
                     <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -522,7 +512,7 @@ function Preferences() {
                         <div>
                             <h3 className="!m-0 !text-sm !font-semibold text-[var(--text-h)]">Switch user</h3>
                             <p className="mt-0.5 text-xs text-[var(--text)]">
-                                Swap between signed-in accounts on this browser or sign in as another workspace member.
+                                Swap between signed-in accounts on this browser or sign in with another account.
                             </p>
                         </div>
                         <a
@@ -552,7 +542,7 @@ function Preferences() {
                                                     aria-hidden="true"
                                                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-bold text-[var(--accent)]"
                                                 >
-                                                    {getInitials(acct.user.name, acctEmail)}
+                                                    {initialsFor(acct.user.name, "U", acctEmail)}
                                                 </span>
                                                 <div className="min-w-0">
                                                     <p className="truncate text-xs font-semibold text-[var(--text-h)]">
@@ -593,7 +583,7 @@ function Preferences() {
                     {otherRecentUsers.length > 0 && (
                         <div className="mt-4 space-y-2">
                             <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
-                                Other workspace users
+                                Recent on this browser
                             </p>
                             <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
                                 {otherRecentUsers.map((u) => (
@@ -606,7 +596,7 @@ function Preferences() {
                                                 aria-hidden="true"
                                                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-xs font-semibold text-[var(--text-h)]"
                                             >
-                                                {getInitials(u.name, u.email)}
+                                                {initialsFor(u.name, "U", u.email)}
                                             </span>
                                             <div className="min-w-0">
                                                 <p className="truncate text-xs font-semibold text-[var(--text-h)]">
@@ -617,12 +607,24 @@ function Preferences() {
                                                 </p>
                                             </div>
                                         </div>
-                                        <a
-                                            href={`#login?email=${encodeURIComponent(u.email)}`}
-                                            className={`inline-flex min-h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-3 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
-                                        >
-                                            Sign in
-                                        </a>
+                                        <div className="flex shrink-0 items-center gap-1.5">
+                                            <a
+                                                href={`#login?email=${encodeURIComponent(u.email)}`}
+                                                className={`inline-flex min-h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-3 text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
+                                            >
+                                                Sign in
+                                            </a>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    removeRecentLogin(u.email);
+                                                    setStatusMessage(`Removed ${u.name} from recent logins on this browser.`);
+                                                }}
+                                                className={`min-h-8 rounded-md border border-[var(--border-strong)] px-2.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
                                     </li>
                                 ))}
                             </ul>
@@ -655,7 +657,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`relative flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`relative flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -723,7 +725,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -978,7 +980,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -1041,7 +1043,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"

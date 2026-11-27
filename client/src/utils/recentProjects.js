@@ -1,14 +1,8 @@
-import { authHeaders } from '../api/auth';
+import { API_BASE, authHeaders } from '../api/auth';
 import { recordView } from './recentViews';
 
-export const MAX_SIDEBAR_PROJECTS = 5;
+export const MAX_SIDEBAR_PROJECTS = 3;
 export const PROJECT_VISITS_KEY = 'cm6311_project_visits';
-
-const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:5001'
-).replace(/\/$/, '');
 
 export function getProjectVisitMap() {
   if (typeof window === 'undefined') return {};

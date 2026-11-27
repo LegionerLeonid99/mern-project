@@ -5,7 +5,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
-const { EMAIL_PATTERN, cleanInviteEmails } = require('../utils/inviteEmails');
+const { EMAIL_PATTERN, cleanInvites } = require('../utils/inviteEmails');
+const { INVITATION_ROLES } = require('../utils/projectRoles');
 const { logActivity } = require('../utils/activityLog');
 
 // SPRINT 3 - Authentication and Role-Based Access Control.
@@ -27,19 +28,6 @@ const router = express.Router();
 
 // SPRINT 3 - Require authentication for every Projects endpoint.
 router.use(requireAuth);
-
-// SPRINT 3 - Supported invitation roles.
-const INVITATION_ROLES = [
-  'member',
-  'developer',
-  'observer',
-  'designer',
-  'senior developer',
-  'junior developer',
-  'ui designer',
-  'tester',
-  'project manager',
-];
 
 function userEmail(req) {
   return String(req.user.email || '').trim().toLowerCase();
@@ -296,17 +284,17 @@ router.post('/', async (req, res) => {
   const problem = checkProjectText(name, description);
   if (problem) throw httpError(400, problem);
 
-  const invited = cleanInviteEmails(invites, userEmail(req));
+  const invited = cleanInvites(invites, userEmail(req), INVITATION_ROLES);
   if (invited.error) throw httpError(400, invited.error);
 
   const order = await nextOrder();
 
-  // SPRINT 3 - Generate secure invitations during project creation.
-  const secureInvitations = invited.emails.map((email) => {
+  // SPRINT 3 - Generate secure invitations during project creation, each with the role that was chosen.
+  const secureInvitations = invited.invites.map(({ email, role }) => {
     const { token, tokenHash, expiresAt } = createInvitationToken();
     return {
       email,
-      role: 'member',
+      role,
       invitedAt: new Date(),
       invitedBy: userId(req),
       token,
@@ -328,7 +316,7 @@ router.post('/', async (req, res) => {
         joinedAt: new Date(),
       },
     ],
-    invites: invited.emails,
+    invites: invited.invites.map((invite) => invite.email),
     inviteDetails: secureInvitations.map(({ token, ...invitation }) => invitation),
   });
 
@@ -648,6 +636,15 @@ router.post('/:id/invite', async (req, res) => {
     throw httpError(400, 'Please enter a valid email address.');
   }
 
+  const role = String(req.body.role ?? 'member').trim().toLowerCase();
+  if (!INVITATION_ROLES.includes(role)) {
+    throw httpError(400, 'Please select a valid role.');
+  }
+  // Same rule as the Members page: only the owner can invite a Project Manager.
+  if (role === 'project manager' && currentMember.role !== 'owner') {
+    throw httpError(403, 'Only the project owner can invite a Project Manager.');
+  }
+
   if (project.members.some((member) => member.email === email)) {
     throw httpError(409, 'That person is already in this project.');
   }
@@ -665,7 +662,7 @@ router.post('/:id/invite', async (req, res) => {
   const { token, tokenHash, expiresAt } = createInvitationToken();
   const newInvitation = {
     email,
-    role: 'member',
+    role,
     invitedAt: new Date(),
     invitedBy: userId(req),
     tokenHash,
@@ -679,10 +676,12 @@ router.post('/:id/invite', async (req, res) => {
       {
         _id: project._id,
         archived: { $ne: true },
+        // The person inviting must still be a member with the same role. Older projects have no userId saved
+        // on their members (they were matched by email above), so email counts here too.
         members: {
           $elemMatch: {
-            userId: userId(req),
             role: currentMember.role,
+            $or: [{ userId: userId(req) }, { email: userEmail(req) }],
           },
         },
         'members.email': { $ne: email },
@@ -717,7 +716,7 @@ router.post('/:id/invite', async (req, res) => {
       ...(await formatOne(savedProject, req)),
       generatedInvitation: {
         email,
-        role: 'member',
+        role,
         projectId: String(savedProject._id),
         token,
         expiresAt,

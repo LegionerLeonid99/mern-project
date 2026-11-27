@@ -1,5 +1,5 @@
 import { dateParts, deadlineState } from './deadline.js';
-import { EMPTY_FILTERS } from './kanban.js';
+import { canonicalAssigneeEmail, EMPTY_FILTERS } from './kanban.js';
 
 export function hasTaskFilters(filters) {
   return Object.keys(EMPTY_FILTERS).some(
@@ -15,12 +15,18 @@ export function filterTasks(
   tasks,
   { search = '', assignee = '*', project = '*', type = 'all', priority = 'all', overdue = false, due = overdue ? 'overdue' : 'all' },
   now,
+  members = [],
 ) {
   return tasks
     .filter(
       (task) =>
         task.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()) &&
-        (assignee === '*' || (task.assigneeUserId || '') === assignee) &&
+        (assignee === '*' ||
+          (assignee === '' && !task.assigneeUserId) ||
+          (assignee !== '' && (
+            canonicalAssigneeEmail(task.assigneeUserId, members) === assignee.toLowerCase() ||
+            String(task.assigneeUserId || '').toLowerCase() === assignee.toLowerCase()
+          ))) &&
         (project === '*' || task.projectId === project) &&
         (type === 'all' || task.type === type) &&
         (priority === 'all' || task.priority === priority) &&

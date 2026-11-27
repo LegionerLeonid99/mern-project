@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import Breadcrumb from '../components/Breadcrumb';
 import NewUserSetupCard from '../components/NewUserSetupCard';
 import { fetchOnboardingStatus } from '../api/projects';
 
@@ -45,6 +46,17 @@ export default function Setup() {
       className="layout-container mx-auto w-full max-w-4xl space-y-6 text-left"
     >
       <div className="border-b border-[var(--border)] pb-4">
+        <Breadcrumb
+          trail={[
+            {
+              label: 'Home',
+              onClick: () => {
+                window.location.hash = '#home';
+              },
+            },
+            { label: 'Workspace Setup' },
+          ]}
+        />
         <h1
           id={headingId}
           className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]"
@@ -79,7 +91,6 @@ export default function Setup() {
       <NewUserSetupCard
         headingLevel="h2"
         onCreated={() => window.location.assign('#kanban')}
-        onSkip={() => window.location.assign('#home')}
       />
     </section>
   );
