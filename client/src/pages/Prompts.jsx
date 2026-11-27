@@ -1,36 +1,35 @@
 // client/src/pages/Prompts.jsx
 // The Prompt Library. It shows the prompt records that are saved on the Kanban tasks (the AI Context / Briefing),
 // as a grid of cards. A card shows a short preview, and View opens the whole record in a popup.
+// The page is laid out like the Tasks pages (breadcrumb, title, a panel with the search / filter / sort bar on top),
+// so the workspace looks the same everywhere.
 // Two scopes use this same page:
 //   the project that is open (#prompts, opened from a project's popup), and
 //   all the projects the user is a member of (#allprompts, opened from the sidebar, see AllPrompts.jsx).
 // Nothing is saved here: records are written on the Kanban board, this page only shows and copies them.
 
 import { useEffect, useState } from 'react';
-import Breadcrumb from '../components/Breadcrumb';
 import PromptCard from '../components/PromptCard';
 import PromptDialog from '../components/PromptDialog';
+import PromptFilterBar from '../components/PromptFilterBar';
 import { api } from '../api/projects';
 import { loadAllPrompts } from '../api/prompts';
 import { getSession } from '../api/auth';
 import useCopy from '../utils/useCopy';
+import { usePreferences } from '../utils/preferences';
 import {
-  SORT_OPTIONS,
+  SORT_FIELDS,
   filterPrompts,
   outcomeOptions,
   projectOptions,
   sortPrompts,
   toolOptions,
 } from '../utils/promptView';
-import './Projects.css'; // the page reuses the scoped styles of the Projects page
 
-const focusRing =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
-const control = `min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`;
 
-const goTo = (hash) => () => {
-  window.location.hash = hash;
-};
+const link =
+  'rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
+const note = 'm-0 px-4 py-6 text-xs text-[var(--text)]'; // the messages inside the panel
 
 // The project the other pages use. Projects.jsx saves it when a project is opened.
 function readActiveProject() {
@@ -67,13 +66,12 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
   const [loading, setLoading] = useState(canLoad);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [tool, setTool] = useState('all');
-  const [outcome, setOutcome] = useState('all');
-  const [project, setProject] = useState('all'); // only used when isAll
-  const [onlyMine, setOnlyMine] = useState(false); // only used when isAll
-  const [sort, setSort] = useState('newest');
+  const [filters, setFilters] = useState({}); // the chosen filters, like { tool: 'Claude', outcome: 'worked' }
+  const [sortBy, setSortBy] = useState('date');
+  const [sortDir, setSortDir] = useState('desc');
   const [viewingId, setViewingId] = useState(null); // the record shown in the popup
   const [notice, copy] = useCopy();
+  const [prefs] = usePreferences(); // fixed or fluid page width, like the Tasks pages
 
   // The person who is signed in (the same demo fallback as the server uses when nobody is).
   const myEmail = getSession()?.user?.email || 'demo@example.com';
@@ -94,144 +92,154 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
     return () => controller.abort();
   }, [canLoad, isAll, projectId]);
 
+  // Sets one filter. An empty value takes that filter off again.
+  const changeFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
+
   const clearFilters = () => {
     setSearch('');
-    setTool('all');
-    setOutcome('all');
-    setProject('all');
-    setOnlyMine(false);
+    setFilters({});
   };
 
   const projectName = data && data.projectName ? data.projectName : fallbackName;
-  const hasFilters = Boolean(search.trim()) || tool !== 'all' || outcome !== 'all' || project !== 'all' || onlyMine;
+  const hasFilters = Boolean(search.trim()) || Object.values(filters).some(Boolean);
   const visible = data
-    ? sortPrompts(filterPrompts(data.prompts, { search, tool, outcome, project, assignee: onlyMine ? myEmail : '' }), sort)
+    ? sortPrompts(
+        filterPrompts(data.prompts, {
+          search,
+          tool: filters.tool || 'all',
+          outcome: filters.outcome || 'all',
+          project: filters.project || 'all',
+          assignee: filters.assignee || '',
+        }),
+        sortBy,
+        sortDir,
+      )
     : [];
+
+  // What the "+ Filter" menu offers. "All ..." is left out: taking the chip off does the same.
+  const withoutAll = (options) => options.filter((option) => option.value !== 'all');
+  const filterGroups = [
+    ...(isAll && data && data.projects.length > 1
+      ? [{ key: 'project', label: 'Project', options: withoutAll(projectOptions(data.projects, data.prompts)) }]
+      : []),
+    ...(data
+      ? [
+          { key: 'tool', label: 'AI tool', options: withoutAll(toolOptions(data.stats.byTool)) },
+          { key: 'outcome', label: 'Outcome', options: withoutAll(outcomeOptions(data.stats.byOutcome)) },
+        ]
+      : []),
+    ...(isAll ? [{ key: 'assignee', label: 'Assignee', options: [{ value: myEmail, label: 'Assigned to me' }] }] : []),
+  ];
   const viewing = data ? data.prompts.find((prompt) => prompt.entryId === viewingId) : null;
 
+  // The path at the top, like the Tasks pages: links to the pages above, then the current page.
   const trail = isAll
-    ? [{ label: 'Home', onClick: goTo('#home') }, { label: 'Prompt Library' }]
+    ? [{ label: 'Your work', href: '#home' }]
     : [
-        { label: 'Home', onClick: goTo('#home') },
-        { label: 'Projects', onClick: goTo('#projects') },
-        { label: projectName, onClick: goTo('#kanban') },
-        { label: 'Prompt Library' },
+        { label: 'Your work', href: '#home' },
+        { label: 'Projects', href: '#projects' },
+        { label: projectName, href: '#kanban' },
       ];
+  const shownCount = hasFilters && data ? `${visible.length} of ${data.prompts.length}` : data ? data.prompts.length : 0;
 
   return (
-    <div className="projects-page mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
-      <Breadcrumb trail={trail} />
-      <h1>{isAll ? 'Prompt library, all projects' : 'Prompt library'}</h1>
-      {data && (
-        <p className="project-meta">
-          {data.stats.totalEntries} {data.stats.totalEntries === 1 ? 'record' : 'records'} from {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task' : 'tasks'}
-          {isAll && ` across ${data.projects.length} ${data.projects.length === 1 ? 'project' : 'projects'}`}.
-          {' '}Add or edit them in the AI Context box of a task on the Kanban board.
-        </p>
-      )}
+    <div className="p-4 md:p-6">
+      <section
+        aria-labelledby="prompts-heading"
+        className={`mx-auto w-full space-y-6 text-left ${prefs.layoutWidth === 'fluid' ? 'max-w-full' : 'max-w-6xl'}`}
+      >
+        <div className="space-y-3">
+          <nav aria-label="Prompt library breadcrumb">
+            <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+              {trail.map((item) => (
+                <li key={item.label} className="flex items-center gap-1.5">
+                  <a href={item.href} className={link}>{item.label}</a>
+                  <span aria-hidden="true">/</span>
+                </li>
+              ))}
+              <li>
+                <span aria-current="page" className="font-semibold text-[var(--text-h)]">Prompt library</span>
+              </li>
+            </ol>
+          </nav>
 
-      {data && data.prompts.length > 0 && (
-        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="min-w-48 flex-1">
-            <label htmlFor="prompt-search" className="sr-only">
-              Search prompts by title, briefing, note or author{isAll ? ', or project name' : ''}
-            </label>
-            <input
-              id="prompt-search"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search prompts"
-              className={`${control} w-full`}
-            />
+          <div>
+            <h1 id="prompts-heading" className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">
+              Prompt library
+            </h1>
+            {data && (
+              <p className="mt-1 text-xs text-[var(--text)]">
+                {data.stats.totalEntries} {data.stats.totalEntries === 1 ? 'record' : 'records'} from {data.stats.withPrompts} of {data.stats.totalTasks} {data.stats.totalTasks === 1 ? 'task' : 'tasks'}
+                {isAll && ` across ${data.projects.length} ${data.projects.length === 1 ? 'project' : 'projects'}`}.
+                {' '}Add or edit them in the AI Context box of a task on the Kanban board.
+              </p>
+            )}
           </div>
-          {isAll && data.projects.length > 1 && (
-            <div className="flex items-center gap-2">
-              <label htmlFor="prompt-project">Project</label>
-              <select id="prompt-project" value={project} onChange={(event) => setProject(event.target.value)} className={control}>
-                {projectOptions(data.projects, data.prompts).map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
+
+          {/* The heading of the list with the number of prompts, in the style of the tabs on the Tasks pages */}
+          {data && data.prompts.length > 0 && (
+            <div className="border-b border-[var(--border)]">
+              <h2 className="!m-0 -mb-px inline-flex min-h-10 items-center gap-2 border-b-2 border-[var(--text-h)] px-3 py-2 !text-xs !font-semibold text-[var(--text-h)]">
+                Prompts
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--social-bg)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums">
+                  {shownCount}
+                </span>
+              </h2>
             </div>
           )}
-          <div className="flex items-center gap-2">
-            <label htmlFor="prompt-tool">AI tool</label>
-            <select id="prompt-tool" value={tool} onChange={(event) => setTool(event.target.value)} className={control}>
-              {toolOptions(data.stats.byTool).map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
+
+          <div className="overflow-visible rounded-md border border-[var(--border)] bg-[var(--bg)]">
+            {data && data.prompts.length > 0 && (
+              <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--code-bg)] p-2.5 lg:flex-row lg:items-center">
+                <PromptFilterBar
+                  search={search}
+                  onSearch={setSearch}
+                  searchLabel={`Search prompts by title, briefing, note or author${isAll ? ', or project name' : ''}`}
+                  groups={filterGroups}
+                  filters={filters}
+                  onFilter={changeFilter}
+                  onClear={clearFilters}
+                  sortFields={SORT_FIELDS}
+                  sortBy={sortBy}
+                  onSortBy={setSortBy}
+                  sortDir={sortDir}
+                  onSortDir={setSortDir}
+                />
+              </div>
+            )}
+
+            {/* role="status" and role="alert" make screen readers announce changes */}
+            <p role="status" className={notice.text ? `m-0 px-4 pt-3 text-xs ${notice.error ? 'text-[var(--danger)]' : 'text-[var(--text)]'}` : 'sr-only'}>
+              {notice.text}
+            </p>
+            {error && <p role="alert" className={`${note} text-[var(--danger)]`}>{error}</p>}
+
+            {!canLoad && <p className={note}>No project is open. Pick one on the Projects page first.</p>}
+            {loading && <p role="status" className={note}>Loading prompts…</p>}
+            {data && data.prompts.length === 0 && (
+              <p className={note}>
+                {isAll ? 'No prompts yet in any of your projects. ' : 'No prompts yet. '}
+                Save a briefing in the AI Context box of a Kanban task and it will show up here.
+              </p>
+            )}
+            {data && data.prompts.length > 0 && visible.length === 0 && (
+              <p role="status" className={note}>No prompts match your search and filters.</p>
+            )}
+
+            {visible.length > 0 && (
+              <ul aria-label="Prompts" className="m-0 grid list-none gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                {visible.map((prompt) => (
+                  <li key={prompt.entryId} className="flex min-w-0">
+                    <PromptCard prompt={prompt} showProject={isAll} onCopy={copy} onView={setViewingId} />
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-          <div className="flex items-center gap-2">
-            <label htmlFor="prompt-outcome">Outcome</label>
-            <select id="prompt-outcome" value={outcome} onChange={(event) => setOutcome(event.target.value)} className={control}>
-              {outcomeOptions(data.stats.byOutcome).map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center gap-2">
-            <label htmlFor="prompt-sort">Sort by</label>
-            <select id="prompt-sort" value={sort} onChange={(event) => setSort(event.target.value)} className={control}>
-              {SORT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </div>
-          {isAll && (
-            <label className="flex min-h-9 items-center gap-2">
-              <input
-                type="checkbox"
-                checked={onlyMine}
-                onChange={(event) => setOnlyMine(event.target.checked)}
-                className="h-4 w-4 accent-[var(--accent)]"
-              />
-              Assigned to me
-            </label>
-          )}
-          {hasFilters && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className={`${control} px-3 hover:text-[var(--accent)]`}
-            >
-              Clear filters
-            </button>
-          )}
         </div>
-      )}
 
-      {/* role="status" and role="alert" make screen readers announce changes */}
-      <p role="status" className={notice.text ? `page-note ${notice.error ? 'text-[var(--danger)]' : ''}` : 'sr-only'}>
-        {notice.text}
-      </p>
-      {error && <p role="alert" className="page-note text-[var(--danger)]">{error}</p>}
-
-      {!canLoad && <p className="page-note">No project is open. Pick one on the Projects page first.</p>}
-      {loading && <p role="status" className="page-note">Loading prompts…</p>}
-      {data && data.prompts.length === 0 && (
-        <p className="page-note">
-          {isAll ? 'No prompts yet in any of your projects. ' : 'No prompts yet. '}
-          Save a briefing in the AI Context box of a Kanban task and it will show up here.
-        </p>
-      )}
-      {data && data.prompts.length > 0 && visible.length === 0 && (
-        <p role="status" className="page-note">No prompts match your search and filters.</p>
-      )}
-      {data && visible.length > 0 && hasFilters && (
-        <p className="project-meta">Showing {visible.length} of {data.prompts.length}.</p>
-      )}
-
-      <ul aria-label="Prompts" className="m-0 mt-6 grid list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3">
-        {visible.map((prompt) => (
-          <li key={prompt.entryId} className="flex min-w-0">
-            <PromptCard prompt={prompt} showProject={isAll} onCopy={copy} onView={setViewingId} />
-          </li>
-        ))}
-      </ul>
-
-      {viewing && <PromptDialog prompt={viewing} showProject={isAll} onClose={() => setViewingId(null)} />}
+        {viewing && <PromptDialog prompt={viewing} showProject={isAll} onClose={() => setViewingId(null)} />}
+      </section>
     </div>
   );
 }
