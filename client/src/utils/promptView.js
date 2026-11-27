@@ -13,10 +13,10 @@ export const OUTCOME_LABELS = {
   didnt_work: "Didn't work",
 };
 
-export const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest first' },
-  { value: 'oldest', label: 'Oldest first' },
-  { value: 'title', label: 'Title (A to Z)' },
+// What the library can be sorted by. The direction (newest or oldest first, A to Z or Z to A) is chosen separately.
+export const SORT_FIELDS = [
+  { value: 'date', label: 'Date saved' },
+  { value: 'title', label: 'Title' },
 ];
 
 // A line that is only a Markdown heading, like "## Background".
@@ -71,13 +71,16 @@ export function filterPrompts(
 }
 
 // Sorts a copy of the list, so the original stays as it was.
-export function sortPrompts(prompts, sort = 'newest') {
+// field is 'date' or 'title'. direction 'desc' is newest first (or Z to A), 'asc' is oldest first (or A to Z).
+// It returns a new list and leaves the original as it was.
+export function sortPrompts(prompts, field = 'date', direction = 'desc') {
   const time = (prompt) => (prompt.savedAt ? new Date(prompt.savedAt).getTime() : 0);
-  const sorted = [...prompts];
-  if (sort === 'newest') sorted.sort((a, b) => time(b) - time(a));
-  if (sort === 'oldest') sorted.sort((a, b) => time(a) - time(b));
-  if (sort === 'title') sorted.sort((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }));
-  return sorted;
+  const compare =
+    field === 'title'
+      ? (a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' })
+      : (a, b) => time(a) - time(b);
+  const sorted = [...prompts].sort(compare); // smallest first: oldest, or A to Z
+  return direction === 'desc' ? sorted.reverse() : sorted;
 }
 
 // The small facts shown under a card title: project (all-projects page only), stage, type, outcome and author.

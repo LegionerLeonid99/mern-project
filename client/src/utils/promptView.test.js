@@ -85,10 +85,12 @@ test('all the filters work together', () => {
   );
 });
 
-test('sortPrompts: newest, oldest and title, without changing the original list', () => {
-  assert.deepEqual(titles(sortPrompts(prompts, 'newest')), ['Sort function', 'Login page', 'API notes']);
-  assert.deepEqual(titles(sortPrompts(prompts, 'oldest')), ['API notes', 'Login page', 'Sort function']);
-  assert.deepEqual(titles(sortPrompts(prompts, 'title')), ['API notes', 'Login page', 'Sort function']);
+test('sortPrompts: by date or title in both directions, without changing the original list', () => {
+  assert.deepEqual(titles(sortPrompts(prompts)), ['Sort function', 'Login page', 'API notes']); // newest first is the default
+  assert.deepEqual(titles(sortPrompts(prompts, 'date', 'desc')), ['Sort function', 'Login page', 'API notes']);
+  assert.deepEqual(titles(sortPrompts(prompts, 'date', 'asc')), ['API notes', 'Login page', 'Sort function']);
+  assert.deepEqual(titles(sortPrompts(prompts, 'title', 'asc')), ['API notes', 'Login page', 'Sort function']);
+  assert.deepEqual(titles(sortPrompts(prompts, 'title', 'desc')), ['Sort function', 'Login page', 'API notes']);
   assert.deepEqual(titles(prompts), ['Login page', 'Sort function', 'API notes']);
 });
 
