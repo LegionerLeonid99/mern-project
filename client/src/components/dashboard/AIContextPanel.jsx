@@ -112,6 +112,17 @@ export default function AIContextPanel({ onViewAllClick }) {
   }, [load]);
 
   const percent = totalTaskCount > 0 ? Math.round((activeTaskCount / totalTaskCount) * 100) : 0;
+  const isLoading = status === 'loading';
+  const isError = status === 'error';
+  // "Ready, but this user has no active tasks at all" — different from
+  // "ready, has tasks, just none with a prompt logged yet" (recentTasks
+  // empty but totalTaskCount > 0), which still shows the real 0-of-N line.
+  const isNoTasks = status === 'ready' && totalTaskCount === 0;
+  // Only this exact state gets the dedicated "No AI context logged yet."
+  // message in the Most recent block — loading/error/no-tasks already say
+  // so up in the stat line, so that area just stays blank (filler rows)
+  // rather than saying it twice.
+  const isTrulyNoRecent = status === 'ready' && totalTaskCount > 0 && recentTasks.length === 0;
 
   return (
     <section
@@ -130,79 +141,86 @@ export default function AIContextPanel({ onViewAllClick }) {
       <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ai-ctx-heading)' }}>AI Prompts logged</h2>
       <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ai-ctx-text)' }}>Tasks with a prompt logged</p>
 
-      {status === 'error' ? (
-        <p role="alert" style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--ai-ctx-text)' }}>
-          Couldn't load your tasks.{' '}
-          <button
-            type="button"
-            onClick={load}
-            style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-          >
-            Try again
-          </button>
-        </p>
-      ) : status === 'loading' ? (
-        <p role="status" style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--ai-ctx-text)' }}>Loading…</p>
-      ) : totalTaskCount === 0 ? (
-        <p role="status" style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--ai-ctx-text)' }}>
-          No active tasks assigned to you yet.
-        </p>
-      ) : (
-        <>
-          <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1 }}>
+      {/* Every state (loading, error, no tasks, or real data) renders this
+          same stat line + progress bar + "Most recent" block — only the
+          text/values inside change — so the card is always exactly the
+          same height regardless of which state it's in. Previously
+          loading/error/no-tasks skipped this whole block for a single
+          short line instead, which made the card visibly shorter in
+          those states than once real data arrived. */}
+      <p style={{ margin: '14px 0 0', fontSize: 26, fontWeight: 700, color: 'var(--ai-ctx-heading)', lineHeight: 1.1, minHeight: 30 }}>
+        {isLoading ? (
+          <span role="status" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>Loading…</span>
+        ) : isError ? (
+          <span role="alert" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>
+            Couldn't load your tasks.{' '}
+            <button
+              type="button"
+              onClick={load}
+              style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+            >
+              Try again
+            </button>
+          </span>
+        ) : isNoTasks ? (
+          <span role="status" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>
+            No active tasks assigned to you yet.
+          </span>
+        ) : (
+          <>
             {activeTaskCount}{' '}
             <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ai-ctx-text)' }}>of {totalTaskCount} tasks have a prompt logged</span>
-          </p>
+          </>
+        )}
+      </p>
 
-          <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
-            <div
-              style={{ height: '100%', width: `${percent}%`, borderRadius: 3, background: 'linear-gradient(90deg, #C084FC 0%, #9333EA 100%)' }}
-            />
-          </div>
+      <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
+        <div
+          style={{ height: '100%', width: `${isLoading || isError || isNoTasks ? 0 : percent}%`, borderRadius: 3, background: 'linear-gradient(90deg, #C084FC 0%, #9333EA 100%)' }}
+        />
+      </div>
 
-          <div style={{ margin: '16px 0 0' }}>
-            <p style={{ margin: '0 0 3px', fontSize: 10, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--ai-ctx-label)' }}>
-              Most recent
-            </p>
-            {recentTasks.length === 0 ? (
-              <div style={{ height: RECENT_ROW_HEIGHT * MAX_RECENT + 10, display: 'flex', alignItems: 'center' }}>
-                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>No AI context logged yet.</p>
-              </div>
-            ) : (
-              Array.from({ length: MAX_RECENT }).map((_, index) => {
-                const task = recentTasks[index];
-                const marginTop = index === 0 ? 0 : 10;
-                if (!task) {
-                  // Keeps this block always MAX_RECENT rows tall even when
-                  // fewer tasks qualify, so the card's height doesn't
-                  // depend on how many of them happen to have a prompt
-                  // logged right now.
-                  return <div key={`recent-filler-${index}`} aria-hidden="true" style={{ height: RECENT_ROW_HEIGHT, marginTop }} />;
-                }
-                return (
-                  <a
-                    key={task.taskId || task.title}
-                    href="#kanban"
-                    aria-label={`${task.title}, ${task.project}, logged ${task.loggedAgo}, opens that task on the Kanban board`}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      openTaskOnBoard({ id: task.taskId, projectId: task.projectId, projectName: task.project });
-                    }}
-                    style={{ display: 'block', height: RECENT_ROW_HEIGHT, overflow: 'hidden', marginTop }}
-                  >
-                    <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {task.title}
-                    </p>
-                    <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
-                      {task.project} · logged {task.loggedAgo}
-                    </p>
-                  </a>
-                );
-              })
-            )}
+      <div style={{ margin: '16px 0 0' }}>
+        <p style={{ margin: '0 0 3px', fontSize: 10, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--ai-ctx-label)' }}>
+          Most recent
+        </p>
+        {isTrulyNoRecent ? (
+          <div style={{ height: RECENT_ROW_HEIGHT * MAX_RECENT + 10, display: 'flex', alignItems: 'center' }}>
+            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ai-ctx-text)' }}>No AI context logged yet.</p>
           </div>
-        </>
-      )}
+        ) : (
+          Array.from({ length: MAX_RECENT }).map((_, index) => {
+            const task = recentTasks[index];
+            const marginTop = index === 0 ? 0 : 10;
+            if (!task) {
+              // Keeps this block always MAX_RECENT rows tall even when
+              // fewer tasks qualify (or none have loaded yet), so the
+              // card's height doesn't depend on how many of them happen
+              // to have a prompt logged right now.
+              return <div key={`recent-filler-${index}`} aria-hidden="true" style={{ height: RECENT_ROW_HEIGHT, marginTop }} />;
+            }
+            return (
+              <a
+                key={task.taskId || task.title}
+                href="#kanban"
+                aria-label={`${task.title}, ${task.project}, logged ${task.loggedAgo}, opens that task on the Kanban board`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  openTaskOnBoard({ id: task.taskId, projectId: task.projectId, projectName: task.project });
+                }}
+                style={{ display: 'block', height: RECENT_ROW_HEIGHT, overflow: 'hidden', marginTop }}
+              >
+                <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {task.title}
+                </p>
+                <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
+                  {task.project} · logged {task.loggedAgo}
+                </p>
+              </a>
+            );
+          })
+        )}
+      </div>
 
       <a
         href="#"
