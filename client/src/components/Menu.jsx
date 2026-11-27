@@ -54,13 +54,6 @@ const tasksItemsIcon = (
     </svg>
 );
 
-const tasksDoneIcon = (
-    <svg {...iconProps} aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="m9 12 2 2 4-4" />
-    </svg>
-);
-
 const calendarIcon = (
     <svg {...iconProps} aria-hidden="true">
         <rect x="3" y="4" width="18" height="18" rx="2" />
@@ -129,8 +122,8 @@ const archivedIcon = (
     </svg>
 );
 const dashboardNavItems = [
+    { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
     { id: "allprompts", hash: "#allprompts", label: "Prompt Library", icon: promptsIcon },
-    { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     { id: "invitations", hash: "#invitations", label: "Invitations", icon: invitationsIcon },
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
     { id: "calendar", hash: "#personalcalendar", label: "Calendar", icon: calendarIcon },
@@ -141,7 +134,6 @@ const dashboardNavItems = [
 const projectNavItems = [
     { id: "home", hash: "#kanban", label: "Board", icon: homeIcon },
     { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
-    { id: "tasksdone", hash: "#tasksdone", label: "Tasks Done", icon: tasksDoneIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     // Per-project calendar page: the Kanban route's Calendar tab (KanbanPage
     // readView() honours ?view= on #kanban), not the workspace-wide Tasks Due list.
@@ -162,8 +154,7 @@ const HASH_TO_ACTIVE = {
     taskarchive: "projects",
     allprompts: "allprompts",
     kanban: "kanban",
-    tasksitems: "projects",
-    tasksdone: "projects",
+    tasksitems: "tasksitems",
     members: "members",
     invitations: "invitations",
     activity: "activity",
@@ -187,7 +178,6 @@ function getHashView() {
 
 function resolveProjectTab(key, view = getHashView()) {
     if (key === "tasksitems") return "tasksitems";
-    if (key === "tasksdone") return "tasksdone";
     if (key === "members") return "members";
     if (key === "prompts") return "prompts";
     if (key === "taskarchive") return "taskarchive";
@@ -259,14 +249,14 @@ function Menu() {
                 "preferences",
                 "login",
             ].includes(key) ||
-            (key === "projects" && !projectOpenedRef.current)
+            ((key === "projects" || key === "tasksitems") && !projectOpenedRef.current)
         ) {
             selectedProjectIdRef.current = "";
             setSelectedProject(null);
             return;
         }
         if (
-            !["kanban", "members", "prompts", "taskarchive", "tasksitems", "tasksdone"].includes(key) &&
+            !["kanban", "members", "prompts", "taskarchive", "tasksitems"].includes(key) &&
             !(key === "projects" && projectOpenedRef.current)
         ) {
             return;
@@ -354,7 +344,7 @@ function Menu() {
         const onProjectVisit = () => {
             setVisitMap(getProjectVisitMap());
             const key = getHashKey();
-            if (["projects", "kanban", "members", "prompts", "taskarchive", "tasksitems", "tasksdone"].includes(key)) {
+            if (["projects", "kanban", "members", "prompts", "taskarchive", "tasksitems"].includes(key)) {
                 projectOpenedRef.current = true;
                 setProjectTab(resolveProjectTab(key));
             }
@@ -391,7 +381,7 @@ function Menu() {
                 if (mapped) {
                     setActive(mapped);
                 }
-                if (["members", "prompts", "taskarchive", "tasksitems", "tasksdone"].includes(key)) {
+                if (["members", "prompts", "taskarchive", "tasksitems"].includes(key)) {
                     setProjectTab(resolveProjectTab(key));
                 }
             }

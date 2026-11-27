@@ -18,7 +18,6 @@ import TaskArchive from './pages/TaskArchive'
 import Archived from './pages/Archived'
 import Setup from './pages/Setup'
 import Signup from './pages/Signup'
-import TasksDone from './pages/TasksDone'
 import TasksDue from './pages/TasksDue'
 import TasksItems from './pages/TasksItems'
 import ForgotPassword from './pages/ForgotPassword'
@@ -47,7 +46,6 @@ const pages = {
   invitations: Invitations,
   activity: Activity,
   tasksitems: TasksItems,
-  tasksdone: TasksDone,
   tasksdue: TasksDue,
   preferences: Preferences,
 }
@@ -59,7 +57,7 @@ const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'all
 // transition (index.css kardex-page-in-*): moving to a later entry slides the
 // new page in from the right, an earlier entry from the left. Pages not listed
 // (auth flows) fall back to the neutral forward slide.
-const PAGE_FLOW = ['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'setup', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity', 'tasksitems', 'tasksdone', 'tasksdue', 'preferences']
+const PAGE_FLOW = ['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'setup', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity', 'tasksitems', 'tasksdue', 'preferences']
 
 function pageFlowDirection(prevKey, nextKey) {
   if (prevKey === nextKey) return 'forward'

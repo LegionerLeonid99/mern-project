@@ -555,12 +555,6 @@ const pageRoutes = [
     note: 'Project team members and roles management.',
   },
   {
-    path: '/TasksDone',
-    name: 'Tasks Done',
-    component: 'client/src/pages/TasksDone.jsx',
-    note: 'Completed work items and closed task history.',
-  },
-  {
     path: '/TasksItems',
     name: 'Tasks Items',
     component: 'client/src/pages/TasksItems.jsx',
@@ -581,7 +575,7 @@ const pageRoutes = [
 ];
 
 pageRoutes.forEach((page) => {
-  const isTaskRoute = ['/TasksDone', '/TasksItems', '/TasksDue'].includes(page.path);
+  const isTaskRoute = ['/TasksItems', '/TasksDue'].includes(page.path);
   const middleware = isTaskRoute ? [requireAuth] : [];
 
   app.get(page.path, ...middleware, async (req, res) => {
