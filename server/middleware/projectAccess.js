@@ -37,14 +37,19 @@ async function requireProjectMember(req, res, next) {
       });
     }
 
-    // Identify the authenticated user through their registered ID.
+    // Identify the authenticated user through their registered ID, with an email
+    // fallback so seeded/legacy projects without members[].userId remain accessible
+    // (matching projectRoutes.js findCurrentMember).
     const userId = String(req.user._id);
+    const userEmail = String(req.user.email || '').trim().toLowerCase();
 
     // Find the user's membership within this specific project.
     const currentMember = project.members.find(
       (member) =>
-        member.userId &&
-        String(member.userId) === userId
+        (member.userId && String(member.userId) === userId) ||
+        (userEmail &&
+          member.email &&
+          String(member.email).trim().toLowerCase() === userEmail)
     );
 
     // Reject users who are not registered members of this project.

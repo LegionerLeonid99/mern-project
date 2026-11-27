@@ -278,6 +278,7 @@ function Members() {
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [message, setMessage] = useState('')
+  const [messageIsError, setMessageIsError] = useState(false)
 
   // Invitation creation state.
   const [isInviteOpen, setIsInviteOpen] = useState(false)
@@ -343,6 +344,9 @@ function Members() {
       setMemberToEdit(null)
       setMemberToRemove(null)
       setMessage('')
+      setMessageIsError(false)
+
+      let resolvedProject = null
 
       try {
         // Load projects accessible to the signed-in user.
@@ -377,13 +381,13 @@ function Members() {
 
         const activeProject =
           projectsList.find(
-            (item) => item.id === storedId
+            (item) => String(item.id || item._id) === String(storedId)
           ) ||
           projectsList[0] ||
           null
 
         const resolvedId = activeProject
-          ? activeProject.id
+          ? activeProject.id || activeProject._id
           : ''
 
         // Handle accounts that do not belong to any projects.
@@ -399,6 +403,7 @@ function Members() {
             // Browser storage may be unavailable.
           }
 
+          setMessageIsError(false)
           setMessage(
             'Create a project from the Projects page or accept an invitation to join an existing project.'
           )
@@ -406,11 +411,13 @@ function Members() {
           return
         }
 
+        resolvedProject = activeProject
+
         // Store the accessible project for other Kardex pages.
         try {
           localStorage.setItem(
             'activeProjectId',
-            activeProject.id
+            resolvedId
           )
 
           localStorage.setItem(
@@ -439,6 +446,7 @@ function Members() {
 
         setMembers(loadedMembers.map(formatMember))
         setMessage('')
+        setMessageIsError(false)
 
         // Identify the signed-in user's project membership.
         setCurrentMember(
@@ -492,13 +500,17 @@ function Members() {
           error.name !== 'AbortError' &&
           !signal?.aborted
         ) {
-          // Clear stale project data when loading fails.
+          // Clear stale member data when loading fails, but preserve the
+          // selected project identity if it was already resolved.
           setMembers([])
           setPermissions([])
           setCurrentMember(null)
           setPendingInvitations([])
-          setProjectId('')
-          setProjectName('No project selected')
+          if (!resolvedProject) {
+            setProjectId('')
+            setProjectName('No project selected')
+          }
+          setMessageIsError(true)
           setMessage(error.message)
         }
       } finally {
@@ -757,6 +769,7 @@ function Members() {
 
     setInviteError('')
     setMessage('')
+    setMessageIsError(false)
     setGeneratedInvitation(null)
     setCopyMessage('')
     setIsInviteOpen(true)
@@ -982,6 +995,7 @@ function Members() {
     )
 
     setMessage('')
+    setMessageIsError(false)
   }
 
   // SPRINT 3 - Save the selected member's new role.
@@ -1020,12 +1034,14 @@ function Members() {
         )
       )
 
+      setMessageIsError(false)
       setMessage(
         `${memberToEdit.name}'s role was changed to ${newRole}.`
       )
 
       setMemberToEdit(null)
     } catch (error) {
+      setMessageIsError(true)
       setMessage(error.message)
     } finally {
       setSaving(false)
@@ -1038,6 +1054,7 @@ function Members() {
 
     setMemberToRemove(member)
     setMessage('')
+    setMessageIsError(false)
   }
 
   // SPRINT 3 - Remove a member from the selected project.
@@ -1070,6 +1087,7 @@ function Members() {
         )
       )
 
+      setMessageIsError(false)
       setMessage(
         `${memberToRemove.name} was removed from the project.`
       )
@@ -1077,6 +1095,7 @@ function Members() {
       setMemberToRemove(null)
     } catch (error) {
       setMemberToRemove(null)
+      setMessageIsError(true)
       setMessage(error.message)
     } finally {
       setSaving(false)
@@ -1213,14 +1232,21 @@ function Members() {
         {/* Feedback from membership operations */}
         {message && (
           <div
-            role="status"
-            className="members-feedback"
+            role={messageIsError ? 'alert' : 'status'}
+            className={
+              messageIsError
+                ? 'members-feedback members-feedback--error'
+                : 'members-feedback'
+            }
           >
             <p>{message}</p>
 
             <button
               type="button"
-              onClick={() => setMessage('')}
+              onClick={() => {
+                setMessage('')
+                setMessageIsError(false)
+              }}
               aria-label="Dismiss message"
             >
               ✕

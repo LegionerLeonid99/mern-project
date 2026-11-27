@@ -128,7 +128,7 @@ const dashboardNavItems = [
     { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
     { id: "calendar", hash: "#personalcalendar", label: "Calendar", icon: calendarIcon },
     // Workspace-level: archived projects live outside any selected project.
-    { id: "archived", hash: "#archived", label: "Archived", icon: archivedIcon },
+    { id: "archived", hash: "#archived", label: "Archived Projects", icon: archivedIcon },
 ];
 
 const projectNavItems = [
@@ -141,7 +141,7 @@ const projectNavItems = [
     // Per-project Prompt Library (#prompts) and Task Archive (#taskarchive),
     // scoped to the currently open project (activeProjectId).
     { id: "prompts", hash: "#prompts", label: "Prompt Library", icon: promptsIcon },
-    { id: "taskarchive", hash: "#taskarchive", label: "Archived", icon: archivedIcon },
+    { id: "taskarchive", hash: "#taskarchive", label: "Archived Tasks", icon: archivedIcon },
 ];
 
 const HASH_TO_ACTIVE = {
@@ -419,7 +419,7 @@ function Menu() {
                     if (!user) setSession(null);
                     else setSession(getSession());
                 })
-                .catch(() => {});
+                .catch(() => { });
         }
         return () => {
             controller?.abort();
@@ -586,12 +586,10 @@ function Menu() {
     };
 
     const rowClass = (isActive) =>
-        `flex min-h-9 w-full items-center text-sm font-[450] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
-            effectiveCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
-        } ${
-            isActive
-                ? "bg-[var(--accent-bg)] text-[var(--accent)]"
-                : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
+        `flex min-h-9 w-full items-center text-sm font-[450] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${effectiveCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
+        } ${isActive
+            ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+            : "text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]"
         }`;
 
     return (
@@ -625,107 +623,174 @@ function Menu() {
                         ? mobileOpen
                             ? "kardex-drawer fixed inset-y-0 left-0 z-50 flex w-[256px] max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
                             : "hidden"
-                        : `sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left ${
-                              animateWidth ? "transition-[width] duration-200 " : ""
-                          }${effectiveCollapsed ? "w-[56px]" : "w-[256px]"}`
+                        : `sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left ${animateWidth ? "transition-[width] duration-200 " : ""
+                        }${effectiveCollapsed ? "w-[56px]" : "w-[256px]"}`
                 }
             >
-            <div className={effectiveCollapsed ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3" : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"}>
-                <a
-                    href="#home"
-                    onClick={() => {
-                        projectOpenedRef.current = false;
-                        selectedProjectIdRef.current = "";
-                        setSelectedProject(null);
-                        setActive("home");
-                    }}
-                    aria-label={effectiveCollapsed ? "KARDEX Home" : undefined}
-                    title={effectiveCollapsed ? "KARDEX" : undefined}
-                    className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                        effectiveCollapsed ? "w-full justify-center" : "min-w-0 flex-1"
-                    }`}
-                >
-                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                    {!effectiveCollapsed && (
-                        <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
-                    )}
-                </a>
-                {drawerMode ? (
-                    /* Mobile drawer: collapsing is meaningless here, show a close button instead. */
-                    <button
-                        type="button"
-                        ref={drawerCloseRef}
-                        onClick={() => closeMobileDrawer()}
-                        aria-label="Close navigation menu"
-                        title="Close navigation menu"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                <div className={effectiveCollapsed ? "flex flex-col items-center gap-1 px-2 pt-3 pb-3" : "flex items-center justify-between gap-2 px-3 pt-3 pb-3"}>
+                    <a
+                        href="#home"
+                        onClick={() => {
+                            projectOpenedRef.current = false;
+                            selectedProjectIdRef.current = "";
+                            setSelectedProject(null);
+                            setActive("home");
+                        }}
+                        aria-label={effectiveCollapsed ? "KARDEX Home" : undefined}
+                        title={effectiveCollapsed ? "KARDEX" : undefined}
+                        className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${effectiveCollapsed ? "w-full justify-center" : "min-w-0 flex-1"
+                            }`}
                     >
-                        <svg {...iconProps} aria-hidden="true">
-                            <path d="M18 6 6 18M6 6l12 12" />
-                        </svg>
-                    </button>
-                ) : (
-                    <button
-                        type="button"
-                        onClick={toggleCollapsed}
-                        aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                        aria-expanded={!effectiveCollapsed}
-                        title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                        className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                            effectiveCollapsed ? "w-full" : "w-9"
-                        }`}
-                    >
-                        {effectiveCollapsed ? (
-                            <svg {...iconProps} aria-hidden="true">
-                                <rect x="3" y="3" width="18" height="18" rx="2" />
-                                <path d="M9 3v18M12 9l3 3-3 3" />
-                            </svg>
-                        ) : (
-                            <svg {...iconProps} aria-hidden="true">
-                                <rect x="3" y="3" width="18" height="18" rx="2" />
-                                <path d="M9 3v18M14 9l-3 3 3 3" />
-                            </svg>
+                        <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                        {!effectiveCollapsed && (
+                            <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
                         )}
-                    </button>
-                )}
-            </div>
+                    </a>
+                    {drawerMode ? (
+                        /* Mobile drawer: collapsing is meaningless here, show a close button instead. */
+                        <button
+                            type="button"
+                            ref={drawerCloseRef}
+                            onClick={() => closeMobileDrawer()}
+                            aria-label="Close navigation menu"
+                            title="Close navigation menu"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                            <svg {...iconProps} aria-hidden="true">
+                                <path d="M18 6 6 18M6 6l12 12" />
+                            </svg>
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={toggleCollapsed}
+                            aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                            aria-expanded={!effectiveCollapsed}
+                            title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                            className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${effectiveCollapsed ? "w-full" : "w-9"
+                                }`}
+                        >
+                            {effectiveCollapsed ? (
+                                <svg {...iconProps} aria-hidden="true">
+                                    <rect x="3" y="3" width="18" height="18" rx="2" />
+                                    <path d="M9 3v18M12 9l3 3-3 3" />
+                                </svg>
+                            ) : (
+                                <svg {...iconProps} aria-hidden="true">
+                                    <rect x="3" y="3" width="18" height="18" rx="2" />
+                                    <path d="M9 3v18M14 9l-3 3 3 3" />
+                                </svg>
+                            )}
+                        </button>
+                    )}
+                </div>
 
-            <div className="border-t border-[var(--border)]" />
+                <div className="border-t border-[var(--border)]" />
 
-            <nav
-                aria-label={selectedProject ? `${selectedProject.name} navigation` : "Primary"}
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2"
-            >
-                {selectedProject ? (
-                    effectiveCollapsed ? (
+                <nav
+                    aria-label={selectedProject ? `${selectedProject.name} navigation` : "Primary"}
+                    className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2"
+                >
+                    {selectedProject ? (
+                        effectiveCollapsed ? (
+                            <div>
+                                <button
+                                    type="button"
+                                    onClick={handleBackToProjects}
+                                    title="All Projects"
+                                    aria-label="Back to All Projects"
+                                    className={rowClass(false)}
+                                >
+                                    <svg {...iconProps} aria-hidden="true">
+                                        <path d="m15 18-6-6 6-6" />
+                                    </svg>
+                                </button>
+                                <div
+                                    title={selectedProject.name}
+                                    className="mx-auto my-1.5 flex h-7 w-7 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--social-bg)] text-xs font-semibold text-[var(--text-h)]"
+                                >
+                                    {selectedProject.badge}
+                                </div>
+                                <div className="my-1 border-t border-[var(--border)]" />
+                                {projectNavItems.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => navigateProjectItem(item)}
+                                        title={item.label}
+                                        aria-label={item.label}
+                                        aria-current={projectTab === item.id ? "page" : undefined}
+                                        className={rowClass(projectTab === item.id)}
+                                    >
+                                        {item.icon}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : (
+                            <div>
+                                <button
+                                    type="button"
+                                    onClick={handleBackToProjects}
+                                    className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    <svg {...iconProps} aria-hidden="true">
+                                        <path d="m15 18-6-6 6-6" />
+                                    </svg>
+                                    All Projects
+                                </button>
+                                <div className="mt-1 mb-1.5 flex items-center gap-2.5 border-b border-[var(--border)] px-3 py-2">
+                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--social-bg)] text-xs font-semibold text-[var(--text-h)]">
+                                        {selectedProject.badge}
+                                    </span>
+                                    <span className="truncate text-sm font-semibold text-[var(--text-h)]">
+                                        {selectedProject.name}
+                                    </span>
+                                </div>
+                                {projectNavItems.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => navigateProjectItem(item)}
+                                        aria-current={projectTab === item.id ? "page" : undefined}
+                                        className={rowClass(projectTab === item.id)}
+                                    >
+                                        {item.icon}
+                                        {item.label}
+                                    </button>
+                                ))}
+                            </div>
+                        )
+                    ) : effectiveCollapsed ? (
                         <div>
                             <button
                                 type="button"
-                                onClick={handleBackToProjects}
-                                title="All Projects"
-                                aria-label="Back to All Projects"
-                                className={rowClass(false)}
+                                onClick={() => navigateDashboard("home", "#home")}
+                                title="Home"
+                                aria-label="Home"
+                                aria-current={active === "home" ? "page" : undefined}
+                                className={rowClass(active === "home")}
                             >
-                                <svg {...iconProps} aria-hidden="true">
-                                    <path d="m15 18-6-6 6-6" />
-                                </svg>
+                                {homeIcon}
                             </button>
-                            <div
-                                title={selectedProject.name}
-                                className="mx-auto my-1.5 flex h-7 w-7 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--social-bg)] text-xs font-semibold text-[var(--text-h)]"
+                            <button
+                                type="button"
+                                onClick={() => navigateDashboard("projects", "#projects")}
+                                title="Projects"
+                                aria-label="Projects"
+                                aria-current={active === "projects" ? "page" : undefined}
+                                className={rowClass(active === "projects")}
                             >
-                                {selectedProject.badge}
-                            </div>
-                            <div className="my-1 border-t border-[var(--border)]" />
-                            {projectNavItems.map((item) => (
+                                {projectsIcon}
+                            </button>
+                            {dashboardNavItems.map((item) => (
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => navigateProjectItem(item)}
+                                    onClick={() => navigateDashboard(item.id, item.hash)}
                                     title={item.label}
                                     aria-label={item.label}
-                                    aria-current={projectTab === item.id ? "page" : undefined}
-                                    className={rowClass(projectTab === item.id)}
+                                    aria-current={active === item.id ? "page" : undefined}
+                                    className={rowClass(active === item.id)}
                                 >
                                     {item.icon}
                                 </button>
@@ -735,256 +800,186 @@ function Menu() {
                         <div>
                             <button
                                 type="button"
-                                onClick={handleBackToProjects}
-                                className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                onClick={() => navigateDashboard("home", "#home")}
+                                aria-current={active === "home" ? "page" : undefined}
+                                className={rowClass(active === "home")}
                             >
-                                <svg {...iconProps} aria-hidden="true">
-                                    <path d="m15 18-6-6 6-6" />
-                                </svg>
-                                All Projects
+                                {homeIcon}
+                                Home
                             </button>
-                            <div className="mt-1 mb-1.5 flex items-center gap-2.5 border-b border-[var(--border)] px-3 py-2">
-                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--social-bg)] text-xs font-semibold text-[var(--text-h)]">
-                                    {selectedProject.badge}
-                                </span>
-                                <span className="truncate text-sm font-semibold text-[var(--text-h)]">
-                                    {selectedProject.name}
-                                </span>
+                            <div>
+                                <div className="flex items-center">
+                                    <button
+                                        type="button"
+                                        onClick={() => navigateDashboard("projects", "#projects")}
+                                        aria-current={active === "projects" ? "page" : undefined}
+                                        className={rowClass(active === "projects")}
+                                    >
+                                        {projectsIcon}
+                                        <span className="flex-1 text-left">Projects</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-keep-drawer-open="true"
+                                        onClick={() => setProjectsOpen((o) => !o)}
+                                        aria-label={projectsOpen ? "Collapse projects list" : "Expand projects list"}
+                                        aria-expanded={projectsOpen}
+                                        className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    >
+                                        <svg
+                                            {...iconProps}
+                                            width={14}
+                                            height={14}
+                                            aria-hidden="true"
+                                            className={projectsOpen ? "" : "-rotate-90"}
+                                        >
+                                            <path d="m6 9 6 6 6-6" />
+                                        </svg>
+                                    </button>
+                                </div>
+                                {projectsOpen && (
+                                    <div className="kardex-panel-in py-0.5">
+                                        {apiConnected && projectsList.length === 0 ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowCreateProject(true)}
+                                                className="flex min-h-9 w-full items-center gap-2 py-2 pr-3 pl-9 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                            >
+                                                <span>+ Create first project</span>
+                                            </button>
+                                        ) : (
+                                            projectsList.map((project) => (
+                                                <button
+                                                    key={project.id}
+                                                    type="button"
+                                                    onClick={() => selectProject(project)}
+                                                    className="flex min-h-9 w-full items-center gap-2.5 py-2 pr-3 pl-9 text-left text-sm font-[450] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                                >
+                                                    {projectBoardIcon}
+                                                    <span className="truncate">{project.name}</span>
+                                                </button>
+                                            ))
+                                        )}
+                                    </div>
+                                )}
                             </div>
-                            {projectNavItems.map((item) => (
+                            {dashboardNavItems.map((item) => (
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => navigateProjectItem(item)}
-                                    aria-current={projectTab === item.id ? "page" : undefined}
-                                    className={rowClass(projectTab === item.id)}
+                                    onClick={() => navigateDashboard(item.id, item.hash)}
+                                    aria-current={active === item.id ? "page" : undefined}
+                                    className={rowClass(active === item.id)}
                                 >
                                     {item.icon}
                                     {item.label}
                                 </button>
                             ))}
                         </div>
-                    )
-                ) : effectiveCollapsed ? (
-                    <div>
-                        <button
-                            type="button"
-                            onClick={() => navigateDashboard("home", "#home")}
-                            title="Home"
-                            aria-label="Home"
-                            aria-current={active === "home" ? "page" : undefined}
-                            className={rowClass(active === "home")}
-                        >
-                            {homeIcon}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => navigateDashboard("projects", "#projects")}
-                            title="Projects"
-                            aria-label="Projects"
-                            aria-current={active === "projects" ? "page" : undefined}
-                            className={rowClass(active === "projects")}
-                        >
-                            {projectsIcon}
-                        </button>
-                        {dashboardNavItems.map((item) => (
-                            <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => navigateDashboard(item.id, item.hash)}
-                                title={item.label}
-                                aria-label={item.label}
-                                aria-current={active === item.id ? "page" : undefined}
-                                className={rowClass(active === item.id)}
-                            >
-                                {item.icon}
-                            </button>
-                        ))}
-                    </div>
-                ) : (
-                    <div>
-                        <button
-                            type="button"
-                            onClick={() => navigateDashboard("home", "#home")}
-                            aria-current={active === "home" ? "page" : undefined}
-                            className={rowClass(active === "home")}
-                        >
-                            {homeIcon}
-                            Home
-                        </button>
-                        <div>
-                            <div className="flex items-center">
-                                <button
-                                    type="button"
-                                    onClick={() => navigateDashboard("projects", "#projects")}
-                                    aria-current={active === "projects" ? "page" : undefined}
-                                    className={rowClass(active === "projects")}
-                                >
-                                    {projectsIcon}
-                                    <span className="flex-1 text-left">Projects</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    data-keep-drawer-open="true"
-                                    onClick={() => setProjectsOpen((o) => !o)}
-                                    aria-label={projectsOpen ? "Collapse projects list" : "Expand projects list"}
-                                    aria-expanded={projectsOpen}
-                                    className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                >
-                                    <svg
-                                        {...iconProps}
-                                        width={14}
-                                        height={14}
-                                        aria-hidden="true"
-                                        className={projectsOpen ? "" : "-rotate-90"}
-                                    >
-                                        <path d="m6 9 6 6 6-6" />
-                                    </svg>
-                                </button>
-                            </div>
-                            {projectsOpen && (
-                                <div className="kardex-panel-in py-0.5">
-                                    {apiConnected && projectsList.length === 0 ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowCreateProject(true)}
-                                            className="flex min-h-9 w-full items-center gap-2 py-2 pr-3 pl-9 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                        >
-                                            <span>+ Create first project</span>
-                                        </button>
-                                    ) : (
-                                        projectsList.map((project) => (
-                                            <button
-                                                key={project.id}
-                                                type="button"
-                                                onClick={() => selectProject(project)}
-                                                className="flex min-h-9 w-full items-center gap-2.5 py-2 pr-3 pl-9 text-left text-sm font-[450] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-                                            >
-                                                {projectBoardIcon}
-                                                <span className="truncate">{project.name}</span>
-                                            </button>
-                                        ))
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                        {dashboardNavItems.map((item) => (
-                            <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => navigateDashboard(item.id, item.hash)}
-                                aria-current={active === item.id ? "page" : undefined}
-                                className={rowClass(active === item.id)}
-                            >
-                                {item.icon}
-                                {item.label}
-                            </button>
-                        ))}
-                    </div>
-                )}
-            </nav>
+                    )}
+                </nav>
 
-            <div className="mt-auto border-t border-[var(--border)] py-2">
-                {session?.user ? (
-                    <>
-                        <div
-                            className={`flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--text-h)] ${effectiveCollapsed ? "justify-center" : ""}`}
-                            title={`${session.user.name} (${session.user.email})`}
-                        >
-                            <span
-                                aria-hidden="true"
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                <div className="mt-auto border-t border-[var(--border)] py-2">
+                    {session?.user ? (
+                        <>
+                            <div
+                                className={`flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--text-h)] ${effectiveCollapsed ? "justify-center" : ""}`}
+                                title={`${session.user.name} (${session.user.email})`}
                             >
-                                {initialsFor(session.user.name, "", session.user.email)}
-                            </span>
-                            {effectiveCollapsed ? <span className="sr-only">{session.user.name}</span> : (
-                                <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>
-                            )}
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => setLogoutConfirmOpen(true)}
-                            title={effectiveCollapsed ? "Log out" : undefined}
-                            aria-label={effectiveCollapsed ? "Log out" : undefined}
+                                <span
+                                    aria-hidden="true"
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                                >
+                                    {initialsFor(session.user.name, "", session.user.email)}
+                                </span>
+                                {effectiveCollapsed ? <span className="sr-only">{session.user.name}</span> : (
+                                    <span className="min-w-0 flex-1 truncate font-medium">{session.user.name}</span>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setLogoutConfirmOpen(true)}
+                                title={effectiveCollapsed ? "Log out" : undefined}
+                                aria-label={effectiveCollapsed ? "Log out" : undefined}
+                                className={rowClass(false)}
+                            >
+                                {logOutIcon}
+                                {effectiveCollapsed ? <span className="sr-only">Log out</span> : "Log out"}
+                            </button>
+                        </>
+                    ) : (
+                        <a
+                            href="#login"
+                            title={effectiveCollapsed ? "Sign in" : undefined}
+                            aria-label={effectiveCollapsed ? "Sign in" : undefined}
                             className={rowClass(false)}
                         >
-                            {logOutIcon}
-                            {effectiveCollapsed ? <span className="sr-only">Log out</span> : "Log out"}
-                        </button>
-                    </>
-                ) : (
+                            {logInIcon}
+                            {effectiveCollapsed ? <span className="sr-only">Sign in</span> : "Sign in"}
+                        </a>
+                    )}
+
                     <a
-                        href="#login"
-                        title={effectiveCollapsed ? "Sign in" : undefined}
-                        aria-label={effectiveCollapsed ? "Sign in" : undefined}
+                        href="#preferences"
+                        onClick={() => {
+                            projectOpenedRef.current = false;
+                            setSelectedProject(null);
+                            setActive("preferences");
+                        }}
+                        title={effectiveCollapsed ? "Preferences" : undefined}
+                        aria-label={effectiveCollapsed ? "Preferences" : undefined}
+                        aria-current={active === "preferences" ? "page" : undefined}
+                        className={rowClass(active === "preferences")}
+                    >
+                        {preferencesIcon}
+                        {effectiveCollapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
+                    </a>
+
+                    <button
+                        type="button"
+                        onClick={toggleTheme}
+                        title={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                        aria-label={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
                         className={rowClass(false)}
                     >
-                        {logInIcon}
-                        {effectiveCollapsed ? <span className="sr-only">Sign in</span> : "Sign in"}
-                    </a>
-                )}
-
-                <a
-                    href="#preferences"
-                    onClick={() => {
-                        projectOpenedRef.current = false;
-                        setSelectedProject(null);
-                        setActive("preferences");
+                        {effectiveTheme === "dark" ? (
+                            <svg {...iconProps} aria-hidden="true">
+                                <circle cx="12" cy="12" r="4" />
+                                <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                            </svg>
+                        ) : (
+                            <svg {...iconProps} aria-hidden="true">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                            </svg>
+                        )}
+                        {effectiveCollapsed ? (
+                            <span className="sr-only">{effectiveTheme === "dark" ? "Light theme" : "Dark theme"}</span>
+                        ) : effectiveTheme === "dark" ? (
+                            "Light theme"
+                        ) : (
+                            "Dark theme"
+                        )}
+                    </button>
+                </div>
+            </aside>
+            {showCreateProject && (
+                <CreateProjectDialog
+                    onCreate={handleCreateProject}
+                    onClose={() => setShowCreateProject(false)}
+                />
+            )}
+            {logoutConfirmOpen && (
+                <LogoutConfirmDialog
+                    user={session?.user}
+                    onConfirm={async () => {
+                        await logout();
+                        setSession(null);
+                        setLogoutConfirmOpen(false);
+                        window.location.hash = "#login";
                     }}
-                    title={effectiveCollapsed ? "Preferences" : undefined}
-                    aria-label={effectiveCollapsed ? "Preferences" : undefined}
-                    aria-current={active === "preferences" ? "page" : undefined}
-                    className={rowClass(active === "preferences")}
-                >
-                    {preferencesIcon}
-                    {effectiveCollapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
-                </a>
-
-                <button
-                    type="button"
-                    onClick={toggleTheme}
-                    title={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                    aria-label={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                    className={rowClass(false)}
-                >
-                    {effectiveTheme === "dark" ? (
-                        <svg {...iconProps} aria-hidden="true">
-                            <circle cx="12" cy="12" r="4" />
-                            <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
-                        </svg>
-                    ) : (
-                        <svg {...iconProps} aria-hidden="true">
-                            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                        </svg>
-                    )}
-                    {effectiveCollapsed ? (
-                        <span className="sr-only">{effectiveTheme === "dark" ? "Light theme" : "Dark theme"}</span>
-                    ) : effectiveTheme === "dark" ? (
-                        "Light theme"
-                    ) : (
-                        "Dark theme"
-                    )}
-                </button>
-            </div>
-        </aside>
-        {showCreateProject && (
-            <CreateProjectDialog
-                onCreate={handleCreateProject}
-                onClose={() => setShowCreateProject(false)}
-            />
-        )}
-        {logoutConfirmOpen && (
-            <LogoutConfirmDialog
-                user={session?.user}
-                onConfirm={async () => {
-                    await logout();
-                    setSession(null);
-                    setLogoutConfirmOpen(false);
-                    window.location.hash = "#login";
-                }}
-                onClose={() => setLogoutConfirmOpen(false)}
-            />
-        )}
+                    onClose={() => setLogoutConfirmOpen(false)}
+                />
+            )}
         </>
     );
 }

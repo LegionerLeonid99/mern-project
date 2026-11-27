@@ -256,6 +256,11 @@
   text-align: left;
 }
 
+.members-page .members-feedback--error {
+  border-color: rgba(180, 35, 24, 0.55);
+  background-color: rgba(180, 35, 24, 0.12);
+}
+
 .members-page .members-feedback p {
   margin: 0;
 }
