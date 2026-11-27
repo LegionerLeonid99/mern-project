@@ -907,6 +907,24 @@ function createKanbanRouter({
     res.json(withLinkedTasks(req, record, tasks, reviewers));
   });
 
+  router.patch('/milestones/:milestoneId/tasks/:taskId', requirePermission('create_tasks'), async (req, res) => {
+    const { projectId, milestoneId, taskId } = req.params;
+    const { linked } = req.body ?? {};
+    if (typeof linked !== 'boolean') {
+      return res.status(400).json({ error: 'Linked must be true or false.' });
+    }
+    if (!(await Task.findOne({ projectId, _id: taskId }).lean())) {
+      return res.status(404).json({ error: 'Task not found in this project.' });
+    }
+    const milestone = await Milestone.findOneAndUpdate(
+      { projectId, _id: milestoneId },
+      linked ? { $addToSet: { taskIds: taskId } } : { $pull: { taskIds: taskId } },
+      { new: true, runValidators: true },
+    );
+    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+    res.status(204).end();
+  });
+
   router.delete(
     '/milestones/:milestoneId',
     requirePermission('create_tasks'),

@@ -138,7 +138,11 @@ function models() {
       findOne: (query) => lean(records.find((item) => matches(item, query))),
       findOneAndUpdate: async (query, update) => {
         const task = records.find((item) => matches(item, query));
-        if (task) Object.assign(task, update.$set);
+        if (task) {
+          Object.assign(task, update.$set);
+          if (update.$addToSet) task.taskIds = [...new Set([...(task.taskIds ?? []), update.$addToSet.taskIds])];
+          if (update.$pull) task.taskIds = (task.taskIds ?? []).filter((id) => id !== update.$pull.taskIds);
+        }
         return task;
       },
       findOneAndDelete: async (query) => {
@@ -396,6 +400,25 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const withdraw = (item, token) => updateMilestone(item, { status: 'incomplete' }, token);
   const readMilestone = async (item) =>
     (await request('a', '/milestones')).data.items.find(({ _id }) => _id === item._id);
+
+  await t.test('task milestone links are idempotent and scoped to the project', async (context) => {
+    const item = await milestoneFixture(context, { taskIds: [] });
+    const second = await linkedTaskFixture(context, { status: 'todo' });
+    const foreign = await linkedTaskFixture(context, { projectId: beta, status: 'todo' });
+    const pathFor = (taskId) => `/milestones/${item._id}/tasks/${taskId}`;
+    const setLink = (taskId, linked, token) => request('a', pathFor(taskId), 'PATCH', { linked }, token);
+    assert.equal((await setLink(task._id, true, 'observer-test')).status, 403);
+    assert.equal((await setLink(foreign._id, true)).status, 404);
+    assert.equal((await setLink(task._id, 'yes')).status, 400);
+    assert.equal((await setLink(task._id, true)).status, 204);
+    assert.equal((await setLink(task._id, true)).status, 204);
+    assert.equal((await setLink(second._id, true)).status, 204);
+    assert.deepEqual((await readMilestone(item)).taskIds, [task._id, second._id]);
+    assert.equal((await setLink(task._id, false)).status, 204);
+    assert.equal((await setLink(task._id, false)).status, 204);
+    assert.deepEqual((await readMilestone(item)).taskIds, [second._id]);
+    assert.equal((await request('b', pathFor(foreign._id), 'PATCH', { linked: true })).status, 404);
+  });
 
   await t.test('non-reviewer editor cannot confirm when a reviewer is assigned → 403', async (context) => {
     const item = await milestoneFixture(context, { requiresReview: false, reviewerId: viewer.email });

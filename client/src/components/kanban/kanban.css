@@ -22,6 +22,10 @@
     height: var(--kanban-control-size);
   }
 
+  .kanban-large-field {
+    height: calc(6rem + 2px);
+  }
+
   .kanban-button {
     display: inline-flex;
     align-items: center;

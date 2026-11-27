@@ -159,6 +159,11 @@ export function deleteMilestone(projectId, id) {
   return request(projectId, `/milestones/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export function setMilestoneTaskLink(projectId, milestoneId, taskId, linked) {
+  const path = `/milestones/${encodeURIComponent(milestoneId)}/tasks/${encodeURIComponent(taskId)}`;
+  return request(projectId, path, { method: 'PATCH', body: { linked } });
+}
+
 export async function loadPersonalCalendar(signal) {
   const data = await request('personal-calendar', '/assigned-tasks', { signal });
   if (!Array.isArray(data?.projects) || !Array.isArray(data.tasks)) {

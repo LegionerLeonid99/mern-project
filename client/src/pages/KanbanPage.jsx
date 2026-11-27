@@ -55,6 +55,7 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
   for (const task of tasks) taskOptions.set(task.id, task);
   const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 text-sm text-[var(--text-h)]';
   const fieldClass = `${formClass} kanban-field`;
+  const textareaClass = `${formClass} kanban-large-field py-2`;
   const actionClass = `${headerButtonClass} items-center px-2.5 disabled:opacity-50`;
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
@@ -136,12 +137,13 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
               <label className="block space-y-1 text-sm">
                 <span>Description (optional)</span>
                 <textarea
-                  rows={3}
+                  rows={4}
                   maxLength={10000}
                   value={draft.description}
+                  placeholder="Describe the goal of this milestone"
                   readOnly={!canEdit}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                  className={`${formClass} py-2`}
+                  className={`${textareaClass} kanban-placeholder`}
                 />
               </label>
               <label className="block space-y-1 text-sm">
@@ -158,12 +160,12 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
                 <label className="block space-y-1 text-sm">
                   <span>Definition of Done (optional)</span>
                   <textarea
-                    rows={2}
+                    rows={4}
                     maxLength={1000}
                     value={draft.definitionOfDone}
                     readOnly={!canEdit}
                     onChange={(event) => setDraft({ ...draft, definitionOfDone: event.target.value })}
-                    className={`${formClass} py-2`}
+                    className={textareaClass}
                   />
                 </label>
                 <label className="flex min-h-8 items-center gap-2 text-sm">
@@ -213,7 +215,7 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
                 {taskOptions.size === 0 ? (
                   <p className="text-sm text-[var(--text)]">No tasks available in this project.</p>
                 ) : (
-                  <ul className="max-h-44 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] px-2">
+                  <ul className="kanban-large-field overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] px-2">
                     {Array.from(taskOptions, ([taskId, task]) => (
                       <li key={taskId}>
                         <label className="flex min-h-9 items-center gap-2 px-1 py-1 text-sm">
@@ -1654,7 +1656,7 @@ function ProjectKanban({
     };
   }, []);
 
-  async function saveTask(fields, promptRecord = null) {
+  async function saveTask(fields, promptRecord = null, milestoneChanges = []) {
     if (!editing) {
       throw new Error('No task is currently selected.');
     }
@@ -1723,7 +1725,7 @@ function ProjectKanban({
         );
       }
 
-      if (Object.keys(permittedFields).length === 0 && !promptRecord) {
+      if (Object.keys(permittedFields).length === 0 && !promptRecord && !milestoneChanges.length) {
         setEditing(null);
         return previous;
       }
@@ -1735,6 +1737,15 @@ function ProjectKanban({
       }
     }
 
+    function updateSavedTask(task) {
+      setBoard((current) => ({
+        ...current,
+        tasks: current.tasks.some(({ id }) => id === task.id)
+          ? current.tasks.map((item) => item.id === task.id ? task : item)
+          : [...current.tasks, task],
+      }));
+    }
+
     return mutate(
       async () => {
         let task;
@@ -1743,24 +1754,34 @@ function ProjectKanban({
           ? await api.updateTask(projectId, previous.id, permittedFields)
           : await api.createTask(projectId, permittedFields);
 
-        if (!promptRecord) return task;
-        const record = await api.saveTaskPromptRecord(projectId, task.id, null, promptRecord);
-        return {
-          ...task,
-          context: record.briefing,
-          contextTool: record.tool || null,
-          contextUpdatedAt: record.updatedAt || record.createdAt,
-        };
+        if (promptRecord) {
+          const record = await api.saveTaskPromptRecord(projectId, task.id, null, promptRecord);
+          task = {
+            ...task,
+            context: record.briefing,
+            contextTool: record.tool || null,
+            contextUpdatedAt: record.updatedAt || record.createdAt,
+          };
+        }
+        if (milestoneChanges.length) {
+          try {
+            for (const { id, linked } of milestoneChanges) {
+              await api.setMilestoneTaskLink(projectId, id, task.id, linked);
+            }
+          } catch (issue) {
+            // Preserve the saved task ID so retrying the link cannot create another task.
+            if (active.current) {
+              updateSavedTask(task);
+              setEditing((current) => ({ ...current, task }));
+              window.dispatchEvent(new Event('taskschange'));
+            }
+            throw new Error(`Task saved. Could not update all milestone links. ${issue.message}`, { cause: issue });
+          }
+        }
+        return task;
       },
       (task) => {
-        setBoard((current) => ({
-          ...current,
-          tasks: previous
-            ? current.tasks.map((item) =>
-                item.id === task.id ? task : item
-              )
-            : [...current.tasks, task],
-        }));
+        updateSavedTask(task);
 
         setFeedback({
           taskId: task.id,
@@ -2169,6 +2190,8 @@ function ProjectKanban({
       {editing && (
         <TaskModal
           task={editing.task}
+          milestoneProjectId={projectId}
+          canLinkMilestones={canCreateTasks}
           initialStatus={editing.status}
           initialDueDate={editing.dueDate}
           stages={STAGES}

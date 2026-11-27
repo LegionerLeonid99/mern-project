@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { TaskType } from './TaskCard.jsx';
 import useDialog from '../../utils/useKanbanDialog.js';
 import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
-import { deleteTaskComment, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
+import { deleteTaskComment, loadMilestones, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
 
 function readableDate(value) {
@@ -26,8 +26,55 @@ const EMPTY_COMMENT = { text: '', mentions: [] };
 const inputClass =
   'mt-1 block w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 const fieldClass = `${inputClass} kanban-field`;
-const textareaClass = `${inputClass} kanban-placeholder min-h-11 resize-y py-2`;
+const textareaClass = `${inputClass} kanban-large-field kanban-placeholder resize-y py-2`;
 const taskButtonClass = 'kanban-button kanban-button-bordered kanban-dialog-action';
+const taskTypes = [
+  { id: 'feature', label: 'Feature', accent: 'var(--kanban-feature)' },
+  { id: 'bug', label: 'Bug', accent: 'var(--kanban-bug)' },
+];
+const taskPriorities = TASK_PRIORITIES.map((option) => ({
+  ...option,
+  className: `kanban-priority-${option.id}`,
+  accent: 'var(--kanban-priority-ink)',
+}));
+const taskStatusAccent = {
+  'in-progress': 'var(--kanban-priority-ink)',
+  review: 'var(--kanban-due-warning)',
+  done: 'var(--kanban-due-safe)',
+};
+
+function TaskBadgeChoices({ label, options, value, onChange, disabled, renderBadge }) {
+  return (
+    <fieldset disabled={disabled} className="min-w-0 border-0 p-0">
+      <legend className="sr-only">{label}</legend>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span aria-hidden="true">{label}</span>
+        <div className="flex min-w-0 flex-wrap gap-1.5">
+          {options.map((option) => {
+            const selected = value === option.id;
+            const accent = option.accent ?? 'var(--text-h)';
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={selected}
+                className={`kanban-badge shrink-0 bg-[var(--bg)] text-[var(--text-h)] disabled:opacity-60 ${option.className ?? ''}`}
+                style={selected ? {
+                  color: accent,
+                  borderColor: accent,
+                  background: `color-mix(in srgb, ${accent} 12%, transparent)`,
+                } : undefined}
+                onClick={() => onChange(option.id)}
+              >
+                {renderBadge ? renderBadge(option) : option.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
 
 function changeCommentText(draft, text) {
   let start = 0;
@@ -400,12 +447,35 @@ export default function TaskModal({
   canAssign = false,
   canDelete = false,
   canSave = false,
+  milestoneProjectId = task?.projectId,
+  canLinkMilestones = false,
 }) {
   const dialogRef = useDialog();
   const formId = useId();
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [milestones, setMilestones] = useState(null);
+  const [milestoneError, setMilestoneError] = useState('');
+  const [milestoneAttempt, setMilestoneAttempt] = useState(0);
+  const [milestoneSelections, setMilestoneSelections] = useState({});
+
+  useEffect(() => {
+    if (!milestoneProjectId) return;
+    const controller = new AbortController();
+    loadMilestones(milestoneProjectId, controller.signal).then(
+      ({ items }) => {
+        if (!controller.signal.aborted) {
+          setMilestones(items);
+          setMilestoneError('');
+        }
+      },
+      (issue) => {
+        if (!controller.signal.aborted) setMilestoneError(issue.message);
+      },
+    );
+    return () => controller.abort();
+  }, [milestoneProjectId, milestoneAttempt]);
 
   const [draft, setDraft] = useState(() => ({
     title: task?.title ?? '',
@@ -565,10 +635,16 @@ export default function TaskModal({
             note: draft.contextNote,
           } : null;
 
-        await onSave(permittedFields, promptRecord);
+        const milestoneChanges = canLinkMilestones ? (milestones ?? []).flatMap(({ _id, taskIds }) => {
+          const wasLinked = taskIds.includes(task?.id);
+          const linked = milestoneSelections[_id] ?? wasLinked;
+          return linked === wasLinked ? [] : [{ id: _id, linked }];
+        }) : [];
+        await onSave(permittedFields, promptRecord, milestoneChanges);
       }
     } catch (issue) {
       setSaveError(issue.message);
+      if (Object.keys(milestoneSelections).length) setMilestoneAttempt((value) => value + 1);
     } finally {
       submitting.current = false;
       setPending(false);
@@ -715,46 +791,38 @@ export default function TaskModal({
                   />
                 </label>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <label htmlFor="task-type">
-                    Type
-                    <span className="ml-2">
-                      <TaskType type={draft.type} />
-                    </span>
-                    <select
-                      id="task-type"
-                      name="type"
-                      value={draft.type}
-                      onChange={update}
-                      disabled={!canEditContent}
-                      className={contentFieldClass}
-                    >
-                      <option value="feature">Feature</option>
-                      <option value="bug">Bug</option>
-                    </select>
-                  </label>
+                <TaskBadgeChoices
+                  label="Type"
+                  options={taskTypes}
+                  value={draft.type}
+                  onChange={(type) => setDraft((current) => ({ ...current, type }))}
+                  disabled={!canEditContent}
+                  renderBadge={({ id }) => <TaskType type={id} />}
+                />
+                <TaskBadgeChoices
+                  label="Status"
+                  options={stages.map((stage) => ({
+                    ...stage,
+                    accent: taskStatusAccent[stage.id],
+                    className: stage.id === 'in-progress' ? 'kanban-priority-low' : undefined,
+                  }))}
+                  value={draft.status}
+                  onChange={(status) => setDraft((current) => ({ ...current, status }))}
+                  disabled={!canEditContent}
+                />
+                <TaskBadgeChoices
+                  label="Priority (optional)"
+                  options={taskPriorities}
+                  value={draft.priority}
+                  onChange={(priority) => setDraft((current) => ({
+                    ...current,
+                    priority: current.priority === priority ? '' : priority,
+                  }))}
+                  disabled={!canEditContent}
+                />
 
-                  <label htmlFor="task-status">
-                    Status
-                    <select
-                      id="task-status"
-                      name="status"
-                      value={draft.status}
-                      onChange={update}
-                      disabled={!canEditContent}
-                      className={contentFieldClass}
-                    >
-                      {stages.map((stage) => (
-                        <option key={stage.id} value={stage.id}>
-                          {stage.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <label htmlFor="task-assignee">
+                <div className="grid grid-cols-2 gap-3">
+                  <label htmlFor="task-assignee" className="min-w-0">
                     Assignee
                     <select
                       id="task-assignee"
@@ -778,38 +846,48 @@ export default function TaskModal({
                     </select>
                   </label>
 
-                  <label htmlFor="task-priority">
-                    Priority
-                    <select
-                      id="task-priority"
-                      name="priority"
-                      value={draft.priority}
+                  <label className="min-w-0" htmlFor="task-due-date">
+                    Due date (optional)
+                    <input
+                      type="date"
+                      id="task-due-date"
+                      name="dueDate"
+                      value={draft.dueDate}
                       onChange={update}
                       disabled={!canEditContent}
                       className={contentFieldClass}
-                    >
-                      <option value="">No priority</option>
-                      {TASK_PRIORITIES.map(({ id, label }) => (
-                        <option key={id} value={id}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </label>
                 </div>
-
-                <label className="block" htmlFor="task-due-date">
-                  Due date (optional)
-                  <input
-                    type="date"
-                    id="task-due-date"
-                    name="dueDate"
-                    value={draft.dueDate}
-                    onChange={update}
-                    disabled={!canEditContent}
-                    className={contentFieldClass}
-                  />
-                </label>
+                <fieldset className="min-w-0" disabled={!canLinkMilestones}>
+                  <legend className="mb-1 text-sm font-semibold">Milestones (optional)</legend>
+                  {milestoneError ? (
+                    <p role="alert" className="text-sm">{milestoneError}</p>
+                  ) : milestones?.length ? (
+                    <ul className="kanban-large-field overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] px-2">
+                      {milestones.map(({ _id, title, taskIds }) => (
+                        <li key={_id}>
+                          <label className="flex min-h-9 items-center gap-2 px-1 py-1 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={milestoneSelections[_id] ?? taskIds.includes(task?.id)}
+                              onChange={(event) => {
+                                const checked = event.target.checked;
+                                setMilestoneSelections((current) => ({ ...current, [_id]: checked }));
+                              }}
+                              className="shrink-0 appearance-auto"
+                            />
+                            <span className="min-w-0 break-words">{title}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p role="status" className="text-sm text-[var(--text)]">
+                      {milestones || !milestoneProjectId ? 'No milestones in this project.' : 'Loading milestones…'}
+                    </p>
+                  )}
+                </fieldset>
 
                 {task && (
                   <p className="text-xs text-[var(--text)]">
