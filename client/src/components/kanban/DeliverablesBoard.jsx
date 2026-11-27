@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { saveDeliverableLink, removeDeliverableLink } from '../../utils/kanban.js';
 
 const iconButton =
-  'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[var(--text)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]';
+  'kanban-button kanban-button-square text-[var(--text)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]';
 
 function ActionIcon({ kind }) {
   return (
@@ -176,11 +176,7 @@ function DeliverableGroup({
   return (
     <section
       aria-labelledby={`deliverable-${group.id}`}
-      className={`min-w-0 rounded-lg border p-4 ${
-        group.links.length
-          ? 'border-[var(--border)]'
-          : 'border-dashed border-[var(--border)]'
-      }`}
+      className="min-w-0 px-3 py-2 sm:px-2.5 sm:py-1.5"
     >
       <fieldset
         disabled={busy || pending}
@@ -188,7 +184,7 @@ function DeliverableGroup({
       >
         <h4
           id={`deliverable-${group.id}`}
-          className="mb-3 text-sm font-semibold"
+          className="mb-1 text-[13px] font-semibold"
         >
           {group.label}
         </h4>
@@ -210,7 +206,7 @@ function DeliverableGroup({
                   rel="noopener noreferrer"
                   title={link.url}
                   aria-label={`${group.label}: ${link.url} (opens in a new tab)`}
-                  className="block min-w-0 flex-1 truncate py-2 text-sm text-[var(--accent)] underline underline-offset-4"
+                  className="block min-w-0 flex-1 truncate py-1 text-[13px] text-[var(--accent)] underline underline-offset-4"
                 >
                   {link.url}
                 </a>
@@ -250,7 +246,7 @@ function DeliverableGroup({
         {/* SPRINT 3 - Display an empty state instead
             of a link input for read-only users. */}
         {!canEdit && group.links.length === 0 && (
-          <p className="py-2 text-sm text-[var(--text)]">
+          <p className="py-1 text-[13px] text-[var(--text)]">
             No link has been added yet.
           </p>
         )}
@@ -290,7 +286,7 @@ function DeliverableGroup({
                   ? `${inputId}-error`
                   : undefined
               }
-              className="min-h-9 min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-sm text-[var(--text-h)]"
+              className="kanban-field min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[13px] text-[var(--text-h)]"
             />
 
             <button
@@ -400,14 +396,14 @@ export default function DeliverablesBoard({
   return (
     <section
       aria-label="Final Deliverables"
-      className="mb-6 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)]"
+      className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)]"
     >
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wide">
+      <div className="flex h-11 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 md:h-auto md:py-1.5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">
           Final Deliverables
         </h3>
 
-        <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--text)]">
+        <ul className="hidden flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--text)] sm:flex">
           {anchors.map((group) => (
             <li
               key={group.id}
@@ -440,7 +436,7 @@ export default function DeliverablesBoard({
           onClick={() =>
             setExpanded((value) => !value)
           }
-          className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-[var(--text-h)]"
+          className="kanban-button ml-auto gap-2 px-2 font-medium text-[var(--text-h)] sm:px-2.5"
         >
           {expanded
             ? 'Hide'
@@ -468,7 +464,7 @@ export default function DeliverablesBoard({
       <div
         id={panelId}
         hidden={!expanded}
-        className="border-t border-[var(--border)] p-4"
+        className="border-t border-[var(--border)] px-2 py-2"
       >
         {/* SPRINT 3 - Explain read-only access
             without preventing users from opening links. */}
@@ -489,7 +485,7 @@ export default function DeliverablesBoard({
           </div>
         )}
 
-        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 items-start divide-y divide-[var(--border)] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4">
           {anchors.map((group) => (
             <DeliverableGroup
               key={`${group.id}-${canEdit}`}

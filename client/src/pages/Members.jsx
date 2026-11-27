@@ -1,4 +1,3 @@
-
 // Members.jsx
 // SPRINT 3 - Manage membership for the selected project.
 // Load project members and permissions from the backend.
@@ -111,6 +110,11 @@ async function membersRequestRaw(
     `${API_URL}/api/projects/${encodeURIComponent(projectId)}/members${path}`,
     {
       ...options,
+
+      // SPRINT 4 - Always retrieve fresh membership data
+      // to prevent outdated Last Active timestamps.
+      cache: 'no-store',
+
       headers: authHeaders({
         'Content-Type': 'application/json',
         ...options.headers,

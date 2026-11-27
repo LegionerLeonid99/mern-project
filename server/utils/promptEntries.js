@@ -1,18 +1,10 @@
 // server/utils/promptEntries.js
 // Turns Kanban tasks and saved prompt records into Prompt Library entries.
-// Tasks with real legacy context and no saved records remain visible as context-only entries.
+// Prompt records are the sole source; task fields only provide card metadata.
 // These are plain functions (no database), so they are easy to unit test.
 
 // A line that is only a Markdown heading, like "## Background". New tasks start with four of
 // these (the template), so a task whose context is only headings has no prompt written yet.
-const HEADING_LINE = /^\s*#{1,6}\s.*$/gm;
-
-// True when the context has real text in it and is not just the empty template.
-function hasRealContext(context) {
-  if (typeof context !== 'string') return false;
-  return context.replace(HEADING_LINE, '').trim().length > 0;
-}
-
 // When the prompt was last saved. Older tasks may not have contextUpdatedAt, so we fall back.
 function savedTime(item) {
   const date = item.savedAt || item.createdAt || item.contextUpdatedAt || item.updatedAt;
@@ -34,44 +26,24 @@ function taskFields(task) {
 // One entry per saved record. A task contributes one context-only entry only when it has no records.
 function buildPromptEntries(tasks, records = []) {
   const tasksById = new Map(tasks.map((task) => [String(task._id), task]));
-  const recordsByTask = new Map();
   const entries = [];
 
   records.forEach((record) => {
     const task = tasksById.get(String(record.taskId));
     if (!task || String(record.projectId) !== String(task.projectId)) return;
-    const taskId = String(task._id);
-    recordsByTask.set(taskId, (recordsByTask.get(taskId) || 0) + 1);
     entries.push({
       entryId: String(record._id),
       kind: 'record',
       recordId: String(record._id),
       ...taskFields(task),
-      contextSnapshot: record.contextSnapshot || '',
-      prompt: record.prompt,
+      briefing: record.briefing || '',
+      contextSnapshot: record.briefing || '',
+      prompt: '',
       tool: record.tool || null,
-      outcome: record.outcome,
+      outcome: record.outcome || null,
       note: record.note || '',
       authorName: record.authorName || 'Unknown author',
       savedAt: record.createdAt || record.updatedAt || null,
-    });
-  });
-
-  tasks.forEach((task) => {
-    const taskId = String(task._id);
-    if (recordsByTask.has(taskId) || !hasRealContext(task.context)) return;
-    entries.push({
-      entryId: `context:${taskId}`,
-      kind: 'context_only',
-      recordId: null,
-      ...taskFields(task),
-      contextSnapshot: task.context,
-      prompt: '',
-      tool: task.contextTool || null,
-      outcome: null,
-      note: '',
-      authorName: null,
-      savedAt: task.contextUpdatedAt || task.updatedAt || task.createdAt || null,
     });
   });
 
@@ -135,4 +107,4 @@ function summariseAllPrompts(projects, tasks, records = []) {
   };
 }
 
-module.exports = { hasRealContext, buildPromptEntries, summarisePrompts, summariseAllPrompts };
+module.exports = { buildPromptEntries, summarisePrompts, summariseAllPrompts };

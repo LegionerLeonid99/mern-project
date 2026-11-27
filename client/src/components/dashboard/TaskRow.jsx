@@ -25,14 +25,14 @@ import { openTaskOnBoard } from '../../utils/taskLinks';
  * relying on a CSS :last-child rule that could silently stop matching
  * if the markup structure changes later.
  *
- * When a row carries a real taskId + projectId (currently only
- * "Assigned to me"'s real rows — "Mentions"/"Recently viewed" are still
- * hardcoded and have neither), clicking it goes straight to that task on
- * the Kanban board (selects its project and auto-opens its edit modal —
- * see utils/taskLinks.js) instead of the generic #tasksitems/#projects
- * page link.
+ * When a row carries a real taskId + projectId, clicking it goes straight
+ * to that task on the Kanban board (selects its project and auto-opens
+ * its edit modal — see utils/taskLinks.js) instead of the generic
+ * #tasksitems/#projects page link. A mention row also carries a
+ * commentId, which scrolls to and highlights that exact comment once the
+ * task's modal opens, rather than just landing on the task in general.
  */
-export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId }) {
+export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId, commentId }) {
   const isTaskLink = metaLabel !== 'Project' && !!taskId && !!projectId;
   const targetHash = isTaskLink ? '#kanban' : metaLabel === 'Project' ? '#projects' : '#tasksitems';
 
@@ -44,7 +44,7 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
       onClick={(event) => {
         if (!isTaskLink) return;
         event.preventDefault();
-        openTaskOnBoard({ id: taskId, projectId, projectName: metaProject });
+        openTaskOnBoard({ id: taskId, projectId, projectName: metaProject, commentId });
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
@@ -55,7 +55,7 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
           <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {title}
           </p>
-          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {metaLabel}
             {metaProject && <> · {metaProject}</>}
             {dueStatus && (

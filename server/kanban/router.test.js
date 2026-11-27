@@ -4,7 +4,7 @@ const express = require('express');
 const createKanbanRouter = require('./router');
 const { taskFields, deliverableLinks } = require('./validation');
 const mongoose = require('mongoose');
-const { Task } = require('./models');
+const { Task, TaskPromptRecord } = require('./models');
 
 test('legacy task numbers are reserved in creation order and concurrent creates get distinct numbers', async (t) => {
   const Counter = mongoose.models.KanbanTaskCounter;
@@ -75,6 +75,23 @@ test('task validation rejects invalid data and excludes client-controlled fields
   assert.deepEqual(taskFields({ status: 'done' }, true), { status: 'done' });
 });
 
+test('AI tool names are trimmed and both schemas accept custom names', async () => {
+  assert.deepEqual(taskFields({ contextTool: '  Gemini  ' }, true), { contextTool: 'Gemini' });
+  assert.deepEqual(taskFields({ contextTool: null }, true), { contextTool: null });
+  for (const contextTool of [42, 'x'.repeat(81), 'all', 'none', '__proto__']) {
+    assert.throws(() => taskFields({ contextTool }, true), { status: 400 });
+  }
+  const task = new Task({ projectId: 'project-a', title: 'Demo', createdDate: '2026-11-27', contextTool: 'Gemini' });
+  const record = new TaskPromptRecord({
+    projectId: 'project-a',
+    taskId: new mongoose.Types.ObjectId(),
+    authorName: 'Reviewer',
+    briefing: 'Try a second example.',
+    tool: 'Gemini',
+  });
+  await Promise.all([task.validate(), record.validate()]);
+});
+
 test('deliverable URL validation permits web links and rejects executable URLs', () => {
   for (const url of [
     'javascript:alert(1)',
@@ -99,6 +116,7 @@ function models() {
       if (value && typeof value === 'object') {
         if ('$ne' in value) return record[key] !== value.$ne;
         if ('$in' in value) return value.$in.includes(record[key]);
+        if ('$exists' in value) return Object.hasOwn(record, key) === value.$exists;
       }
       return record[key] === value;
     });
@@ -120,7 +138,11 @@ function models() {
       findOne: (query) => lean(records.find((item) => matches(item, query))),
       findOneAndUpdate: async (query, update) => {
         const task = records.find((item) => matches(item, query));
-        if (task) Object.assign(task, update.$set);
+        if (task) {
+          Object.assign(task, update.$set);
+          if (update.$addToSet) task.taskIds = [...new Set([...(task.taskIds ?? []), update.$addToSet.taskIds])];
+          if (update.$pull) task.taskIds = (task.taskIds ?? []).filter((id) => id !== update.$pull.taskIds);
+        }
         return task;
       },
       findOneAndDelete: async (query) => {
@@ -246,6 +268,10 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal(invalidArchive.data.error, 'Archived must be true or false.');
   const suppliedArchiveDate = '2000-01-01T00:00:00.000Z';
   assert.equal((await request('a', taskPath, 'PATCH', { archivedAt: suppliedArchiveDate })).status, 400);
+  const incompleteArchive = await request('a', taskPath, 'PATCH', { archived: true });
+  assert.equal(incompleteArchive.status, 400);
+  assert.equal(incompleteArchive.data.error, 'Only completed tasks can be archived.');
+  assert.equal((await request('a', taskPath, 'PATCH', { status: 'done' })).data.status, 'done');
   const archiveStarted = Date.now();
   const archived = await request('a', taskPath, 'PATCH', {
     archived: true,
@@ -310,7 +336,6 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const milestone = await request('a', '/milestones', 'POST', {
     title: ' Release ',
     projectId: 'b',
-    status: 'complete',
   });
   assert.equal(milestone.status, 201);
   assert.deepEqual(milestone.data, {
@@ -322,9 +347,20 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     status: 'incomplete',
     taskIds: [],
     linkedTasks: [],
+    missingTaskCount: 0,
+    definitionOfDone: '',
+    requiresReview: true,
+    reviewerId: null,
+    reviewerNotes: '',
+    completedAt: null,
+    completedBy: null,
+    achievedTaskIds: [],
+    effectiveReviewer: null,
+    canConfirm: false,
+    canWithdraw: false,
   });
   const milestonePath = `/milestones/${milestone.data._id}`;
-  assert.deepEqual((await request('b', '/milestones')).data, []);
+  assert.deepEqual((await request('b', '/milestones')).data.items, []);
   assert.equal((await request('b', milestonePath, 'PUT', { title: 'Wrong project' })).status, 404);
   assert.equal((await request('b', milestonePath, 'DELETE')).status, 404);
   const milestoneUpdate = await request('a', milestonePath, 'PUT', {
@@ -334,12 +370,276 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   });
   assert.equal(milestoneUpdate.status, 200);
   assert.equal(milestoneUpdate.data.targetDate, '2028-02-29');
-  assert.deepEqual((await request('a', '/milestones')).data, [milestoneUpdate.data]);
+  assert.deepEqual((await request('a', '/milestones')).data.items, [milestoneUpdate.data]);
   assert.equal((await request('a', milestonePath, 'DELETE')).status, 204);
-  assert.deepEqual((await request('a', '/milestones')).data, []);
+  assert.deepEqual((await request('a', '/milestones')).data.items, []);
   assert.equal((await request('a', '/tasks')).data[0]._id, task._id);
+
+  async function milestoneFixture(context, fields = {}) {
+    const response = await request('a', '/milestones', 'POST', {
+      title: 'Review checkpoint',
+      taskIds: [task._id],
+      ...fields,
+    });
+    assert.equal(response.status, 201);
+    context.after(async () => {
+      assert.equal((await request('a', `/milestones/${response.data._id}`, 'DELETE')).status, 204);
+    });
+    return response.data;
+  }
+
+  async function linkedTaskFixture(context, fields) {
+    const linkedTask = await kanbanModels.Task.create({ projectId: alpha, title: 'Linked work', ...fields });
+    context.after(() => kanbanModels.Task.findOneAndDelete({ _id: linkedTask._id }));
+    return linkedTask;
+  }
+
+  const updateMilestone = (item, fields, token) =>
+    request('a', `/milestones/${item._id}`, 'PUT', fields, token);
+  const confirm = (item, token) => updateMilestone(item, { status: 'complete' }, token);
+  const withdraw = (item, token) => updateMilestone(item, { status: 'incomplete' }, token);
+  const readMilestone = async (item) =>
+    (await request('a', '/milestones')).data.items.find(({ _id }) => _id === item._id);
+
+  await t.test('task milestone links are idempotent and scoped to the project', async (context) => {
+    const item = await milestoneFixture(context, { taskIds: [] });
+    const second = await linkedTaskFixture(context, { status: 'todo' });
+    const foreign = await linkedTaskFixture(context, { projectId: beta, status: 'todo' });
+    const pathFor = (taskId) => `/milestones/${item._id}/tasks/${taskId}`;
+    const setLink = (taskId, linked, token) => request('a', pathFor(taskId), 'PATCH', { linked }, token);
+    assert.equal((await setLink(task._id, true, 'observer-test')).status, 403);
+    assert.equal((await setLink(foreign._id, true)).status, 404);
+    assert.equal((await setLink(task._id, 'yes')).status, 400);
+    assert.equal((await setLink(task._id, true)).status, 204);
+    assert.equal((await setLink(task._id, true)).status, 204);
+    assert.equal((await setLink(second._id, true)).status, 204);
+    assert.deepEqual((await readMilestone(item)).taskIds, [task._id, second._id]);
+    assert.equal((await setLink(task._id, false)).status, 204);
+    assert.equal((await setLink(task._id, false)).status, 204);
+    assert.deepEqual((await readMilestone(item)).taskIds, [second._id]);
+    assert.equal((await request('b', pathFor(foreign._id), 'PATCH', { linked: true })).status, 404);
+  });
+
+  await t.test('non-reviewer editor cannot confirm when a reviewer is assigned → 403', async (context) => {
+    const item = await milestoneFixture(context, { requiresReview: false, reviewerId: viewer.email });
+    assert.equal((await confirm(item, 'teammate-test')).status, 403);
+  });
+
+  await t.test('unfinished linked task blocks confirmation → 400', async (context) => {
+    const unfinished = await linkedTaskFixture(context, { status: 'review' });
+    const item = await milestoneFixture(context, { requiresReview: false, taskIds: [task._id, unfinished._id] });
+    assert.equal((await confirm(item)).status, 400);
+  });
+
+  await t.test('editor can confirm without tasks or a reviewer when review is optional', async (context) => {
+    const item = await milestoneFixture(context, { taskIds: [], requiresReview: false });
+    assert.equal(item.canConfirm, true);
+    const response = await confirm(item);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.status, 'complete');
+    assert.deepEqual(response.data.achievedTaskIds, []);
+  });
+
+  await t.test('zero linked tasks does not waive a required reviewer → 403', async (context) => {
+    const item = await milestoneFixture(context, { taskIds: [] });
+    assert.equal(item.canConfirm, false);
+    assert.equal((await confirm(item)).status, 403);
+  });
+
+  await t.test('required review without a reviewer blocks confirmation → 403', async (context) => {
+    const item = await milestoneFixture(context);
+    assert.equal(item.effectiveReviewer, null);
+    assert.equal(item.canConfirm, false);
+    assert.equal((await confirm(item)).status, 403);
+  });
+
+  await t.test('editor can confirm without a reviewer when review is optional and records the snapshot', async (context) => {
+    const item = await milestoneFixture(context, { requiresReview: false });
+    const response = await confirm(item);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.status, 'complete');
+    assert.ok(Number.isFinite(Date.parse(response.data.completedAt)));
+    assert.equal(response.data.completedBy, viewer.email);
+    assert.deepEqual(response.data.achievedTaskIds, [task._id]);
+  });
+
+  await t.test('observer cannot be set as reviewer on creation or edit → 400', async (context) => {
+    const item = await milestoneFixture(context);
+    assert.equal((await request('a', '/milestones', 'POST', {
+      title: item.title, reviewerId: observerMember.email,
+    })).status, 400);
+    assert.equal((await updateMilestone(item, { title: item.title, reviewerId: observerMember.email })).status, 400);
+  });
+
+  await t.test('reviewer removed from the project cannot confirm → 403', async (context) => {
+    const item = await milestoneFixture(context, { reviewerId: otherMember.email });
+    const project = projects[0];
+    const members = project.members;
+    try {
+      project.members = members.filter((member) => member !== otherMember);
+      assert.equal((await readMilestone(item)).effectiveReviewer, null);
+      assert.equal((await confirm(item, 'teammate-test')).status, 403);
+      assert.equal((await confirm(item)).status, 403);
+    } finally {
+      project.members = members;
+    }
+  });
+
+  await t.test('observer can list milestones but every write returns 403', async (context) => {
+    const item = await milestoneFixture(context, { requiresReview: false });
+    const observer = 'observer-test';
+    const list = await request('a', '/milestones', 'GET', undefined, observer);
+    assert.equal(list.status, 200);
+    assert.equal(list.data.items[0]._id, item._id);
+    assert.equal(list.data.items[0].canConfirm, false);
+    assert.equal((await request('a', '/milestones', 'POST', { title: item.title }, observer)).status, 403);
+    assert.equal((await updateMilestone(item, { title: 'Observer edit' }, observer)).status, 403);
+    assert.equal((await confirm(item, observer)).status, 403);
+    assert.equal((await confirm(item)).status, 200);
+    assert.equal((await withdraw(item, observer)).status, 403);
+    assert.equal((await request('a', `/milestones/${item._id}`, 'DELETE', undefined, observer)).status, 403);
+  });
+
+  await t.test('an editor can assign themselves and confirm with reviewer notes', async (context) => {
+    const item = await milestoneFixture(context, { reviewerId: ` ${viewer.email.toUpperCase()} ` });
+    assert.equal(item.reviewerId, viewer.email);
+    assert.equal(item.effectiveReviewer.id, viewer.email);
+    assert.equal(item.canConfirm, true);
+    const list = await request('a', '/milestones');
+    assert.deepEqual(list.data.items, [item]);
+    assert.deepEqual(list.data.reviewers.map(({ id }) => id),
+      [viewer.email, otherMember.email, authorMember.email]);
+    const response = await updateMilestone(item, { status: 'complete', reviewerNotes: 'Verified.' });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.reviewerNotes, 'Verified.');
+    assert.equal(response.data.canWithdraw, true);
+  });
+
+  await t.test('reviewer can withdraw and clear confirmation metadata and notes', async (context) => {
+    const item = await milestoneFixture(context, { reviewerId: viewer.email });
+    assert.equal((await updateMilestone(item, { status: 'complete', reviewerNotes: 'Verified.' })).status, 200);
+    const response = await withdraw(item);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.status, 'incomplete');
+    assert.equal(response.data.completedAt, null);
+    assert.equal(response.data.completedBy, null);
+    assert.deepEqual(response.data.achievedTaskIds, []);
+    assert.equal(response.data.reviewerNotes, '');
+    assert.equal(response.data.canConfirm, true);
+  });
+
+  await t.test('non-reviewer editor cannot withdraw an assigned review → 403', async (context) => {
+    const item = await milestoneFixture(context, { reviewerId: viewer.email });
+    assert.equal((await confirm(item)).status, 200);
+    assert.equal((await withdraw(item, 'teammate-test')).status, 403);
+  });
+
+  await t.test('reviewer downgraded to observer loses confirmation eligibility → 403', async (context) => {
+    const item = await milestoneFixture(context, { reviewerId: otherMember.email });
+    const role = otherMember.role;
+    try {
+      otherMember.role = 'observer';
+      const current = await readMilestone(item);
+      assert.equal(current.effectiveReviewer, null);
+      assert.equal(current.canConfirm, false);
+      assert.equal((await confirm(item, 'teammate-test')).status, 403);
+      assert.equal((await confirm(item)).status, 403);
+    } finally {
+      otherMember.role = role;
+    }
+  });
+
+  await t.test('archived task that is not Done still blocks confirmation → 400', async (context) => {
+    const archived = await linkedTaskFixture(context, { status: 'review', archived: true });
+    const item = await milestoneFixture(context, { requiresReview: false, taskIds: [archived._id] });
+    assert.equal(item.linkedTasks[0].archived, true);
+    assert.equal(item.canConfirm, false);
+    assert.equal((await confirm(item)).status, 400);
+  });
+
+  await t.test('archived Done task counts toward confirmation and exposes its due date and assignee', async (context) => {
+    const archived = await linkedTaskFixture(context, {
+      status: 'done', archived: true, dueDate: '2028-02-29', assigneeUserId: viewer.email,
+    });
+    const item = await milestoneFixture(context, { requiresReview: false, taskIds: [archived._id] });
+    assert.equal(item.linkedTasks[0].dueDate, '2028-02-29');
+    assert.equal(item.linkedTasks[0].assigneeUserId, viewer.email);
+    assert.equal(item.canConfirm, true);
+    assert.equal((await confirm(item)).status, 200);
+  });
+
+  await t.test('deleted link preserves the achieved snapshot and can be cleared by re-saving links', async (context) => {
+    const removed = await linkedTaskFixture(context, { status: 'done' });
+    const item = await milestoneFixture(context, { requiresReview: false, taskIds: [task._id, removed._id] });
+    assert.equal((await confirm(item)).status, 200);
+    await kanbanModels.Task.findOneAndDelete({ _id: removed._id });
+    const current = await readMilestone(item);
+    assert.equal(current.status, 'complete');
+    assert.equal(current.missingTaskCount, 1);
+    assert.deepEqual(current.taskIds, [task._id]);
+    assert.deepEqual(current.achievedTaskIds, [task._id, removed._id]);
+    assert.equal((await withdraw(item)).data.canConfirm, false);
+    assert.equal((await confirm(item)).status, 400);
+    const saved = await updateMilestone(item, { title: item.title, taskIds: current.taskIds });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.missingTaskCount, 0);
+    assert.equal(saved.data.canConfirm, true);
+    assert.equal((await confirm(item)).status, 200);
+  });
+
+  await t.test('legacy milestones retain their status and receive review defaults', async () => {
+    const inserted = await kanbanModels.Milestone.create({
+      projectId: alpha, title: 'Legacy checkpoint', status: 'complete',
+    });
+    try {
+      const item = await readMilestone(inserted);
+      assert.equal(item.status, 'complete');
+      assert.equal(item.requiresReview, true);
+      assert.equal(item.completedAt, null);
+      assert.deepEqual(item.achievedTaskIds, []);
+    } finally {
+      await kanbanModels.Milestone.findOneAndDelete({ _id: inserted._id });
+    }
+  });
+
+  await t.test('creation cannot set confirmation status → 400', async () => {
+    assert.equal((await request('a', '/milestones', 'POST', { title: 'New', status: 'complete' })).status, 400);
+  });
+
+  await t.test('client cannot forge server-generated confirmation fields → 400', async (context) => {
+    const item = await milestoneFixture(context, { requiresReview: false });
+    for (const fields of [{ completedBy: viewer.email }, { achievedTaskIds: [] }, { completedAt: null }]) {
+      assert.equal((await request('a', '/milestones', 'POST', { title: 'New', ...fields })).status, 400);
+      assert.equal((await updateMilestone(item, { status: 'complete', ...fields })).status, 400);
+    }
+  });
+
+  await t.test('confirmation cannot include milestone edits → 400', async (context) => {
+    const item = await milestoneFixture(context, { requiresReview: false });
+    assert.equal((await updateMilestone(item, { status: 'complete', title: 'Edited' })).status, 400);
+  });
+
+  await t.test('reviewer notes over 2000 characters are rejected → 400', async (context) => {
+    const item = await milestoneFixture(context, { requiresReview: false });
+    assert.equal((await updateMilestone(item, { status: 'complete', reviewerNotes: 'x'.repeat(2001) })).status, 400);
+  });
+
+  await t.test('requiresReview must be boolean → 400', async () => {
+    assert.equal((await request('a', '/milestones', 'POST', { title: 'New', requiresReview: 'false' })).status, 400);
+  });
+
+  await t.test('Definition of Done over 1000 characters is rejected → 400', async () => {
+    assert.equal((await request('a', '/milestones', 'POST', { title: 'New', definitionOfDone: 'x'.repeat(1001) })).status, 400);
+  });
+
+  await t.test('an email outside the project cannot be set as reviewer → 400', async () => {
+    assert.equal((await request('a', '/milestones', 'POST', { title: 'New', reviewerId: 'outside@example.com' })).status, 400);
+  });
+
   const createLinkedMilestone = (title) =>
-    request('a', '/milestones', 'POST', { title, taskIds: [task._id, task._id.toUpperCase()] });
+    request('a', '/milestones', 'POST', {
+      title, requiresReview: false, taskIds: [task._id, task._id.toUpperCase()],
+    });
   const firstLink = await createLinkedMilestone('First goal');
   const secondLink = await createLinkedMilestone('Second goal');
   assert.equal(firstLink.status, 201);
@@ -366,29 +666,37 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   );
   const firstPath = `/milestones/${firstLink.data._id}`;
   const completed = await request('a', firstPath, 'PUT', { status: 'complete' });
+  assert.equal(completed.status, 200);
+  assert.ok(Number.isFinite(Date.parse(completed.data.completedAt)));
+  assert.equal(completed.data.completedBy, viewer.email);
+  assert.deepEqual(completed.data.achievedTaskIds, [task._id]);
   assert.equal(completed.data.status, 'complete');
   assert.equal(completed.data.title, 'First goal');
   assert.deepEqual(completed.data.taskIds, [task._id]);
   assert.equal((await request('a', '/tasks')).data[0].status, 'done');
   await request('a', taskPath, 'PATCH', { status: 'review' });
-  const goals = (await request('a', '/milestones')).data;
+  const goals = (await request('a', '/milestones')).data.items;
   assert.deepEqual(goals.map((goal) => goal.linkedTasks[0].status), ['review', 'review']);
   assert.deepEqual(goals.map((goal) => goal.status), ['complete', 'incomplete']);
+  const withdrawn = await request('a', firstPath, 'PUT', { status: 'incomplete' });
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.data.completedAt, null);
+  assert.equal(withdrawn.data.completedBy, null);
+  assert.deepEqual(withdrawn.data.achievedTaskIds, []);
   const unlinked = await request('a', firstPath, 'PUT', {
     title: 'First goal',
-    status: 'incomplete',
     taskIds: [],
   });
   assert.equal(unlinked.data.status, 'incomplete');
   assert.deepEqual(unlinked.data.linkedTasks, []);
-  assert.deepEqual((await request('a', '/milestones')).data[1].taskIds, [task._id]);
+  assert.deepEqual((await request('a', '/milestones')).data.items[1].taskIds, [task._id]);
   assert.equal((await request('a', '/tasks')).data[0]._id, task._id);
   assert.equal(
     (await request('a', firstPath, 'PUT', { title: 'First goal', taskIds: [task._id] })).status,
     200,
   );
   assert.equal((await request('a', `/tasks/${task._id}`, 'DELETE')).status, 204);
-  assert.deepEqual((await request('a', '/milestones')).data.map((goal) => goal.linkedTasks), [[], []]);
+  assert.deepEqual((await request('a', '/milestones')).data.items.map((goal) => goal.linkedTasks), [[], []]);
   assert.deepEqual((await request('a', '/tasks')).data, []);
   assert.equal((await request('a', `/tasks/${task._id}`, 'DELETE')).status, 404);
   async function createAssignedTask(project, title, assigneeUserId, fields = {}, auth = true) {
@@ -484,42 +792,67 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal(observerRecords.data.canCreate, false);
   assert.deepEqual(observerRecords.data.records, []);
   assert.equal((await request(alpha, promptRecordsPath, 'POST', {
-    prompt: 'Observer prompt',
+    briefing: 'Observer briefing',
     outcome: 'worked',
   }, 'observer-test')).status, 403);
   assert.equal((await request(alpha, promptRecordsPath, 'POST', {
-    outcome: 'worked',
-  }, 'author-test')).status, 400);
-  assert.equal((await request(alpha, promptRecordsPath, 'POST', {
-    prompt: 'Missing outcome',
+    briefing: '## Background\n\n## Constraints\n\n## Prompt Used',
   }, 'author-test')).status, 400);
 
+  await t.test('custom AI tool names survive prompt record creation, editing and reloading', async () => {
+    const custom = await request(alpha, promptRecordsPath, 'POST', {
+      briefing: 'Test custom tool persistence.',
+      tool: '  Gemini  ',
+    }, 'author-test');
+    assert.equal(custom.status, 201);
+    assert.equal(custom.data.tool, 'Gemini');
+    const path = `${promptRecordsPath}/${custom.data.id}`;
+    try {
+      const saved = await request(alpha, path, 'PATCH', { tool: 'Gemini Advanced' }, 'author-test');
+      assert.equal(saved.status, 200);
+      const history = await request(alpha, promptRecordsPath, 'GET', undefined, 'author-test');
+      assert.equal(history.data.records[0].tool, 'Gemini Advanced');
+      const taskList = await request(alpha, '/tasks');
+      assert.equal(taskList.data.find(({ _id }) => _id === first._id).contextTool, 'Gemini Advanced');
+      assert.equal((await request(alpha, path, 'PATCH', { tool: 'x'.repeat(81) }, 'author-test')).status, 400);
+      assert.equal((await request(alpha, path, 'PATCH', { tool: 'none' }, 'author-test')).status, 400);
+    } finally {
+      assert.equal((await request(alpha, path, 'DELETE', undefined, 'author-test')).status, 204);
+    }
+  });
+
   const firstPromptRecord = await request(alpha, promptRecordsPath, 'POST', {
-    contextSnapshot: 'Original task context',
+    briefing: '## Background\n\nOriginal task context\n\n## Prompt Used\n\nGenerate an implementation outline.',
     tool: 'ChatGPT',
-    prompt: 'Generate an implementation outline.',
     outcome: 'partly',
     note: 'Needed a second pass.',
   }, 'author-test');
   assert.equal(firstPromptRecord.status, 201);
   assert.equal(firstPromptRecord.data.authorName, authorMember.name);
   assert.equal(firstPromptRecord.data.canEdit, true);
-  assert.equal(firstPromptRecord.data.contextSnapshot, 'Original task context');
+  assert.match(firstPromptRecord.data.briefing, /Original task context/);
+  assert.equal(firstPromptRecord.data.note, 'Needed a second pass.');
+  const duplicatePromptRecord = await request(alpha, promptRecordsPath, 'POST', {
+    briefing: firstPromptRecord.data.briefing,
+    tool: 'ChatGPT',
+    outcome: 'partly',
+    note: 'Needed a second pass.',
+  }, 'author-test');
+  assert.equal(duplicatePromptRecord.status, 200);
+  assert.equal(duplicatePromptRecord.data.id, firstPromptRecord.data.id);
 
   const firstPromptRecordPath = `${promptRecordsPath}/${firstPromptRecord.data.id}`;
-  assert.equal((await request(alpha, firstPromptRecordPath, 'PATCH', {
-    contextSnapshot: 'Changed snapshot',
-  }, 'author-test')).status, 400);
   const editedPromptRecord = await request(alpha, firstPromptRecordPath, 'PATCH', {
+    briefing: '## Background\n\nUpdated context\n\n## Prompt Used\n\nGenerate a smaller implementation outline.',
     tool: 'Claude',
-    prompt: 'Generate a smaller implementation outline.',
     outcome: 'worked',
     note: 'This version was usable.',
   }, 'author-test');
   assert.equal(editedPromptRecord.status, 200);
-  assert.equal(editedPromptRecord.data.contextSnapshot, 'Original task context');
+  assert.match(editedPromptRecord.data.briefing, /Updated context/);
   assert.equal(editedPromptRecord.data.tool, 'Claude');
   assert.equal(editedPromptRecord.data.outcome, 'worked');
+  assert.equal(editedPromptRecord.data.note, 'This version was usable.');
   assert.ok(Date.parse(editedPromptRecord.data.editedAt));
 
   const authorList = await request(alpha, promptRecordsPath, 'GET', undefined, 'author-test');
@@ -527,12 +860,23 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.deepEqual(authorList.data.records.map(({ id }) => id), [firstPromptRecord.data.id]);
   assert.equal((await request(alpha, firstPromptRecordPath, 'DELETE', undefined, 'author-test')).status, 204);
 
-  const ownerDeletesRecord = await request(alpha, promptRecordsPath, 'POST', {
-    contextSnapshot: 'Owner delete snapshot',
+  const imported = await kanbanModels.TaskPromptRecord.create({
+    projectId: alpha,
+    taskId: first._id,
+    authorId: null,
+    authorName: 'Imported from task context',
+    briefing: 'Imported legacy briefing.',
     tool: null,
-    prompt: 'Record for owner deletion.',
+    outcome: null,
+  });
+  const importedPath = `${promptRecordsPath}/${imported._id}`;
+  assert.equal((await request(alpha, importedPath, 'DELETE', undefined, 'author-test')).status, 404);
+  assert.equal((await request(alpha, importedPath, 'DELETE', undefined, true)).status, 204);
+
+  const ownerDeletesRecord = await request(alpha, promptRecordsPath, 'POST', {
+    briefing: 'Record for owner deletion.',
+    tool: null,
     outcome: 'didnt_work',
-    note: '',
   }, 'author-test');
   assert.equal(ownerDeletesRecord.status, 201);
   const ownerList = await request(alpha, promptRecordsPath, 'GET', undefined, true);
@@ -546,9 +890,8 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   )).status, 204);
 
   const cascadedRecord = await request(alpha, promptRecordsPath, 'POST', {
-    contextSnapshot: 'Delete with task',
+    briefing: 'This record should be removed with its task.',
     tool: 'Cursor',
-    prompt: 'This record should be removed with its task.',
     outcome: 'worked',
   }, 'author-test');
   assert.equal(cascadedRecord.status, 201);
