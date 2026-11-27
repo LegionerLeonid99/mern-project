@@ -106,9 +106,21 @@ function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClos
     >
       <form onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy} className="min-w-0 space-y-4">
-          <h2 id={`${id}-heading`}>
-            {confirming ? 'Delete milestone' : milestone ? (canEdit ? 'Edit milestone' : 'View milestone') : 'Add milestone'}
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={`${id}-heading`}>
+              {confirming ? 'Delete milestone' : milestone ? (canEdit ? 'Edit milestone' : 'View milestone') : 'Add milestone'}
+            </h2>
+            {!confirming && (
+              <button
+                type="button"
+                onClick={cancel}
+                aria-label="Close milestone dialog"
+                className="kanban-button kanban-button-square text-2xl leading-none text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
+          </div>
           {confirming ? (
             <p className="break-words text-sm">
               Delete <strong>{milestone.title}</strong> permanently? Project tasks will be kept.

@@ -53,6 +53,29 @@
     opacity: 0.5;
   }
 
+  .kanban-record-card {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .kanban-record-action {
+    min-height: 1.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .kanban-record-action:enabled:hover {
+    color: var(--accent);
+  }
+
+  .kanban-record-action:disabled {
+    opacity: 0.5;
+  }
+
   .kanban-badge {
     display: inline-flex;
     align-items: center;

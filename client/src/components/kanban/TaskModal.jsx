@@ -132,8 +132,7 @@ function TaskComments({ projectId, taskId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const inlineAction =
-    'min-h-6 text-sm font-medium text-[var(--text)] no-underline enabled:hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
+  const inlineAction = 'kanban-record-action';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -336,9 +335,9 @@ function TaskComments({ projectId, taskId }) {
           {data.comments.length > 0 && (
             <ol className="mt-2 space-y-3">
               {data.comments.map((comment) => (
-                <li key={comment.id} className="space-y-3 rounded-md border border-[var(--border)] p-3">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-                    <strong className="text-[var(--text-h)]">{comment.authorName}</strong>
+                <li key={comment.id} className="kanban-record-card rounded-md border border-[var(--border)]">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+                    <strong className="font-medium text-[var(--text-h)]">{comment.authorName}</strong>
                     <time dateTime={comment.createdAt} className="text-[var(--text)]">
                       {readableDate(comment.createdAt)}
                     </time>

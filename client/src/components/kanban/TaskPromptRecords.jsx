@@ -13,7 +13,7 @@ const inputClass = 'kanban-placeholder mt-1 w-full rounded-md border border-[var
 const fieldClass = `${inputClass} kanban-field`;
 const textareaClass = `${inputClass} kanban-large-field py-2`;
 const buttonClass = 'kanban-button kanban-button-bordered kanban-dialog-action';
-const textActionClass = 'min-h-6 text-sm font-medium text-[var(--text)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50';
+const textActionClass = 'kanban-record-action';
 
 function date(value) {
   const parsed = new Date(value);
@@ -193,7 +193,7 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
     {result.status === 'loading' && <p role="status">Loading briefing history…</p>}
     {result.status === 'error' && <p role="alert">{result.message} <button type="button" className={textActionClass} onClick={() => setAttempt((value) => value + 1)}>Retry</button></p>}
     {result.status === 'success' && result.records.length > 0 && <div className="space-y-3"><h4 className="font-normal text-[var(--text-h)]">History</h4>
-      {result.records.map((record) => <article key={record.id} className="rounded-md border border-[var(--border)] p-3">
+      {result.records.map((record) => <article key={record.id} className="kanban-record-card rounded-md border border-[var(--border)]">
         {editingId === record.id ? <div className="space-y-3">
           <label className="block">Briefing<textarea rows={4} value={edit.briefing} onChange={(event) => setEdit((current) => ({ ...current, briefing: event.target.value }))} className={textareaClass} /></label>
           <PromptToolField tool={edit.tool} onChange={(value) => setEdit((current) => ({ ...current, tool: value }))} />
@@ -206,7 +206,7 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
               <span className="font-medium">{recordBriefing(record).split(/\r?\n/).find((line) => !line.trim().startsWith('#') && line.trim()) || 'AI briefing'}</span>
               {' · '}{record.tool || 'No tool'}{' · '}{date(record.createdAt)}
             </summary>
-            <div className="mt-3 space-y-2 whitespace-pre-wrap text-[var(--text)]">
+            <div className="mt-1.5 space-y-2 whitespace-pre-wrap text-[var(--text)]">
               <p><strong>Briefing</strong><br />{recordBriefing(record) || 'No briefing was saved.'}</p>
               <p><strong>Outcome</strong><br />{OUTCOMES.find((item) => item.id === record.outcome)?.label || 'Not recorded'}</p>
               {record.note && <p>{record.note}</p>}
@@ -214,8 +214,8 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
             </div>
           </details>
         )}
-        {record.canEdit && editingId !== record.id && <div className="mt-3 flex gap-3"><button type="button" className={textActionClass} onClick={() => startEdit(record)}>Edit</button><button type="button" className={textActionClass} onClick={() => setDeletingId(record.id)}>Delete</button></div>}
-        {deletingId === record.id && <div className="mt-3 flex items-center gap-3"><span>Delete this record?</span><button type="button" className={textActionClass} onClick={() => remove(record.id)} disabled={pending === `delete-${record.id}`}>Delete</button><button type="button" className={textActionClass} onClick={() => setDeletingId(null)}>Cancel</button></div>}
+        {record.canEdit && editingId !== record.id && <div className="flex gap-3"><button type="button" className={textActionClass} onClick={() => startEdit(record)}>Edit</button><button type="button" className={textActionClass} onClick={() => setDeletingId(record.id)}>Delete</button></div>}
+        {deletingId === record.id && <div className="flex flex-wrap items-center gap-3"><span>Delete this record?</span><button type="button" className={textActionClass} onClick={() => remove(record.id)} disabled={pending === `delete-${record.id}`}>Delete</button><button type="button" className={textActionClass} onClick={() => setDeletingId(null)}>Cancel</button></div>}
       </article>)}
     </div>}
   </section>;
