@@ -1,7 +1,7 @@
 /**
  * server/kanban/validation.js
  * Shared validation constants and functions for Kanban tasks and deliverables.
- * Exports: STAGES, DELIVERABLES, TOOLS, taskFields, deliverableLinks.
+ * Exports: STAGES, DELIVERABLES, taskFields, deliverableLinks.
  * Used by router.js (route handlers) and router.test.js (contract tests).
  * Constants define the canonical enum values; taskFields validates create/update payloads;
  * deliverableLinks validates URL arrays for deliverable groups.
@@ -21,8 +21,13 @@ const STAGE_LABELS = {
 };
 const PRIORITIES = ['low', 'medium', 'high'];
 const DELIVERABLES = ['presentation', 'demo', 'report', 'documentation'];
-const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
+const MAX_TOOL_NAME_LENGTH = 80;
 const PROMPT_OUTCOMES = ['worked', 'partly', 'didnt_work'];
+const BRIEFING_HEADING = /^\s*#{1,6}\s.*$/gm;
+
+function hasRealBriefing(value) {
+  return typeof value === 'string' && value.replace(BRIEFING_HEADING, '').trim().length > 0;
+}
 
 // Helper: throws a 400-status error with the given message.
 function invalid(message) {
@@ -40,6 +45,15 @@ function text(value, name, limit, required = false) {
     );
   }
   return value;
+}
+
+function toolName(value) {
+  if (value == null) return null;
+  const name = text(value, 'AI tool name', MAX_TOOL_NAME_LENGTH).trim();
+  // The Prompt Library reserves these filter values and uses tool names as count keys.
+  if (name === 'all' || name === 'none' || Object.hasOwn(Object.prototype, name) || /[\r\n\t]/.test(name))
+    invalid('Choose a different AI tool name.');
+  return name || null;
 }
 
 // Validates YYYY-MM-DD date string: format regex + real calendar date (rejects Feb 30, etc.).
@@ -63,7 +77,7 @@ function validDate(value) {
  *   - type: enum ['feature','bug'], default 'feature'.
  *   - assigneeUserId: string max 200 or null.
  *   - dueDate: YYYY-MM-DD string or null/empty (validated via validDate).
- *   - contextTool: enum TOOLS or null.
+ *   - contextTool: optional AI tool name or null.
  * Client-controlled fields (projectId, createdDate, contextUpdatedAt, $set, etc.) are EXCLUDED.
  */
 function taskFields(body, partial = false) {
@@ -106,8 +120,7 @@ function taskFields(body, partial = false) {
     result.dueDate = body.dueDate || null;
   }
   if ('contextTool' in body || !partial) {
-    if (body.contextTool && !TOOLS.includes(body.contextTool)) invalid('Invalid AI tool.');
-    result.contextTool = body.contextTool || null;
+    result.contextTool = toolName(body.contextTool);
   }
   if ('archived' in body) {
     if (typeof body.archived !== 'boolean') invalid('Archived must be true or false.');
@@ -154,16 +167,34 @@ function milestoneFields(body, updating = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     invalid('Expected a milestone object.');
   const fields = {};
-  if (updating && 'status' in body) {
+  if (['completedAt', 'completedBy', 'achievedTaskIds'].some((field) => field in body))
+    invalid('Confirmation details are set by the server.');
+  if ('status' in body) {
+    if (!updating) invalid('Confirm a milestone after creating it.');
     if (!['incomplete', 'complete'].includes(body.status)) invalid('Invalid milestone status.');
-    fields.status = body.status;
-    if (Object.keys(body).length === 1) return fields;
+    const confirming = body.status === 'complete';
+    if (Object.keys(body).some((key) => key !== 'status' && !(confirming && key === 'reviewerNotes')))
+      invalid('Save milestone edits separately from confirmation or withdrawal.');
+    return confirming
+      ? { status: body.status, reviewerNotes: text('reviewerNotes' in body ? body.reviewerNotes : '', 'Reviewer notes', 2000) }
+      : { status: body.status };
   }
+  if ('reviewerNotes' in body) invalid('Reviewer notes can only be set when confirming.');
   const title = text(body.title, 'Title', 200, true).trim();
   const description = text(body.description ?? '', 'Description', 10000);
   const targetDate = body.targetDate ?? '';
   if (targetDate !== '' && !validDate(targetDate)) invalid('Enter a valid target date.');
   Object.assign(fields, { title, description, targetDate: targetDate || null });
+  if ('definitionOfDone' in body) fields.definitionOfDone = text(body.definitionOfDone, 'Definition of Done', 1000);
+  if ('requiresReview' in body) {
+    if (typeof body.requiresReview !== 'boolean') invalid('Requires review must be true or false.');
+    fields.requiresReview = body.requiresReview;
+  }
+  if ('reviewerId' in body) {
+    if (body.reviewerId !== null && (typeof body.reviewerId !== 'string' || !body.reviewerId.trim()))
+      invalid('Choose a valid reviewer or leave the reviewer unassigned.');
+    fields.reviewerId = body.reviewerId;
+  }
   if ('taskIds' in body) {
     if (!Array.isArray(body.taskIds) || body.taskIds.some((id) => typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)))
       invalid('Choose valid tasks for this milestone.');
@@ -203,23 +234,19 @@ function commentFields(body, members, previousMentions = []) {
 function promptRecordFields(body, partial = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     invalid('Expected a prompt record object.');
-  if (partial && 'contextSnapshot' in body)
-    invalid('Context snapshot cannot be changed.');
 
   const fields = {};
-  if (!partial) {
-    fields.contextSnapshot = text(body.contextSnapshot ?? '', 'Context snapshot', 50000);
+  if ('briefing' in body || !partial) {
+    const briefing = text(body.briefing, 'Briefing', 50000, true).trim();
+    if (!hasRealBriefing(briefing)) invalid('Enter briefing content, not only template headings.');
+    fields.briefing = briefing;
   }
   if ('tool' in body || !partial) {
-    if (body.tool && !TOOLS.includes(body.tool)) invalid('Invalid AI tool.');
-    fields.tool = body.tool || null;
-  }
-  if ('prompt' in body || !partial) {
-    fields.prompt = text(body.prompt, 'Prompt', 20000, true).trim();
+    fields.tool = toolName(body.tool);
   }
   if ('outcome' in body || !partial) {
-    if (!PROMPT_OUTCOMES.includes(body.outcome)) invalid('Invalid prompt outcome.');
-    fields.outcome = body.outcome;
+    if (body.outcome && !PROMPT_OUTCOMES.includes(body.outcome)) invalid('Invalid prompt outcome.');
+    fields.outcome = body.outcome || null;
   }
   if ('note' in body || !partial) {
     fields.note = text(body.note ?? '', 'Note', 5000).trim();
@@ -233,8 +260,9 @@ module.exports = {
   STAGE_LABELS,
   PRIORITIES,
   DELIVERABLES,
-  TOOLS,
+  MAX_TOOL_NAME_LENGTH,
   PROMPT_OUTCOMES,
+  hasRealBriefing,
   taskFields,
   deliverableLinks,
   milestoneFields,

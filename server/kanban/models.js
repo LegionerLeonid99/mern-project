@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { STAGES, PRIORITIES, DELIVERABLES, TOOLS, PROMPT_OUTCOMES } = require('./validation');
+const { STAGES, PRIORITIES, DELIVERABLES, MAX_TOOL_NAME_LENGTH, PROMPT_OUTCOMES } = require('./validation');
 
 const taskSchema = new mongoose.Schema(
   {
@@ -17,7 +17,7 @@ const taskSchema = new mongoose.Schema(
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },
     context: { type: String, default: '' },
-    contextTool: { type: String, default: null },
+    contextTool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     contextUpdatedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'tasks' },
@@ -122,6 +122,13 @@ const milestoneSchema = new mongoose.Schema(
     targetDate: { type: String, default: null },
     status: { type: String, enum: ['incomplete', 'complete'], default: 'incomplete' },
     taskIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'KanbanTask' }],
+    definitionOfDone: { type: String, maxlength: 1000, default: '' },
+    requiresReview: { type: Boolean, default: true },
+    reviewerId: { type: String, lowercase: true, default: null },
+    reviewerNotes: { type: String, maxlength: 2000, default: '' },
+    completedAt: { type: Date, default: null },
+    completedBy: { type: String, lowercase: true, default: null },
+    achievedTaskIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'KanbanTask' }],
   },
   { timestamps: true, collection: 'milestones' },
 );
@@ -150,12 +157,11 @@ const taskPromptRecordSchema = new mongoose.Schema(
   {
     projectId: { type: String, required: true },
     taskId: { type: mongoose.Schema.Types.ObjectId, required: true },
-    authorId: { type: String, required: true },
+    authorId: { type: String, default: null },
     authorName: { type: String, required: true },
-    contextSnapshot: { type: String, default: '', maxlength: 50000 },
-    tool: { type: String, enum: TOOLS, default: null },
-    prompt: { type: String, required: true, maxlength: 20000 },
-    outcome: { type: String, enum: PROMPT_OUTCOMES, required: true },
+    briefing: { type: String, required: true, maxlength: 50000 },
+    tool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
+    outcome: { type: String, enum: PROMPT_OUTCOMES, default: null },
     note: { type: String, default: '', maxlength: 5000 },
     editedAt: { type: Date, default: null },
   },

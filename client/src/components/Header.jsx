@@ -39,7 +39,7 @@ const pageMeta = {
     prompts: { crumb: "Prompt Library", blurb: "Prompts and AI context saved on this project's tasks." },
     taskarchive: { crumb: "Task Archive", blurb: "Finished tasks hidden from this project's board." },
     allprompts: { crumb: "Prompt Library", blurb: "Prompts saved on the tasks of all your projects." },
-    kanban: { crumb: "Kanban Board", blurb: "Organise tasks across workflow stages." },
+    kanban: { crumb: "Kanban Board", blurb: "Track tasks through each stage." },
     members: { crumb: "Members", blurb: "Manage project members and their roles." },
     memberprofile: { crumb: "Member Profile", blurb: "View member details and assigned tasks." },
     invitations: { crumb: "Invitations", blurb: "Projects that have invited you to collaborate." },
@@ -331,7 +331,10 @@ function Header({ page, currentUserRole }) {
     const [sessionMode, setSessionMode] = useState(() =>
         describeSessionMode({ signedIn: Boolean(getSession()), remembered: isSessionRemembered() })
     );
-    const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(5));
+    const [recentUsers, setRecentUsers] = useState([]);
+    const [activeProjectName, setActiveProjectName] = useState(
+        () => localStorage.getItem("activeProjectName") || ""
+    );
     const [switchingEmail, setSwitchingEmail] = useState("");
     const [switchError, setSwitchError] = useState("");
     const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
@@ -345,6 +348,20 @@ function Header({ page, currentUserRole }) {
     const mobileSearchBtnRef = useRef(null);
     const profileWrapRef = useRef(null);
     const profileBtnRef = useRef(null);
+
+    useEffect(() => {
+        if (page !== "kanban") return undefined;
+        const syncProjectName = () => {
+            setActiveProjectName(localStorage.getItem("activeProjectName") || "");
+        };
+        queueMicrotask(syncProjectName);
+        window.addEventListener("activeprojectchange", syncProjectName);
+        window.addEventListener("storage", syncProjectName);
+        return () => {
+            window.removeEventListener("activeprojectchange", syncProjectName);
+            window.removeEventListener("storage", syncProjectName);
+        };
+    }, [page]);
 
     // Detect when the member profile opens or closes.
     useEffect(() => {
@@ -443,7 +460,9 @@ function Header({ page, currentUserRole }) {
                     ? "Manage project members and their roles."
                     : "View project members and their roles."
             }
-            : pageMeta[page] || pageMeta.home;
+            : page === "kanban"
+                ? { ...pageMeta.kanban, crumb: activeProjectName || "Project" }
+                : pageMeta[page] || pageMeta.home;
 
     useEffect(() => {
         // ⌘K/Ctrl+K mirrors the App-level shortcut policy: on mobile layouts
