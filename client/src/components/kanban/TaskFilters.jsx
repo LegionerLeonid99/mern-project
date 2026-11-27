@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { EMPTY_FILTERS, TASK_PRIORITIES, memberEmail } from '../../utils/kanban.js';
 import { hasTaskFilters } from '../../utils/taskFilters.js';
 
-const control = 'h-9 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-1.5 text-[13px]';
+const control = 'h-9 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-3 py-1.5 text-[13px] sm:h-8 sm:py-1';
 
 function FilterFields({ filters, members, projects, onChange, includeSearch = true }) {
   const scope = projects ? 'project' : 'assignee';
@@ -50,7 +50,7 @@ export default function TaskFilters({ filters, members = [], projects, onChange 
       <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--code-bg)]">
         <div className="flex h-9 items-center gap-3 px-3 py-0">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">Filters</h3>
-          <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded((value) => !value)} className="ml-auto inline-flex min-h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-[var(--text-h)]">
+          <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded((value) => !value)} className="kanban-button ml-auto min-h-8 gap-2 px-2 font-medium text-[var(--text-h)]">
             {expanded ? 'Hide' : 'Edit filters'}
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={expanded ? 'rotate-180' : ''}><path d="m6 9 6 6 6-6" /></svg>
           </button>
@@ -65,7 +65,7 @@ export default function TaskFilters({ filters, members = [], projects, onChange 
       </div>}
       <input aria-label="Search task titles" type="search" placeholder="Search tasks…" value={filters.search} onChange={(event) => onChange({ ...filters, search: event.target.value })} className={`${control} w-full text-[var(--text-h)]`} />
     </section>
-    <fieldset role="search" aria-label="Find tasks" className={`task-filters task-filters-desktop mb-4 hidden min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 disabled:opacity-50 sm:grid ${projects ? '' : 'task-filters-with-priority'}`}>
+    <fieldset role="search" aria-label="Find tasks" className={`task-filters task-filters-desktop mb-4 hidden min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 disabled:opacity-50 sm:grid sm:p-2.5 ${projects ? '' : 'task-filters-with-priority'}`}>
       <FilterFields filters={filters} members={members} projects={projects} onChange={onChange} />
       <button type="button" disabled={!hasTaskFilters(filters)} onClick={() => onChange(EMPTY_FILTERS)} className={`${control} whitespace-nowrap disabled:opacity-40`}>Clear filters</button>
     </fieldset>

@@ -20,7 +20,7 @@ const VIEWS = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'milestones', label: 'Milestones' },
 ];
-const headerButtonClass = 'inline-flex h-8 rounded-md border border-[var(--border-strong)] text-[13px] font-semibold sm:h-9';
+const headerButtonClass = 'kanban-button kanban-button-bordered font-semibold';
 const filledButtonClass = 'kanban-primary kanban-filled-button';
 const MONTH_LABEL = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 const DATE_LABEL = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
@@ -293,7 +293,7 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
             disabled={result.status !== 'success'}
             aria-label="Add milestone"
             title="Add milestone"
-            className={`${headerButtonClass} ${filledButtonClass} inline-flex h-8 w-8 items-center justify-center p-0 disabled:opacity-50 sm:h-9 sm:w-auto sm:px-3`}
+            className={`${headerButtonClass} ${filledButtonClass} kanban-button-square disabled:opacity-50 sm:w-auto sm:px-3`}
           >
             <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             <span className="hidden sm:inline">Add Milestone</span>
@@ -546,7 +546,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   }
 
   const controlClass = `${headerButtonClass} ${filledButtonClass} items-center justify-center hover:opacity-90`;
-  const arrowClass = `${controlClass} w-8 sm:w-9`;
+  const arrowClass = `${controlClass} kanban-button-square sm:w-9`;
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
@@ -577,7 +577,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
             </button>
           </div>
           {onAddTask && (
-            <button type="button" disabled={busy} onClick={() => onAddTask()} aria-label="Add task" title="Add task" className={`${controlClass} h-8 w-8 p-0 disabled:opacity-50 md:hidden`}>
+            <button type="button" disabled={busy} onClick={() => onAddTask()} aria-label="Add task" title="Add task" className={`${controlClass} kanban-button-square disabled:opacity-50 md:hidden`}>
               <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </button>
           )}
@@ -821,7 +821,7 @@ function ViewIcon({ view }) {
 
 function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
   const tabs = useRef([]);
-  const buttonClass = `${headerButtonClass} w-8 items-center justify-center p-0 sm:w-auto sm:px-3.5`;
+  const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-3.5`;
 
   function navigateTabs(event, index) {
     let next;
@@ -987,7 +987,7 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false
         aria-label={compact ? 'Switch project' : undefined}
         title={compact ? 'Switch project' : undefined}
         className={compact
-          ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+          ? 'kanban-button kanban-button-square rounded-full text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
           : `${headerButtonClass} ${filledButtonClass} items-stretch overflow-hidden shadow-2xs transition-opacity hover:opacity-90`}
       >
         {compact ? (

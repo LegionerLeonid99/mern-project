@@ -12,6 +12,27 @@
   --kanban-due-overdue: var(--kanban-red);
 }
 
+@layer components {
+  .kanban-button {
+    display: inline-flex;
+    height: 2rem;
+    align-items: center;
+    border-radius: 0.375rem;
+    font-size: 13px;
+  }
+
+  .kanban-button-bordered {
+    border: 1px solid var(--border-strong);
+  }
+
+  .kanban-button-square {
+    width: 2rem;
+    flex-shrink: 0;
+    justify-content: center;
+    padding: 0;
+  }
+}
+
 :root[data-theme='dark'] :is(.prototype-kanban, .prototype-dialog) {
   --kanban-card-surface: #1c1c1e;
   --kanban-card-hover: #262628;
@@ -228,6 +249,7 @@
 @media (min-width: 640px) {
   .prototype-kanban .task-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
   }
 }
 @media (min-width: 1024px) {

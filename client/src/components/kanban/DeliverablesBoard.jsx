@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { saveDeliverableLink, removeDeliverableLink } from '../../utils/kanban.js';
 
 const iconButton =
-  'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[var(--text)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]';
+  'kanban-button kanban-button-square h-9 w-9 text-[var(--text)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:h-8 sm:w-8';
 
 function ActionIcon({ kind }) {
   return (
@@ -176,7 +176,7 @@ function DeliverableGroup({
   return (
     <section
       aria-labelledby={`deliverable-${group.id}`}
-      className="min-w-0 px-3 py-2"
+      className="min-w-0 px-3 py-2 sm:px-2.5 sm:py-1.5"
     >
       <fieldset
         disabled={busy || pending}
@@ -398,7 +398,7 @@ export default function DeliverablesBoard({
       aria-label="Final Deliverables"
       className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] sm:mb-6"
     >
-      <div className="flex h-9 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 sm:h-auto sm:py-2.5">
+      <div className="flex h-9 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 sm:h-auto sm:py-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">
           Final Deliverables
         </h3>
@@ -436,7 +436,7 @@ export default function DeliverablesBoard({
           onClick={() =>
             setExpanded((value) => !value)
           }
-          className="ml-auto inline-flex min-h-8 items-center gap-2 rounded-md px-2 py-0 text-[13px] font-medium text-[var(--text-h)] sm:min-h-9 sm:px-2.5 sm:py-1.5"
+          className="kanban-button ml-auto min-h-8 gap-2 px-2 py-0 font-medium text-[var(--text-h)] sm:px-2.5 sm:py-1"
         >
           {expanded
             ? 'Hide'

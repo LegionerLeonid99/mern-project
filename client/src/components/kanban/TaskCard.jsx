@@ -63,7 +63,7 @@ export function TaskPriority({ priority }) {
   const option = TASK_PRIORITIES.find(({ id }) => id === priority);
   if (!option) return null;
   return (
-    <span className={`kanban-priority-badge kanban-priority-${option.id} inline-flex shrink-0 items-center rounded-md border p-1 font-mono text-xs/4`}>
+    <span className={`kanban-priority-badge kanban-priority-${option.id} inline-flex shrink-0 items-center rounded-md border p-1 font-mono text-xs/4 sm:p-0.5`}>
       <span className="sr-only">Priority: </span>
       {option.label}
     </span>
@@ -285,7 +285,7 @@ export default function TaskCard({
         draggable={desktopDrag && draggable}
         onDragStart={handleCardDragStart}
         onDragEnd={onDragEnd}
-        className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-3"
+        className="kanban-task-card-body relative grid gap-2 px-4 pb-2 pt-3 sm:gap-1.5 sm:px-3 sm:pb-1.5 sm:pt-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs tabular-nums text-[var(--text)]">
@@ -295,7 +295,7 @@ export default function TaskCard({
             <TaskPriority priority={task.priority} />
             <div className="flex shrink-0 items-center gap-0.5">
               <span
-                className={`inline-flex shrink-0 rounded-md border p-1 ${
+                className={`inline-flex shrink-0 rounded-md border p-1 sm:p-0.5 ${
                   task.type === 'bug'
                     ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
                     : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
@@ -328,7 +328,7 @@ export default function TaskCard({
           </div>
         </div>
         <h4 className="text-sm font-semibold leading-snug">{task.title}</h4>
-        <p className="text-sm leading-relaxed text-[var(--text)]">{task.description}</p>
+        <p className="text-sm leading-relaxed text-[var(--text)] sm:leading-normal">{task.description}</p>
         {(assignmentOnly || readOnly) && (
           <div className="flex flex-wrap items-center gap-2">
             {assignmentOnly && (
@@ -344,7 +344,7 @@ export default function TaskCard({
           </div>
         )}
         {showDeadlineBadges && (
-          <span className="kanban-deadline-label inline-flex w-fit max-w-full items-center rounded-md border p-1 font-mono text-xs">
+          <span className="kanban-deadline-label inline-flex w-fit max-w-full items-center rounded-md border p-1 font-mono text-xs sm:p-0.5">
             {dateLabel}
           </span>
         )}
@@ -366,14 +366,14 @@ export default function TaskCard({
           <span className="sr-only">{actionLabel}</span>
         </button>
       </div>
-      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] border-t border-[var(--border)]">
+      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] border-t border-[var(--border)] sm:grid-cols-[3rem_minmax(0,1fr)]">
         <button
           type="button"
           disabled={copyStatus?.pending}
           onClick={copyContext}
           aria-label={`Copy context for ${task.title}`}
           title="Copy context"
-          className="flex h-11 w-full items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
+          className="flex h-11 w-full items-center justify-center rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50 sm:h-9"
         >
           <svg
             aria-hidden="true"
