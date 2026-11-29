@@ -446,7 +446,7 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
   const updated = await kanbanModels.Task.findOneAndUpdate(
     query,
     { $set: changedFields },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   ).lean();
 
   if (!updated) {

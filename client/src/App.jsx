@@ -145,19 +145,40 @@ function App() {
     let controller = null
     const syncCodeStatus = () => {
       if (controller) controller.abort()
+      const current = getPreferences()
+      if (!getSession()?.token) {
+        if (current.viceUnlocked || current.viceReward || current.theme === 'vice') {
+          savePreferences({
+            viceUnlocked: false,
+            viceReward: null,
+            ...(current.theme === 'vice' ? { theme: 'system' } : {}),
+          })
+        }
+        return
+      }
       const activeController = new AbortController()
       controller = activeController
       fetchCodeStatus(getCodeSessionId(), { signal: activeController.signal }).then((res) => {
-        if (activeController.signal.aborted || !res?.ok || !res.viceModeUnlocked) return
-        const current = getPreferences()
+        if (activeController.signal.aborted || !res?.ok) return
+        const latest = getPreferences()
+        if (!res.viceModeUnlocked) {
+          if (latest.viceUnlocked || latest.viceReward || latest.theme === 'vice') {
+            savePreferences({
+              viceUnlocked: false,
+              viceReward: null,
+              ...(latest.theme === 'vice' ? { theme: 'system' } : {}),
+            })
+          }
+          return
+        }
         const serverReward = Array.isArray(res.rewards) && res.rewards.length > 0 ? res.rewards[0] : null
-        if (!current.viceUnlocked) {
+        if (!latest.viceUnlocked) {
           savePreferences({
             viceUnlocked: true,
             viceReward: serverReward,
-            ...(res.activeTheme === 'vice-mode' && current.theme === 'system' ? { theme: 'vice' } : {}),
+            ...(res.activeTheme === 'vice-mode' && latest.theme === 'system' ? { theme: 'vice' } : {}),
           })
-        } else if (!current.viceReward && serverReward) {
+        } else if (!latest.viceReward && serverReward) {
           savePreferences({ viceReward: serverReward })
         }
       })

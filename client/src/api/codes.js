@@ -1,6 +1,10 @@
-import { API_BASE, authHeaders, getBrowserId } from './auth.js';
+import { API_BASE, authHeaders, getBrowserId, getSession } from './auth.js';
 
 export function getCodeSessionId() {
+  const userId = getSession()?.user?.id || getSession()?.user?._id;
+  if (userId) {
+    return `user:${userId}`;
+  }
   return getBrowserId();
 }
 

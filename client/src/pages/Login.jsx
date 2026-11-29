@@ -36,6 +36,7 @@ import {
     verifyAndSwitchAccount,
 } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
 import { initialsFor } from "../utils/assignees";
 import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
@@ -137,6 +138,11 @@ function readEmailFromHash() {
     return new URLSearchParams(query).get("email") || "";
 }
 
+function readSwitchFromHash() {
+    const query = window.location.hash.split("?")[1] || "";
+    return new URLSearchParams(query).get("switch") === "1";
+}
+
 /**
  * Login page component.
  * - Checks for an existing session via `getSession()` (reads JWT from localStorage/sessionStorage).
@@ -152,11 +158,15 @@ function Login() {
     // Check for existing session or prefilled ?email=... switch-account target on initial render.
     const existingSession = getSession(); // a saved session keeps you signed in
     const initialPrefillEmail = readEmailFromHash();
-    const [email, setEmail] = useState(initialPrefillEmail || existingSession?.user?.email || "");
+    const initialSwitchAccount = readSwitchFromHash();
+    const [email, setEmail] = useState(
+        initialSwitchAccount ? "" : (initialPrefillEmail || existingSession?.user?.email || "")
+    );
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
+    const [sessionConflict, setSessionConflict] = useState(null);
     const toastIdRef = useRef(1);
     // Initial toast: surface OAuth error or ?email= switch prompt if present; otherwise stay hidden.
     const [toast, setToast] = useState(() => {
@@ -178,8 +188,10 @@ function Login() {
     const [providers, setProviders] = useState(null);
     const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(3));
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
+    const emailInputRef = useRef(null); // ref to focus email input when switching to a different account
     const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
     const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
+    const hasSwitchRef = useRef(initialSwitchAccount);
     const [prefs, updatePrefs] = usePreferences();
     const theme = resolveEffectiveTheme(prefs.theme);
 
@@ -190,13 +202,19 @@ function Login() {
         return () => clearTimeout(timer);
     }, [toast]);
 
-    // Clear OAuth error / email query params from hash on mount so they don't persist on refresh,
-    // and focus the password input immediately when routed via #login?email=...
+    // Clear OAuth error / email / switch query params from hash on mount so they don't persist on refresh,
+    // and focus the appropriate input when routed via #login?email=... or #login?switch=1.
     useEffect(() => {
-        if (window.location.hash.includes("oauthError=") || window.location.hash.includes("email=")) {
+        if (
+            window.location.hash.includes("oauthError=") ||
+            window.location.hash.includes("email=") ||
+            window.location.hash.includes("switch=")
+        ) {
             window.history.replaceState(null, "", "#login");
         }
-        if (hasPrefillEmailRef.current) {
+        if (hasSwitchRef.current) {
+            emailInputRef.current?.focus();
+        } else if (hasPrefillEmailRef.current) {
             passwordInputRef.current?.focus();
         }
     }, []);
@@ -252,16 +270,33 @@ function Login() {
         e.preventDefault();
         setBusy(true);
         setToast(null);
+        setSessionConflict(null);
         try {
             const { user, token } = await signIn({ email: email.trim(), password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
             showToast(`Signed in as ${user.name}. Opening home…`, "success");
             window.location.assign("#home");
         } catch (error) {
+            if (error?.status === 409) {
+                setSessionConflict({
+                    identifier: email.trim(),
+                    message:
+                        error.message ||
+                        "This account is already signed in on another browser. Please log out from that browser first.",
+                });
+            }
             showToast(error.message || "Sign-in failed. Please try again.", "error");
         } finally {
             setBusy(false);
         }
+    };
+
+    const handleUseDifferentAccount = () => {
+        setSessionConflict(null);
+        setEmail("");
+        setPassword("");
+        setToast(null);
+        emailInputRef.current?.focus();
     };
 
     const logoHref = getSession()?.token ? "#home" : "#login";
@@ -340,7 +375,11 @@ function Login() {
                     onClick={handleLogoClick}
                     className="flex min-h-9 w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
-                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                    <img
+                        src={theme === "vice" ? kardexViceLogo : kardexLogo}
+                        alt=""
+                        className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                    />
                     <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                 </a>
 
@@ -390,9 +429,14 @@ function Login() {
                         onClick={handleLogoClick}
                         className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
-                        <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                        <img
+                            src={theme === "vice" ? kardexViceLogo : kardexLogo}
+                            alt=""
+                            className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                        />
                         <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                     </a>
+                    {theme !== "vice" && (
                     <button
                         type="button"
                         onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
@@ -410,6 +454,7 @@ function Login() {
                             </svg>
                         )}
                     </button>
+                    )}
                 </div>
 
                 {/* Compact greeting block. */}
@@ -440,6 +485,7 @@ function Login() {
                                 (acct) => acct.user?.email?.toLowerCase() === user.email.toLowerCase()
                             );
                             const handleRecentClick = async () => {
+                                setSessionConflict(null);
                                 if (!isSavedSession) {
                                     setEmail(user.email);
                                     showToast(`Selected ${user.name}. Enter your password to sign in.`, "info");
@@ -553,6 +599,26 @@ function Login() {
                 {/* ---- Section: Separate slim sign-in form card ---- */}
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
                     <h2 className="sr-only">Sign in with email or username</h2>
+                    {sessionConflict && (
+                        <div
+                            role="alert"
+                            className="mb-4 flex flex-col gap-2.5 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-3.5 text-sm text-[var(--text-h)]"
+                        >
+                            <p className="m-0 font-medium">{sessionConflict.message}</p>
+                            <p className="m-0 text-xs text-[var(--text)]">
+                                You can sign in with a different account below.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handleUseDifferentAccount}
+                                    className="inline-flex min-h-9 items-center justify-center rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    Sign in with a different account
+                                </button>
+                            </div>
+                        </div>
+                    )}
                     <form onSubmit={submitSignIn} className="flex flex-col gap-3.5">
                         <div>
                             <label
@@ -563,9 +629,16 @@ function Login() {
                             </label>
                             <input
                                 id="login-email"
+                                ref={emailInputRef}
                                 type="text"
                                 value={email}
-                                onChange={(e) => setEmail(e.target.value)}
+                                onChange={(e) => {
+                                    const next = e.target.value;
+                                    setEmail(next);
+                                    if (sessionConflict && next.trim() !== sessionConflict.identifier) {
+                                        setSessionConflict(null);
+                                    }
+                                }}
                                 autoComplete="username"
                                 required
                                 className={inputClass}

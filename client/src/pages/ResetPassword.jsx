@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSession, resetPassword } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
 import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
@@ -169,7 +170,11 @@ function ResetPassword() {
           href={getSession()?.token ? "#home" : "#login"}
           className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+          <img
+            src={theme === "vice" ? kardexViceLogo : kardexLogo}
+            alt=""
+            className="h-6 w-6 shrink-0 rounded-sm object-cover"
+          />
           <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
         </a>
         <button

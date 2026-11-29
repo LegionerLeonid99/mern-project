@@ -271,7 +271,7 @@ function createKanbanRouter({
     const task = await Task.findOneAndUpdate(
       query,
       { $set: fields },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!task) return res.status(404).json({ error: 'Task no longer exists.' });
 
@@ -364,7 +364,7 @@ function createKanbanRouter({
       const comment = await TaskComment.findOneAndUpdate(
         query,
         { $set: { ...fields, editedAt: new Date() } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
       if (!comment) return res.status(404).json({ error: 'Editable comment not found.' });
       res.json(commentResponse(comment, req.user));
@@ -480,7 +480,7 @@ function createKanbanRouter({
         contextTool: latest?.tool || null,
         contextUpdatedAt: latest ? (latest.updatedAt || latest.createdAt || new Date()) : null,
       } },
-      { new: false, runValidators: true },
+      { returnDocument: 'before', runValidators: true },
     );
     return latest;
   }
@@ -522,7 +522,7 @@ function createKanbanRouter({
       const record = await TaskPromptRecord.findOneAndUpdate(
         editablePromptRecordQuery(req),
         { $set: { ...fields, editedAt: new Date() } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
       if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
       await syncTaskPromptMirror(req.promptRecordScope);
@@ -668,7 +668,7 @@ function createKanbanRouter({
     const task = await Task.findOneAndUpdate(
       updateQuery,
       { $set: changedFields },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
 
     if (!task) {
@@ -756,7 +756,7 @@ function createKanbanRouter({
     const group = await Deliverable.findOneAndUpdate(
       query,
       { $set: { links } },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+      { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
     );
     res.json(group);
   });
@@ -900,7 +900,7 @@ function createKanbanRouter({
     const milestone = await Milestone.findOneAndUpdate(
       { ...query, status: previous.status, updatedAt: previous.updatedAt ?? { $exists: false } },
       { $set: fields },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!milestone) return res.status(409).json({ error: 'This milestone changed. Refresh and try again.' });
     const record = milestone.toObject?.() ?? milestone;
@@ -919,7 +919,7 @@ function createKanbanRouter({
     const milestone = await Milestone.findOneAndUpdate(
       { projectId, _id: milestoneId },
       linked ? { $addToSet: { taskIds: taskId } } : { $pull: { taskIds: taskId } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
     res.status(204).end();

@@ -195,7 +195,7 @@ router.post('/login', requireDbReady, async (req, res) => {
         lastLoginAt: now,
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!updatedUser) {
     throw httpError(409, OTHER_BROWSER_ERROR);
@@ -340,7 +340,7 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
         activeSessionRemembered: false,
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!updatedUser) {
     throw httpError(400, 'That reset link is not valid or has expired.');
@@ -417,7 +417,7 @@ router.post('/oauth/exchange', requireDbReady, async (req, res) => {
         lastLoginAt: now,
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!updatedUser) {
     throw httpError(409, OTHER_BROWSER_ERROR);

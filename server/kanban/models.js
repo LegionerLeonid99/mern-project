@@ -95,7 +95,7 @@ taskSchema.pre('save', async function assignTaskNumber() {
     const counter = await TaskCounter.findOneAndUpdate(
       { _id: this.projectId, backfill: { $exists: false } },
       { $inc: { lastNumber: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (counter) {
       this.taskNumber = counter.lastNumber;

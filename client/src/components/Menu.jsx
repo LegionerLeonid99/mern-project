@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
 import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
 import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
 import { API_BASE, authHeaders, fetchMe, getSession, logout } from "../api/auth";
@@ -645,7 +646,11 @@ function Menu() {
                         className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${effectiveCollapsed ? "w-full justify-center" : "min-w-0 flex-1"
                             }`}
                     >
-                        <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                        <img
+                            src={effectiveTheme === "vice" ? kardexViceLogo : kardexLogo}
+                            alt=""
+                            className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                        />
                         {!effectiveCollapsed && (
                             <span className="flex min-w-0 items-center gap-1.5">
                                 <span
@@ -968,31 +973,33 @@ function Menu() {
                         {effectiveCollapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
                     </a>
 
-                    <button
-                        type="button"
-                        onClick={toggleTheme}
-                        title={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
-                        aria-label={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
-                        className={rowClass(false)}
-                    >
-                        {isDarkLikeTheme(effectiveTheme) ? (
-                            <svg {...iconProps} aria-hidden="true">
-                                <circle cx="12" cy="12" r="4" />
-                                <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
-                            </svg>
-                        ) : (
-                            <svg {...iconProps} aria-hidden="true">
-                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                            </svg>
-                        )}
-                        {effectiveCollapsed ? (
-                            <span className="sr-only">{isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme"}</span>
-                        ) : isDarkLikeTheme(effectiveTheme) ? (
-                            "Light theme"
-                        ) : (
-                            "Dark theme"
-                        )}
-                    </button>
+                    {effectiveTheme !== "vice" && (
+                        <button
+                            type="button"
+                            onClick={toggleTheme}
+                            title={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
+                            aria-label={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
+                            className={rowClass(false)}
+                        >
+                            {isDarkLikeTheme(effectiveTheme) ? (
+                                <svg {...iconProps} aria-hidden="true">
+                                    <circle cx="12" cy="12" r="4" />
+                                    <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                                </svg>
+                            ) : (
+                                <svg {...iconProps} aria-hidden="true">
+                                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                                </svg>
+                            )}
+                            {effectiveCollapsed ? (
+                                <span className="sr-only">{isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme"}</span>
+                            ) : isDarkLikeTheme(effectiveTheme) ? (
+                                "Light theme"
+                            ) : (
+                                "Dark theme"
+                            )}
+                        </button>
+                    )}
                 </div>
             </aside>
             {showCreateProject && (

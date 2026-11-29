@@ -177,11 +177,21 @@ function createCodeRouter({
         });
       }
 
-      let state = await UserStateModel.findOne({ sessionId }).lean();
-      if (!state && req.user?._id) {
-        state = await UserStateModel.findOne({
-          userId: String(req.user._id),
-        }).lean();
+      const authUserId = req.user?._id ? String(req.user._id) : null;
+      let state = null;
+      if (authUserId) {
+        state = await UserStateModel.findOne({ userId: authUserId }).lean();
+        if (!state) {
+          const bySession = await UserStateModel.findOne({ sessionId }).lean();
+          if (bySession && (!bySession.userId || String(bySession.userId) === authUserId)) {
+            state = bySession;
+          }
+        }
+      } else {
+        const bySession = await UserStateModel.findOne({ sessionId }).lean();
+        if (bySession && !bySession.userId) {
+          state = bySession;
+        }
       }
 
       const unlockedThemes = Array.isArray(state?.unlockedThemes)

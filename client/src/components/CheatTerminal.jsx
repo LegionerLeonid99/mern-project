@@ -121,87 +121,89 @@ function CheatTerminal({ prefs, onUnlocked, onSelectTheme }) {
                     </span>
                 </div>
 
-                <form onSubmit={handleSubmit} noValidate className="space-y-3">
-                    <label
-                        htmlFor={inputId}
-                        className="block font-mono text-xs font-semibold tracking-wider uppercase text-cream/90"
-                    >
-                        Secret code
-                    </label>
-
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
-                        <div
-                            key={shakeNonce}
-                            className={`flex min-h-11 flex-1 items-center gap-2 rounded-lg border bg-[#090A16] px-3.5 transition-all ${
-                                errorMsg
-                                    ? "vice-shake border-sunset-coral ring-2 ring-sunset-coral/35"
-                                    : "border-sunset-orchid/60 focus-within:border-sunset-coral focus-within:ring-2 focus-within:ring-sunset-coral/35"
-                            }`}
+                {!isUnlocked && (
+                    <form onSubmit={handleSubmit} noValidate className="space-y-3">
+                        <label
+                            htmlFor={inputId}
+                            className="block font-mono text-xs font-semibold tracking-wider uppercase text-cream/90"
                         >
-                            <span
-                                aria-hidden="true"
-                                className="flex select-none items-center gap-1.5 font-mono text-sm font-bold text-sunset-coral"
+                            Secret code
+                        </label>
+
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
+                            <div
+                                key={shakeNonce}
+                                className={`flex min-h-11 flex-1 items-center gap-2 rounded-lg border bg-[#090A16] px-3.5 transition-all ${
+                                    errorMsg
+                                        ? "vice-shake border-sunset-coral ring-2 ring-sunset-coral/35"
+                                        : "border-sunset-orchid/60 focus-within:border-sunset-coral focus-within:ring-2 focus-within:ring-sunset-coral/35"
+                                }`}
                             >
-                                <span>&gt;</span>
-                                {!focused && !codeInput && (
-                                    <span className="vice-terminal-caret pointer-events-none shrink-0" />
-                                )}
-                            </span>
-                            <div className="relative flex min-w-0 flex-1 items-center">
-                                <input
-                                    id={inputId}
-                                    type="text"
-                                    value={codeInput}
-                                    onFocus={() => setFocused(true)}
-                                    onBlur={() => setFocused(false)}
-                                    onChange={(e) => {
-                                        setCodeInput(e.target.value.toUpperCase());
-                                        if (errorMsg) setErrorMsg("");
-                                    }}
-                                    placeholder="ENTER CHEAT CODE"
-                                    autoComplete="off"
-                                    spellCheck={false}
-                                    maxLength={32}
-                                    disabled={submitting}
-                                    aria-invalid={errorMsg ? "true" : undefined}
-                                    aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
-                                    className="w-full bg-transparent py-2 font-mono text-sm font-bold tracking-[0.22em] uppercase text-cream caret-sunset-coral placeholder:tracking-normal placeholder:font-normal placeholder:text-cream/40 focus:outline-none"
-                                />
+                                <span
+                                    aria-hidden="true"
+                                    className="flex select-none items-center gap-1.5 font-mono text-sm font-bold text-sunset-coral"
+                                >
+                                    <span>&gt;</span>
+                                    {!focused && !codeInput && (
+                                        <span className="vice-terminal-caret pointer-events-none shrink-0" />
+                                    )}
+                                </span>
+                                <div className="relative flex min-w-0 flex-1 items-center">
+                                    <input
+                                        id={inputId}
+                                        type="text"
+                                        value={codeInput}
+                                        onFocus={() => setFocused(true)}
+                                        onBlur={() => setFocused(false)}
+                                        onChange={(e) => {
+                                            setCodeInput(e.target.value.toUpperCase());
+                                            if (errorMsg) setErrorMsg("");
+                                        }}
+                                        placeholder="ENTER CHEAT CODE"
+                                        autoComplete="off"
+                                        spellCheck={false}
+                                        maxLength={32}
+                                        disabled={submitting}
+                                        aria-invalid={errorMsg ? "true" : undefined}
+                                        aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
+                                        className="w-full bg-transparent py-2 font-mono text-sm font-bold tracking-[0.22em] uppercase text-cream caret-sunset-coral placeholder:tracking-normal placeholder:font-normal placeholder:text-cream/40 focus:outline-none"
+                                    />
+                                </div>
                             </div>
+
+                            <button
+                                type="submit"
+                                disabled={submitting}
+                                className={`no-press-scale inline-flex min-h-11 shrink-0 -skew-x-12 items-center justify-center rounded-md border border-sunset-amber/70 bg-gradient-to-r from-sunset-coral to-sunset-tangerine px-6 py-2 text-xs font-black tracking-widest uppercase text-twilight-950 shadow-[0_0_16px_rgba(247,102,133,0.35)] transition-all hover:brightness-110 active:scale-[0.975] disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
+                            >
+                                <span className="skew-x-12">
+                                    {submitting ? "CHECKING..." : "REDEEM"}
+                                </span>
+                            </button>
                         </div>
 
-                        <button
-                            type="submit"
-                            disabled={submitting}
-                            className={`no-press-scale inline-flex min-h-11 shrink-0 -skew-x-12 items-center justify-center rounded-md border border-sunset-amber/70 bg-gradient-to-r from-sunset-coral to-sunset-tangerine px-6 py-2 text-xs font-black tracking-widest uppercase text-twilight-950 shadow-[0_0_16px_rgba(247,102,133,0.35)] transition-all hover:brightness-110 active:scale-[0.975] disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
-                        >
-                            <span className="skew-x-12">
-                                {submitting ? "CHECKING..." : "REDEEM"}
-                            </span>
-                        </button>
-                    </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p id={hintId} className="font-mono text-[11px] text-cream/70">
+                                Inputs are validated case-insensitively and synced to your workspace session.
+                            </p>
+                            {isGtaPreview && !errorMsg && (
+                                <span className="font-mono text-[11px] font-semibold text-sunset-amber">
+                                    SIGNAL DETECTED — PRESS REDEEM
+                                </span>
+                            )}
+                        </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p id={hintId} className="font-mono text-[11px] text-cream/70">
-                            Inputs are validated case-insensitively and synced to your workspace session.
-                        </p>
-                        {isGtaPreview && !errorMsg && (
-                            <span className="font-mono text-[11px] font-semibold text-sunset-amber">
-                                SIGNAL DETECTED — PRESS REDEEM
-                            </span>
+                        {errorMsg && (
+                            <p
+                                id={errorId}
+                                role="alert"
+                                className="rounded-md border border-sunset-coral/60 bg-sunset-coral/15 px-3 py-2 font-mono text-xs font-bold tracking-wider uppercase text-sunset-coral"
+                            >
+                                {errorMsg}
+                            </p>
                         )}
-                    </div>
-
-                    {errorMsg && (
-                        <p
-                            id={errorId}
-                            role="alert"
-                            className="rounded-md border border-sunset-coral/60 bg-sunset-coral/15 px-3 py-2 font-mono text-xs font-bold tracking-wider uppercase text-sunset-coral"
-                        >
-                            {errorMsg}
-                        </p>
-                    )}
-                </form>
+                    </form>
+                )}
 
                 {isUnlocked && (
                     <div className="mt-5 overflow-hidden rounded-lg border border-sunset-coral/50 bg-twilight-900">

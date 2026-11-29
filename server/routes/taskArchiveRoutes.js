@@ -55,7 +55,7 @@ function createTaskArchiveRouter({ ProjectModel, TaskModel } = {}) {
     const task = await Task.findOneAndUpdate(
       { _id: req.params.taskId, projectId: String(project._id), archived: true },
       { $set: { archived: false, archivedAt: null } },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
     if (!task) throw httpError(404, 'Archived task not found in this project.');
     res.json({ ok: true, data: { taskId: String(task._id) } });
