@@ -14,6 +14,7 @@ import { usePreferences } from '../utils/preferences.js';
 import { recordProjectVisit } from '../utils/recentProjects.js';
 import { recordView } from '../utils/recentViews.js';
 import useDialog from '../utils/useKanbanDialog.js';
+import { notify } from '../utils/toasts.js';
 
 const VIEWS = [
   { id: 'board', label: 'Kanban Board' },
@@ -465,8 +466,10 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
       items: id ? current.items.map((item) => item._id === id ? saved : item) : [...current.items, saved],
     }));
     setAttempt((value) => value + 1);
-    setNotice(fields.status === 'complete' ? 'Milestone achieved.' :
-      fields.status === 'incomplete' ? 'Milestone reopened.' : id ? 'Milestone updated.' : 'Milestone created.');
+    const milestoneNotice = fields.status === 'complete' ? 'Milestone achieved.' :
+      fields.status === 'incomplete' ? 'Milestone reopened.' : id ? 'Milestone updated.' : 'Milestone created.';
+    setNotice(milestoneNotice);
+    notify(milestoneNotice);
   }
 
   async function deleteMilestone(id) {
@@ -474,6 +477,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
     setResult((current) => ({ ...current, items: current.items.filter((item) => item._id !== id) }));
     setAttempt((value) => value + 1);
     setNotice('Milestone deleted.');
+    notify('Milestone deleted.');
   }
 
   const buttonClass = `${headerButtonClass} items-center px-2.5`;
@@ -1118,6 +1122,7 @@ export function PersonalCalendar() {
       }));
       setEditing(null);
       setNotice('Task updated.');
+      notify('Task updated.');
       window.dispatchEvent(new Event('taskschange'));
     } catch (error) {
       if (error.status === 401) window.location.replace('#login');
@@ -1827,12 +1832,15 @@ function ProjectKanban({
       (task) => {
         updateSavedTask(task);
 
+        const savedMessage = previous
+          ? 'Task saved.'
+          : 'Task created.';
+
         setFeedback({
           taskId: task.id,
-          message: previous
-            ? 'Task saved.'
-            : 'Task created.',
+          message: savedMessage,
         });
+        notify(savedMessage);
 
         setEditing(null);
         window.dispatchEvent(new Event('taskschange'));
@@ -1862,6 +1870,7 @@ function ProjectKanban({
         message:
           'You do not have permission to move this task.',
       });
+      notify('You do not have permission to move this task.', 'error');
 
       return;
     }
@@ -1878,14 +1887,17 @@ function ProjectKanban({
             ),
           }));
 
+          const movedMessage = `Moved to ${
+            STAGES.find(
+              (stage) => stage.id === task.status
+            )?.label || task.status
+          }.`;
+
           setFeedback({
             taskId: id,
-            message: `Moved to ${
-              STAGES.find(
-                (stage) => stage.id === task.status
-              )?.label || task.status
-            }.`,
+            message: movedMessage,
           });
+          notify(movedMessage);
 
           window.dispatchEvent(
             new Event('taskschange')
@@ -1901,15 +1913,18 @@ function ProjectKanban({
       await request;
     } catch (error) {
       if (active.current) {
+        const moveFailure = `${error.message} Task remains in ${
+          STAGES.find(
+            (stage) => stage.id === previous.status
+          )?.label || previous.status
+        }. Drag again to retry.`;
+
         setFeedback({
           taskId: id,
           error: true,
-          message: `${error.message} Task remains in ${
-            STAGES.find(
-              (stage) => stage.id === previous.status
-            )?.label || previous.status
-          }. Drag again to retry.`,
+          message: moveFailure,
         });
+        notify(moveFailure, 'error');
       }
     }
   }
@@ -1921,6 +1936,7 @@ function ProjectKanban({
         error: true,
         message: 'You do not have permission to assign tasks.',
       });
+      notify('You do not have permission to assign tasks.', 'error');
       return;
     }
     try {
@@ -1933,6 +1949,7 @@ function ProjectKanban({
             tasks: current.tasks.map((item) => (item.id === id ? task : item)),
           }));
           setFeedback({ taskId: id, message: 'Assignee updated.' });
+          notify('Assignee updated.');
           window.dispatchEvent(new Event('taskschange'));
           if (hadFocus) {
             requestAnimationFrame(() => {
@@ -1945,6 +1962,7 @@ function ProjectKanban({
       );
     } catch (error) {
       if (active.current) setFeedback({ taskId: id, error: true, message: error.message });
+      notify(error.message, 'error');
     }
   }
 
@@ -1985,6 +2003,7 @@ function ProjectKanban({
     }));
     setEditing(null);
     setFeedback({ taskId: null, message });
+    notify(message);
     window.dispatchEvent(new Event('taskschange'));
   }
   function saveDeliverable(group) {
@@ -2014,8 +2033,12 @@ function ProjectKanban({
               : anchor
           ),
         }));
+        notify('Deliverable links saved.');
       }
-    );
+    ).catch((error) => {
+      notify(error.message, 'error');
+      throw error;
+    });
   }
 
   function edit(task) {

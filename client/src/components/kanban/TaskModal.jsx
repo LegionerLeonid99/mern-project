@@ -4,6 +4,7 @@ import useDialog from '../../utils/useKanbanDialog.js';
 import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
 import { deleteTaskComment, loadMilestones, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
+import { notify } from '../../utils/toasts.js';
 
 function readableDate(value) {
   if (!value) return 'Not available';
@@ -200,8 +201,10 @@ function TaskComments({ projectId, taskId }) {
       const result = await operation();
       apply(result);
       setNotice(message);
+      if (message) notify(message);
     } catch (failure) {
       setError(failure.message);
+      notify(failure.message, 'error');
     } finally {
       lock.current = false;
       setBusy(false);

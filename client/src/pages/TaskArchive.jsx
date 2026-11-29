@@ -10,6 +10,7 @@ import { api } from '../api/projects';
 import { formatDateTime } from '../utils/formatDate';
 import { STAGES } from '../utils/kanban';
 import { filterArchivedTasks } from '../utils/archiveView';
+import { notify } from '../utils/toasts.js';
 import './Projects.css'; // the page reuses the scoped styles of the Projects page
 
 const focusRing =
@@ -83,11 +84,14 @@ function ArchivePage({ projectId, fallbackName }) {
     try {
       const result = await request();
       setData(await api(`/${projectId}/archive`));
-      setMessage(typeof successMessage === 'function' ? successMessage(result) : successMessage);
+      const successText = typeof successMessage === 'function' ? successMessage(result) : successMessage;
+      setMessage(successText);
+      notify(successText);
       window.dispatchEvent(new Event('taskschange'));
       window.dispatchEvent(new Event('projectschange'));
     } catch (err) {
       setError(err.message);
+      notify(err.message, 'error');
     } finally {
       setBusy(false);
     }

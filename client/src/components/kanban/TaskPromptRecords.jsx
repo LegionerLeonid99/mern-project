@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { deleteTaskPromptRecord, loadTaskPromptRecords, saveTaskPromptRecord } from '../../api/tasks.js';
 import { hasRealBriefing } from '../../utils/kanban.js';
+import { notify } from '../../utils/toasts.js';
 
 const TOOLS = ['Claude', 'ChatGPT', 'Cursor', 'Lovable', 'Replit', 'Other'];
 const MAX_TOOL_NAME_LENGTH = 80;
@@ -107,8 +108,9 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
       const saved = await saveTaskPromptRecord(projectId, taskId, null, { briefing, tool: tool || null, outcome: outcome || null, note });
       setResult((current) => ({ ...current, records: [saved, ...current.records.filter(({ id: recordId }) => recordId !== saved.id)] }));
       onLatestRecord(saved, false);
+      notify('Prompt record added.');
       window.dispatchEvent(new Event('taskschange'));
-    } catch (issue) { setError(issue.message); } finally { setPending(''); }
+    } catch (issue) { setError(issue.message); notify(issue.message, 'error'); } finally { setPending(''); }
   }
 
   function startEdit(record) {
@@ -128,8 +130,9 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
         return { ...current, records };
       });
       setEditingId(null); setEdit(null);
+      notify('Prompt record updated.');
       window.dispatchEvent(new Event('taskschange'));
-    } catch (issue) { setError(issue.message); } finally { setPending(''); }
+    } catch (issue) { setError(issue.message); notify(issue.message, 'error'); } finally { setPending(''); }
   }
 
   async function remove(recordId) {
@@ -142,8 +145,9 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
         return { ...current, records };
       });
       setDeletingId(null);
+      notify('Prompt record deleted.');
       window.dispatchEvent(new Event('taskschange'));
-    } catch (issue) { setError(issue.message); } finally { setPending(''); }
+    } catch (issue) { setError(issue.message); notify(issue.message, 'error'); } finally { setPending(''); }
   }
 
   return <section aria-labelledby={`${id}-title`} onKeyDown={(event) => {

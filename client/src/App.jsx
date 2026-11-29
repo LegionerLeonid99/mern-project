@@ -4,6 +4,7 @@ import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
 import ViceModeEffects from './components/ViceModeEffects'
+import ToastHost from './components/ui/ToastHost'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
@@ -256,6 +257,7 @@ function App() {
           </div>
         </main>
         {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+        <ToastHost />
         <ViceModeEffects />
       </div>
     )
@@ -278,6 +280,7 @@ function App() {
       </div>
       <Footer />
       {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+      <ToastHost />
       <ViceModeEffects />
     </div>
   )

@@ -9,6 +9,7 @@ import ImportGithubModal from '../components/ImportGithubModal';
 import ConfirmNameDialog from '../components/ConfirmNameDialog';
 import ProjectPopup from '../components/ProjectPopup';
 import { api } from '../api/projects';
+import { notify } from '../utils/toasts.js';
 import { formatDate, formatDateTime } from '../utils/formatDate';
 import { SORT_OPTIONS, SHOW_OPTIONS, INACTIVE_AFTER_DAYS, getVisibleProjects } from '../utils/projectView';
 import { recordProjectVisit } from '../utils/recentProjects';
@@ -141,9 +142,12 @@ export default function Projects() {
     setError('');
     setBusy(true);
     try {
-      setMessage(await action());
+      const successMessage = await action();
+      setMessage(successMessage);
+      if (successMessage) notify(successMessage);
     } catch (err) {
       setError(err.message);
+      notify(err.message, 'error');
     } finally {
       setBusy(false);
     }
@@ -182,6 +186,7 @@ export default function Projects() {
     setProjects((current) => [...current, created]);
     setShowCreate(false);
     setMessage(`${created.name} created.`);
+    notify(`${created.name} created.`);
     window.dispatchEvent(new Event('projectschange'));
   };
 
@@ -189,6 +194,7 @@ export default function Projects() {
     setProjects((current) => [...current, project]);
     setShowGithubImport(false);
     setMessage(`Imported ${importedCount} ${importedCount === 1 ? 'issue' : 'issues'} from ${repoFullName} into ${project.name}.`);
+    notify(`Imported ${importedCount} ${importedCount === 1 ? 'issue' : 'issues'} from ${repoFullName} into ${project.name}.`);
     recordProjectVisit(project.id, project.name);
     setSelectedId(null);
     setBoardId(project.id);
@@ -274,6 +280,7 @@ export default function Projects() {
     await api(`/${project.id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
     setProjects((current) => current.filter((p) => p.id !== project.id));
     setMessage(`${project.name} archived.`);
+    notify(`${project.name} archived.`);
     window.dispatchEvent(new Event('projectschange'));
   };
 
@@ -283,6 +290,7 @@ export default function Projects() {
     setProjects((current) => current.filter((p) => p.id !== project.id));
     setSelectedId(null);
     setMessage(`${project.name} deleted.`);
+    notify(`${project.name} deleted.`);
     window.dispatchEvent(new Event('projectschange'));
   };
 
@@ -296,6 +304,7 @@ export default function Projects() {
   const handleInvite = async (id, email, role) => {
     const updated = await api(`/${id}/invite`, { method: 'POST', body: JSON.stringify({ email, role }) });
     setProjects((current) => current.map((p) => (p.id === id ? updated : p)));
+    notify(`${email} invited to the project.`);
     window.dispatchEvent(new Event('projectschange'));
   };
 
