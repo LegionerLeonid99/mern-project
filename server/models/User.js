@@ -41,6 +41,12 @@ const userSchema = new mongoose.Schema(
      */
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 60 },
 
+    // Notification center: timestamp of the last time the user opened the
+    // notifications panel and marked everything read. Feed items with a
+    // createdAt/invitedAt/updatedAt AFTER this are shown as unread.
+    // (Derived feed — see server/routes/dashboardRoutes.js GET /notifications.)
+    notificationsSeenAt: { type: Date, default: null },
+
     // One account per email. The unique index also blocks double sign-ups.
     email: {
       type: String,

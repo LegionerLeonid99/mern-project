@@ -16,10 +16,12 @@ const activityLogSchema = new mongoose.Schema(
     // project rename doesn't rewrite history, and so the feed never needs
     // an extra join per row.
     projectName: { type: String, default: '' },
+    // 'assigned': verb 'assigned', detail = the assignee's email (the user
+    // the task was assigned to), actor = who assigned it.
     verb: {
       type: String,
       required: true,
-      enum: ['created', 'moved', 'marked_done', 'updated_description', 'joined_project'],
+      enum: ['created', 'moved', 'marked_done', 'updated_description', 'joined_project', 'assigned'],
     },
     targetType: { type: String, enum: ['task', 'project'], required: true },
     targetId: { type: String, default: null },
