@@ -2,9 +2,8 @@
 // Turns a project's archived Kanban tasks into the entries the Task Archive page shows.
 // A plain function (no database), so it is easy to unit test.
 
-// The day an archived task was archived. The Kanban task only has a boolean "archived" (no date of its own),
-// so we use updatedAt, which Mongoose sets when the task is saved (archiving is the last change it had).
-// If the board ever saves an archivedAt date, that is used first.
+// The day an archived task was archived. The Kanban task saves an archivedAt date when it is archived.
+// Older archived tasks may not have one, so we fall back to updatedAt (the last time the task was saved).
 function archivedDate(task) {
   return task.archivedAt || task.updatedAt || null;
 }
@@ -16,6 +15,7 @@ function archivedTime(task) {
 }
 
 // Only the archived tasks, most recently archived first, in the shape the React page uses.
+// assigneeUserId is kept so the route can work out who may restore or delete each task.
 function buildArchivedEntries(tasks) {
   return tasks
     .filter((task) => task.archived)
@@ -26,7 +26,9 @@ function buildArchivedEntries(tasks) {
       description: task.description || '',
       status: task.status,
       type: task.type,
+      priority: task.priority || null,
       tool: task.contextTool || null,
+      assigneeUserId: task.assigneeUserId || null,
       archivedAt: archivedDate(task),
     }));
 }
