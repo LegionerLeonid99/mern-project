@@ -341,7 +341,7 @@ function Login() {
                     className="flex min-h-9 w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
                     <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                    <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                 </a>
 
                 <div className="my-auto py-2">
@@ -391,7 +391,7 @@ function Login() {
                         className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
                         <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                        <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                        <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                     </a>
                     <button
                         type="button"
@@ -566,7 +566,6 @@ function Login() {
                                 type="text"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                placeholder="you@cardiff.ac.uk or your username"
                                 autoComplete="username"
                                 required
                                 className={inputClass}
@@ -586,7 +585,6 @@ function Login() {
                                     type={showPassword ? "text" : "password"}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    placeholder="Password"
                                     autoComplete="current-password"
                                     required
                                     className={`${inputClass} pr-10`}

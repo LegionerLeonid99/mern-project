@@ -140,9 +140,12 @@ function CheatTerminal({ prefs, onUnlocked, onSelectTheme }) {
                         >
                             <span
                                 aria-hidden="true"
-                                className="select-none font-mono text-sm font-bold text-sunset-coral"
+                                className="flex select-none items-center gap-1.5 font-mono text-sm font-bold text-sunset-coral"
                             >
-                                &gt;
+                                <span>&gt;</span>
+                                {!focused && !codeInput && (
+                                    <span className="vice-terminal-caret pointer-events-none shrink-0" />
+                                )}
                             </span>
                             <div className="relative flex min-w-0 flex-1 items-center">
                                 <input
@@ -162,21 +165,15 @@ function CheatTerminal({ prefs, onUnlocked, onSelectTheme }) {
                                     disabled={submitting}
                                     aria-invalid={errorMsg ? "true" : undefined}
                                     aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
-                                    className="w-full bg-transparent py-2 font-mono text-sm font-bold tracking-[0.22em] uppercase text-cream placeholder:tracking-normal placeholder:font-normal placeholder:text-cream/40 focus:outline-none"
+                                    className="w-full bg-transparent py-2 font-mono text-sm font-bold tracking-[0.22em] uppercase text-cream caret-sunset-coral placeholder:tracking-normal placeholder:font-normal placeholder:text-cream/40 focus:outline-none"
                                 />
-                                {focused && !codeInput && (
-                                    <span
-                                        aria-hidden="true"
-                                        className="vice-terminal-caret pointer-events-none ml-1 shrink-0"
-                                    />
-                                )}
                             </div>
                         </div>
 
                         <button
                             type="submit"
                             disabled={submitting}
-                            className={`inline-flex min-h-11 shrink-0 -skew-x-12 items-center justify-center rounded-md border border-sunset-amber/70 bg-gradient-to-r from-sunset-coral to-sunset-tangerine px-6 py-2 text-xs font-black tracking-widest uppercase text-twilight-950 shadow-[0_0_16px_rgba(247,102,133,0.35)] transition-all hover:brightness-110 disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
+                            className={`no-press-scale inline-flex min-h-11 shrink-0 -skew-x-12 items-center justify-center rounded-md border border-sunset-amber/70 bg-gradient-to-r from-sunset-coral to-sunset-tangerine px-6 py-2 text-xs font-black tracking-widest uppercase text-twilight-950 shadow-[0_0_16px_rgba(247,102,133,0.35)] transition-all hover:brightness-110 active:scale-[0.975] disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
                         >
                             <span className="skew-x-12">
                                 {submitting ? "CHECKING..." : "REDEEM"}

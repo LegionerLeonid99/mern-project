@@ -78,7 +78,7 @@ function ActivityScopeDropdown({ scope, onChange }) {
       {open && (
         <ul
           role="listbox"
-          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: '0 4px 12px rgba(0,30,43,0.1)', minWidth: 120 }}
+          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: 'var(--shadow)', minWidth: 120 }}
         >
           {SCOPE_OPTIONS.map((opt) => (
             <li

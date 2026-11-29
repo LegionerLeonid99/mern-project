@@ -195,9 +195,9 @@ function mapGithubIssueToTask(
 ) {
   const labelNames = Array.isArray(issue?.labels)
     ? issue.labels
-        .map((label) => (typeof label === 'string' ? label : label?.name))
-        .filter((name) => typeof name === 'string' && name.trim())
-        .map((name) => name.trim())
+      .map((label) => (typeof label === 'string' ? label : label?.name))
+      .filter((name) => typeof name === 'string' && name.trim())
+      .map((name) => name.trim())
     : [];
 
   const title = String(issue?.title || '').trim().slice(0, 200) || 'Untitled GitHub issue';

@@ -515,77 +515,105 @@ button.member-name-link {
 /* Owner badge - dark mode */
 
 :root[data-theme="dark"]
-.members-page .members-table-section .bg-purple-100,
-:root[data-theme="vice"]
 .members-page .members-table-section .bg-purple-100 {
   background-color: #302044 !important;
   color: #d8b4fe !important;
+}
+
+:root[data-theme="vice"]
+.members-page .members-table-section .bg-purple-100 {
+  background-color: rgba(129, 61, 187, 0.28) !important;
+  color: #E2B8FF !important;
 }
 
 
 /* Project Manager badge - dark mode */
 
 :root[data-theme="dark"]
-.members-page .members-table-section .bg-blue-100,
-:root[data-theme="vice"]
 .members-page .members-table-section .bg-blue-100 {
   background-color: #172c46 !important;
   color: #93c5fd !important;
+}
+
+:root[data-theme="vice"]
+.members-page .members-table-section .bg-blue-100 {
+  background-color: rgba(76, 95, 202, 0.28) !important;
+  color: #B4C8FF !important;
 }
 
 
 /* Senior Developer badge - dark mode */
 
 :root[data-theme="dark"]
-.members-page .members-table-section .bg-green-100,
-:root[data-theme="vice"]
 .members-page .members-table-section .bg-green-100 {
   background-color: #153323 !important;
   color: #86efac !important;
+}
+
+:root[data-theme="vice"]
+.members-page .members-table-section .bg-green-100 {
+  background-color: rgba(92, 229, 181, 0.16) !important;
+  color: #79F0C5 !important;
 }
 
 
 /* Junior Developer badge - dark mode */
 
 :root[data-theme="dark"]
-.members-page .members-table-section .bg-teal-100,
-:root[data-theme="vice"]
 .members-page .members-table-section .bg-teal-100 {
   background-color: #123331 !important;
   color: #99f6e4 !important;
+}
+
+:root[data-theme="vice"]
+.members-page .members-table-section .bg-teal-100 {
+  background-color: rgba(76, 201, 240, 0.16) !important;
+  color: #8DE0FA !important;
 }
 
 
 /* Designer and UI Designer badges - dark mode */
 
 :root[data-theme="dark"]
-.members-page .members-table-section .bg-pink-100,
-:root[data-theme="vice"]
 .members-page .members-table-section .bg-pink-100 {
   background-color: #3d2031 !important;
   color: #f9a8d4 !important;
+}
+
+:root[data-theme="vice"]
+.members-page .members-table-section .bg-pink-100 {
+  background-color: rgba(204, 70, 160, 0.24) !important;
+  color: #FF9FD2 !important;
 }
 
 
 /* Tester badge - dark mode */
 
 :root[data-theme="dark"]
-.members-page .members-table-section .bg-amber-100,
-:root[data-theme="vice"]
 .members-page .members-table-section .bg-amber-100 {
   background-color: #382a16 !important;
   color: #fcd34d !important;
+}
+
+:root[data-theme="vice"]
+.members-page .members-table-section .bg-amber-100 {
+  background-color: rgba(255, 169, 72, 0.2) !important;
+  color: #FFC073 !important;
 }
 
 
 /* Member and Observer badges - dark mode */
 
 :root[data-theme="dark"]
-.members-page .members-table-section .bg-gray-100,
-:root[data-theme="vice"]
 .members-page .members-table-section .bg-gray-100 {
   background-color: #292929 !important;
   color: #d1d5db !important;
+}
+
+:root[data-theme="vice"]
+.members-page .members-table-section .bg-gray-100 {
+  background-color: rgba(255, 241, 220, 0.1) !important;
+  color: #D7CCE8 !important;
 }
 
 
@@ -656,8 +684,6 @@ button.member-name-link {
 }
 
 :root[data-theme="dark"]
-.members-page button.member-remove-button,
-:root[data-theme="vice"]
 .members-page button.member-remove-button {
   background-color: #321717 !important;
   border-color: #713535 !important;
@@ -665,10 +691,20 @@ button.member-name-link {
 }
 
 :root[data-theme="dark"]
-.members-page button.member-remove-button:hover,
-:root[data-theme="vice"]
 .members-page button.member-remove-button:hover {
   background-color: #451c1c !important;
+}
+
+:root[data-theme="vice"]
+.members-page button.member-remove-button {
+  background-color: rgba(247, 102, 133, 0.16) !important;
+  border-color: rgba(247, 102, 133, 0.52) !important;
+  color: #FF6B8B !important;
+}
+
+:root[data-theme="vice"]
+.members-page button.member-remove-button:hover {
+  background-color: rgba(247, 102, 133, 0.26) !important;
 }
 
 
@@ -877,22 +913,30 @@ button.member-name-link {
 }
 
 
-/* Pending invitation colours in dark mode */
+/* Pending invitation colours in dark & Vice modes */
 
 :root[data-theme="dark"]
-.members-page .invitation-status-pending,
-:root[data-theme="vice"]
 .members-page .invitation-status-pending {
   background-color: #352711;
   color: #fcd38d;
 }
 
 :root[data-theme="dark"]
-.members-page .invitation-status-expired,
-:root[data-theme="vice"]
 .members-page .invitation-status-expired {
   background-color: #242424;
   color: #d1d5db;
+}
+
+:root[data-theme="vice"]
+.members-page .invitation-status-pending {
+  background-color: rgba(255, 169, 72, 0.2);
+  color: #FFC073;
+}
+
+:root[data-theme="vice"]
+.members-page .invitation-status-expired {
+  background-color: rgba(255, 241, 220, 0.1);
+  color: #D7CCE8;
 }
 
 
@@ -1018,8 +1062,6 @@ button.member-name-link {
 /* Invitation security warnings */
 
 :root[data-theme="dark"]
-.members-page [role="dialog"] .bg-amber-50,
-:root[data-theme="vice"]
 .members-page [role="dialog"] .bg-amber-50 {
   background-color: #352711 !important;
   border-color: #59401e !important;
@@ -1027,10 +1069,20 @@ button.member-name-link {
 }
 
 :root[data-theme="dark"]
-.members-page [role="dialog"] .bg-amber-50 p,
-:root[data-theme="vice"]
 .members-page [role="dialog"] .bg-amber-50 p {
   color: #fcd38d !important;
+}
+
+:root[data-theme="vice"]
+.members-page [role="dialog"] .bg-amber-50 {
+  background-color: rgba(255, 169, 72, 0.16) !important;
+  border-color: rgba(255, 169, 72, 0.45) !important;
+  color: #FFC073 !important;
+}
+
+:root[data-theme="vice"]
+.members-page [role="dialog"] .bg-amber-50 p {
+  color: #FFC073 !important;
 }
 
 
@@ -1047,13 +1099,16 @@ button.member-name-link {
 .members-page :is(
   [role="dialog"],
   [role="alertdialog"]
-) [role="alert"],
+) [role="alert"] {
+  color: #fca5a5 !important;
+}
+
 :root[data-theme="vice"]
 .members-page :is(
   [role="dialog"],
   [role="alertdialog"]
 ) [role="alert"] {
-  color: #fca5a5 !important;
+  color: #FF6B8B !important;
 }
 
 

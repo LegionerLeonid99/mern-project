@@ -521,7 +521,7 @@
 /* Secret Vice Mode theme for MyProfile */
 
 :root[data-theme="vice"] .myprofile-page {
-  --mp-background: #0c0d1b;
+  --mp-background: transparent;
   --mp-surface: #1f1f38;
   --mp-input: #141428;
   --mp-border: #3b3060;

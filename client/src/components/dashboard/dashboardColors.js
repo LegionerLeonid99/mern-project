@@ -26,7 +26,7 @@ export const DASHBOARD_COLORS = {
   accentGreen: 'var(--accent)', // primary brand green — icons, borders, active states
   accentGreenBright: 'var(--accent-bright)', // brighter accent used for the first project progress bar
   accentBlue: '#5B8DEF',        // Portfolio Site progress bar (fixed, card bg never changes)
-  accentBluePurpleMention: '#334FD7', // mentions/comments icon colour
+  accentBluePurpleMention: 'light-dark(#334FD7, #8BB4FF)', // mentions/comments icon colour
   accentPurple: '#A78BFA',      // CM6311 Group progress bar (fixed, card bg never changes)
   accentAmber: '#F5A623',       // a 4th project progress bar, distinct from the other three (fixed, card bg never changes)
   accentRed: 'var(--danger)',   // overdue due-date text only (see TaskRow) — themed across light, dark, and Vice Mode

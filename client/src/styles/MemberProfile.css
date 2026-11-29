@@ -458,3 +458,23 @@
     align-items: flex-start;
   }
 }
+
+/* =========================================
+   VICE MODE OVERRIDES
+   ========================================= */
+
+:root[data-theme="vice"] .member-profile-page {
+  background-color: transparent;
+}
+
+:root[data-theme="vice"] .member-profile-page .member-profile-info,
+:root[data-theme="vice"] .member-profile-page .member-profile-tasks,
+:root[data-theme="vice"] .member-profile-page .member-profile-filter select {
+  background-color: var(--code-bg);
+}
+
+:root[data-theme="vice"] .member-profile-page .member-profile-task-card,
+:root[data-theme="vice"] .member-profile-page .member-profile-empty {
+  background-color: rgba(12, 13, 27, 0.55);
+  border-color: var(--border);
+}

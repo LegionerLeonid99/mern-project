@@ -172,7 +172,7 @@ function Signup() {
                     className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
                     <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                    <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                 </a>
                 <button
                     type="button"
@@ -219,7 +219,6 @@ function Signup() {
                             type="text"
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
-                            placeholder="e.g. Rhys Meredith"
                             autoComplete="name"
                             aria-invalid={errors.fullName ? "true" : undefined}
                             aria-describedby={errors.fullName ? "signup-name-error" : undefined}
@@ -238,7 +237,6 @@ function Signup() {
                             type="text"
                             value={handle}
                             onChange={(e) => setHandle(e.target.value)}
-                            placeholder="e.g. rhys.m"
                             autoComplete="username"
                             maxLength={20}
                             aria-invalid={errors.handle ? "true" : undefined}
@@ -257,7 +255,6 @@ function Signup() {
                             type="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@cardiff.ac.uk"
                             autoComplete="email"
                             aria-invalid={errors.email ? "true" : undefined}
                             aria-describedby={errors.email ? "signup-email-error" : undefined}
@@ -276,7 +273,6 @@ function Signup() {
                                 type={showPassword ? "text" : "password"}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                placeholder="At least 8 characters, one capital letter, one symbol"
                                 autoComplete="new-password"
                                 aria-invalid={errors.password ? "true" : undefined}
                                 aria-describedby={errors.password ? "signup-password-error" : undefined}
@@ -319,7 +315,6 @@ function Signup() {
                             type={showPassword ? "text" : "password"}
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
-                            placeholder="Repeat your password"
                             autoComplete="new-password"
                             aria-invalid={errors.confirmPassword ? "true" : undefined}
                             aria-describedby={errors.confirmPassword ? "signup-confirm-error" : undefined}

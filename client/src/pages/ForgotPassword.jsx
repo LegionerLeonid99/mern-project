@@ -152,7 +152,7 @@ function ForgotPassword() {
           className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
           <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-          <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+          <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
         </a>
         <button
           type="button"

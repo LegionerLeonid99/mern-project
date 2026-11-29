@@ -168,6 +168,13 @@
   --ai-ctx-link: #FFA948;
   --hero-card-bg: linear-gradient(155deg, #171638 0%, #4C5FCA 32%, #813DBB 64%, #CC46A0 100%);
   --ai-ctx-bar-bg: linear-gradient(90deg, #CC46A0 0%, #F76685 52%, #FFA948 100%);
+
+  --vice-display: 'Bebas Neue', 'Impact', 'Arial Narrow', sans-serif;
+  --sans: 'Outfit', 'Segoe UI', system-ui, sans-serif;
+  --heading: 'Space Grotesk', 'Outfit', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
 }
 
 body {
@@ -180,6 +187,7 @@ body {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  isolation: isolate;
 }
 
 h1,
@@ -619,21 +627,21 @@ dialog[open]::backdrop {
    ============================================================================ */
 
 .leonida-sunset-gradient {
-  background-image: linear-gradient(180deg, #4c5fca, #813dbb, #cc46a0, #f76685, #ffa948);
-  background-image: linear-gradient(180deg in oklch, #4c5fca, #ffa948);
+  background-image: linear-gradient(90deg, #4c5fca 0%, #813dbb 25%, #cc46a0 52%, #f76685 76%, #ffa948 100%);
 }
 
 .gta-wordmark {
+  font-family: var(--vice-display, 'Bebas Neue', 'Impact', 'Arial Narrow', sans-serif);
   color: var(--color-cream);
-  font-weight: 900;
-  letter-spacing: 0.06em;
+  font-weight: 400;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  -webkit-text-stroke: 1.25px #111222;
+  -webkit-text-stroke: 0.65px #111222;
   paint-order: stroke fill;
   text-shadow:
-    0 2px 0 #111222,
-    0 0 14px rgba(204, 70, 160, 0.72),
-    0 0 28px rgba(255, 136, 95, 0.48);
+    0 1.5px 0 #111222,
+    0 0 12px rgba(204, 70, 160, 0.65),
+    0 0 24px rgba(255, 136, 95, 0.42);
 }
 
 @keyframes vice-blink {
@@ -694,14 +702,18 @@ dialog[open]::backdrop {
 .vice-film-grain {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
   background-size: 180px 180px;
-  opacity: 0.035;
+  opacity: 0.025;
   mix-blend-mode: overlay;
 }
 
 .vice-palm-vignette {
   background:
-    radial-gradient(ellipse at 50% 45%, transparent 56%, rgba(8, 7, 18, 0.56) 100%),
-    linear-gradient(180deg, rgba(76, 95, 202, 0.08) 0%, transparent 22%, transparent 78%, rgba(255, 136, 95, 0.08) 100%);
+    radial-gradient(ellipse at 50% 0%, rgba(76, 95, 202, 0.14) 0%, transparent 55%),
+    radial-gradient(ellipse at 50% 100%, rgba(255, 136, 95, 0.1) 0%, transparent 50%);
+}
+
+:root[data-theme="vice"][data-contrast="high-contrast"] .vice-atmosphere-layer {
+  display: none;
 }
 
 /* Global Vice Mode styling across every surface, shell rail, form, card, and dialog */
@@ -714,24 +726,28 @@ dialog[open]::backdrop {
   background-attachment: fixed;
 }
 
+:root[data-theme="vice"] :is(h1, h2, h3) {
+  font-family: var(--heading);
+}
+
 :root[data-theme="vice"] ::selection {
   background: rgba(204, 70, 160, 0.45);
   color: #FFF1DC;
 }
 
-:root[data-theme="vice"] aside {
+:root[data-theme="vice"] .kardex-shell-sidebar {
   box-shadow:
     inset -1px 0 0 rgba(204, 70, 160, 0.34),
     4px 0 24px rgba(12, 13, 27, 0.55);
 }
 
-:root[data-theme="vice"] header {
+:root[data-theme="vice"] .kardex-shell-header {
   background-color: rgba(12, 13, 27, 0.88);
   backdrop-filter: blur(10px);
   box-shadow: inset 0 -1px 0 rgba(247, 102, 133, 0.32);
 }
 
-:root[data-theme="vice"] footer {
+:root[data-theme="vice"] .kardex-shell-footer {
   box-shadow: inset 0 1px 0 rgba(255, 169, 72, 0.26);
 }
 

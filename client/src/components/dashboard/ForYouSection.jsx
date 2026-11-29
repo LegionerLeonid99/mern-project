@@ -17,7 +17,7 @@ const API_BASE = (
 // exactly rather than reusing the flat hex tokens — these are
 // deliberately translucent so they sit correctly over the white card.
 const GREEN_BG = 'var(--accent-bg)';
-const BLUE_BG = 'rgba(51,79,215,0.1)';
+const BLUE_BG = 'light-dark(rgba(51,79,215,0.1), rgba(139,180,255,0.16))';
 const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 
 // Caps how many rows each tab shows at once, and also the row-count every

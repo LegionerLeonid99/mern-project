@@ -625,9 +625,9 @@ function Menu() {
                 className={
                     drawerMode
                         ? mobileOpen
-                            ? "kardex-drawer fixed inset-y-0 left-0 z-50 flex w-[256px] max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
+                            ? "kardex-shell-sidebar kardex-drawer fixed inset-y-0 left-0 z-50 flex w-[256px] max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
                             : "hidden"
-                        : `sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left ${animateWidth ? "transition-[width] duration-200 " : ""
+                        : `kardex-shell-sidebar sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left ${animateWidth ? "transition-[width] duration-200 " : ""
                         }${effectiveCollapsed ? "w-[56px]" : "w-[256px]"}`
                 }
             >
@@ -649,10 +649,10 @@ function Menu() {
                         {!effectiveCollapsed && (
                             <span className="flex min-w-0 items-center gap-1.5">
                                 <span
-                                    className={`truncate text-sm tracking-wide ${
+                                    className={`truncate ${
                                         effectiveTheme === "vice"
-                                            ? "gta-wordmark"
-                                            : "font-semibold text-[var(--text-h)]"
+                                            ? "gta-wordmark text-base leading-none"
+                                            : "text-sm font-semibold tracking-wide text-[var(--text-h)]"
                                     }`}
                                 >
                                     KARDEX

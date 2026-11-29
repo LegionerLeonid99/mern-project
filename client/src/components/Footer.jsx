@@ -1,4 +1,5 @@
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { VicePagerControl } from "./ViceModeEffects";
 
 // Utility footer: Attio-style hairline + secondary surface (var(--code-bg)).
 // Navigation lives exclusively in Menu.jsx; footer stays minimal at the bottom.
@@ -24,7 +25,7 @@ function Footer() {
     const backToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
     return (
-        <footer className="shrink-0 border-t border-[var(--border)] bg-[var(--code-bg)] text-left">
+        <footer className="kardex-shell-footer shrink-0 border-t border-[var(--border)] bg-[var(--code-bg)] text-left">
             {/* Refined for mobile: a single compact row (stacked rows took ~3 lines).
                 Action labels collapse to icon-only buttons below sm; the links/buttons
                 keep min-h-9 (>=36px) tap targets and aria-labels for icon-only mode. */}
@@ -41,6 +42,8 @@ function Footer() {
                 </div>
 
                 <div className="flex items-center gap-1">
+                    {isViceMode && <VicePagerControl />}
+
                     <a
                         className={linkClass}
                         href={REPO_URL}
