@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const ProjectOrder = require('../models/ProjectOrder');
 const projectRoutes = require('../routes/projectRoutes');
 
 const ME = 'me@test.com';
@@ -17,6 +18,7 @@ const OTHER = 'other@test.com';
 
 let docs = []; // the "database": the projects that exist right now
 let updates = []; // what Project.updateOne was asked to do
+let savedOrders = {}; // the project order each person saved: userKey -> list of project ids
 let currentUser; // the signed-in user for the next request (undefined means the demo user)
 
 // Adds a project to the fake database. It gets fake save() and deleteOne() so nothing is sent anywhere.
@@ -36,8 +38,10 @@ function addProject(fields) {
 
 // The fake database calls that the routes use.
 const original = {};
+const originalOrder = {};
 function installFakes() {
   for (const name of ['find', 'findOne', 'findById', 'create', 'updateOne']) original[name] = Project[name];
+  for (const name of ['findOne', 'updateOne']) originalOrder[name] = ProjectOrder[name];
 
   // Understands only the two things the routes ask for: archived true / $ne true, and members.email.
   const matches = (doc, query) =>
@@ -54,15 +58,24 @@ function installFakes() {
   Project.updateOne = async (filter, change) => {
     updates.push({ filter, change });
   };
+  // The personal project order (ProjectOrder) is kept in the savedOrders object instead of the database.
+  ProjectOrder.findOne = (query) => ({
+    lean: async () => (savedOrders[query.userKey] ? { projectIds: savedOrders[query.userKey] } : null),
+  });
+  ProjectOrder.updateOne = async (filter, change) => {
+    savedOrders[filter.userKey] = change.$set.projectIds;
+  };
 }
 function removeFakes() {
   Object.assign(Project, original);
+  Object.assign(ProjectOrder, originalOrder);
 }
 
 // Starts the router on a free port, runs the checks, then stops it.
 async function withServer(check) {
   docs = [];
   updates = [];
+  savedOrders = {};
   currentUser = { email: ME, name: 'Me' };
   installFakes();
   const app = express();
@@ -310,6 +323,41 @@ test('PATCH /reorder: needs a list of valid project ids', () =>
     assert.equal((await call('/reorder', 'PATCH', { ids: ['x'] })).status, 400);
     assert.equal((await call('/reorder', 'PATCH', {})).status, 400);
     const project = addProject({});
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(project._id), String(project._id)] })).status, 400); // twice
     assert.equal((await call('/reorder', 'PATCH', { ids: [String(project._id)] })).status, 200);
-    assert.equal(updates[0].change.order, 0);
+    assert.deepEqual(savedOrders[ME], [String(project._id)]);
+  }));
+
+test('PATCH /reorder: saves the order for this person only, and GET / shows it', () =>
+  withServer(async (call) => {
+    const a = addProject({ name: 'A', order: 0 });
+    const b = addProject({ name: 'B', order: 1 });
+    const c = addProject({ name: 'C', order: 2 });
+    const names = async () => (await call('/')).body.data.map((p) => p.name);
+    assert.deepEqual(await names(), ['A', 'B', 'C']); // nothing saved yet: the default order
+
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(c._id), String(a._id), String(b._id)] })).status, 200);
+    assert.deepEqual(await names(), ['C', 'A', 'B']);
+
+    // Somebody else still sees the default order, because the order is not shared.
+    currentUser = { email: OTHER, name: 'Other' };
+    [a, b, c].forEach((project) => project.members.push({ name: 'Other', email: OTHER, role: 'member' }));
+    assert.deepEqual(await names(), ['A', 'B', 'C']);
+  }));
+
+test('PATCH /reorder: a plain member can reorder, and a project they never moved goes after the others', () =>
+  withServer(async (call) => {
+    const a = addProject({ name: 'A', order: 0, members: [{ name: 'Me', email: ME, role: 'member' }] });
+    const b = addProject({ name: 'B', order: 1, members: [{ name: 'Me', email: ME, role: 'observer' }] });
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(b._id), String(a._id)] })).status, 200);
+    addProject({ name: 'New', order: 2, members: [{ name: 'Me', email: ME, role: 'member' }] });
+    assert.deepEqual((await call('/')).body.data.map((p) => p.name), ['B', 'A', 'New']);
+  }));
+
+test('PATCH /reorder: a project the person is not a member of gives 403 and nothing is saved', () =>
+  withServer(async (call) => {
+    const mine = addProject({ name: 'Mine' });
+    const theirs = addProject({ name: 'Theirs', members: [{ name: 'Other', email: OTHER, role: 'owner' }] });
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(mine._id), String(theirs._id)] })).status, 403);
+    assert.deepEqual(savedOrders, {});
   }));

@@ -5,6 +5,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const ProjectOrder = require('../models/ProjectOrder');
+const { sortByMyOrder } = require('../utils/projectOrder');
 const { EMAIL_PATTERN, cleanInvites } = require('../utils/inviteEmails');
 const { INVITATION_ROLES } = require('../utils/projectRoles');
 const { logActivity } = require('../utils/activityLog');
@@ -58,6 +60,17 @@ function findCurrentMember(project, req) {
       (id && member.userId && String(member.userId) === id) ||
       (email && member.email && member.email.trim().toLowerCase() === email),
   );
+}
+
+// The key of this person's own project order (see models/ProjectOrder.js).
+function orderKey(req) {
+  return userId(req) || userEmail(req);
+}
+
+// The ids this person saved for their list, in order (empty when they never moved anything).
+async function getMyOrder(req) {
+  const saved = await ProjectOrder.findOne({ userKey: orderKey(req) }).lean();
+  return saved ? saved.projectIds : [];
 }
 
 // Build a MongoDB query matching projects the authenticated user belongs to.
@@ -236,7 +249,8 @@ router.get('/', async (req, res) => {
     createdAt: 1,
   });
 
-  const projects = filterAccessibleProjects(matchedProjects, req);
+  // Everyone has their own order. A project they never moved keeps its place after the ones they did.
+  const projects = sortByMyOrder(filterAccessibleProjects(matchedProjects, req), await getMyOrder(req));
   const counts = await getTaskCounts(projects);
 
   res.json({
@@ -483,7 +497,9 @@ router.post('/:id/accept-invitation', async (req, res) => {
   });
 });
 
-// PATCH /api/projects/reorder : save a new order. Body: { ids: [id, id, ...] }
+// PATCH /api/projects/reorder : save the order of MY project list. Body: { ids: [id, id, ...] }
+// The order belongs to the person asking (ProjectOrder), so it changes nothing for the other members
+// and does not need the edit_project permission: anyone who can see a project can place it in their own list.
 router.patch('/reorder', async (req, res) => {
   const { ids } = req.body;
 
@@ -496,41 +512,23 @@ router.patch('/reorder', async (req, res) => {
     throw httpError(400, 'Project ids must not be duplicated.');
   }
 
-  const matched = await Project.find({
-    archived: { $ne: true },
-    ...myMembershipFilter(req),
-  }).sort({ order: 1, createdAt: 1 });
+  const matched = filterAccessibleProjects(
+    await Project.find({
+      archived: { $ne: true },
+      ...myMembershipFilter(req),
+    }).sort({ order: 1, createdAt: 1 }),
+    req,
+  );
 
-  const byId = new Map(matched.map((p) => [String(p._id), p]));
-  const projects = uniqueIds.map((id) => byId.get(id)).filter(Boolean);
-
-  if (projects.length !== uniqueIds.length) {
+  const mine = new Set(matched.map((p) => String(p._id)));
+  if (!uniqueIds.every((id) => mine.has(id))) {
     throw httpError(403, 'You cannot reorder projects you do not have access to.');
   }
 
-  projects.forEach((project) => {
-    checkPermission(project, req, 'edit_project');
-  });
-
-  await Promise.all(
-    uniqueIds.map((id, index) =>
-      Project.updateOne(
-        {
-          _id: id,
-          ...(userId(req)
-            ? {
-                members: {
-                  $elemMatch: {
-                    userId: userId(req),
-                    role: { $in: ['owner', 'project manager'] },
-                  },
-                },
-              }
-            : { 'members.email': userEmail(req) }),
-        },
-        { order: index },
-      ),
-    ),
+  await ProjectOrder.updateOne(
+    { userKey: orderKey(req) },
+    { $set: { projectIds: uniqueIds } },
+    { upsert: true },
   );
 
   res.json({
