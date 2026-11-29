@@ -16,6 +16,7 @@ import { formatDateTime } from "../utils/formatDate";
 import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { getSessionIdentity, saveUserProfile, usePreferences, useUserProfile } from "../utils/preferences";
 import { getProfile } from "../api/profile";
+import NotificationsBell from "./notifications/NotificationsBell";
 import { initialsFor } from "../utils/assignees";
 import { describeSessionMode } from "../utils/sessionStatus";
 import { recordProjectVisit } from "../utils/recentProjects";
@@ -844,6 +845,7 @@ function Header({ page, currentUserRole }) {
                     </time>
                 </div>
 
+                <NotificationsBell />
                 {/* User Profile Picture Icon & Account Dropdown */}
                 <div ref={profileWrapRef} className="relative">
                     <button
