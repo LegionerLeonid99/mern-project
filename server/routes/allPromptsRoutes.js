@@ -1,11 +1,12 @@
 // server/routes/allPromptsRoutes.js
 // GET /api/prompts : the Prompt Library of ALL the projects the signed-in user is a member of.
 // Like the per-project route, it only READS the tasks of the Kanban board and never writes to them.
+// Each prompt says "canDelete" (its author or the owner of its project), so the page only shows working buttons.
 // The models are passed in (dependency injection), so the route can be tested without a real database.
 
 const express = require('express');
 const { summariseAllPrompts } = require('../utils/promptEntries');
-const { actorEmail } = require('../utils/projectAccess');
+const { actorEmail, canDeletePrompt } = require('../utils/projectAccess');
 
 function createAllPromptsRouter({ ProjectModel, TaskModel, PromptRecordModel } = {}) {
   const router = express.Router();
@@ -30,7 +31,14 @@ function createAllPromptsRouter({ ProjectModel, TaskModel, PromptRecordModel } =
           taskId: { $in: taskIds },
         }).lean()
       : [];
-    res.json({ ok: true, data: summariseAllPrompts(projects, tasks, records) });
+
+    const data = summariseAllPrompts(projects, tasks, records);
+    const projectById = new Map(projects.map((project) => [String(project._id), project]));
+    data.prompts = data.prompts.map((prompt) => ({
+      ...prompt,
+      canDelete: canDeletePrompt(projectById.get(prompt.projectId), prompt.authorId, req),
+    }));
+    res.json({ ok: true, data });
   });
 
   // Express 5 sends errors from async routes here. It needs all 4 arguments to count as an error handler.
