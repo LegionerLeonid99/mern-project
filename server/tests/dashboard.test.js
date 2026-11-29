@@ -254,13 +254,18 @@ function makeActivityModel(entries) {
 function makeNotifTaskModel(tasks) {
   const filter = (query) => {
     if (query._id) return tasks.filter((t) => query._id.$in.some((id) => String(id) === t._id));
-    return tasks.filter(
-      (t) =>
+    return tasks.filter((t) => {
+      const assigneeOk =
+        typeof query.assigneeUserId === 'string'
+          ? t.assigneeUserId === query.assigneeUserId
+          : query.assigneeUserId.$in.includes(t.assigneeUserId);
+      return (
         query.projectId.$in.includes(t.projectId) &&
-        t.assigneeUserId === query.assigneeUserId &&
+        assigneeOk &&
         t.status !== query.status.$ne &&
-        t.dueDate != null,
-    );
+        t.dueDate != null
+      );
+    });
   };
   return {
     // Supports both real-Mongoose chain shapes used by the endpoint:
@@ -306,6 +311,8 @@ test('notifications: merges mentions, invitations, deadlines, assignments and jo
   // Actor stub: demo@example.com last opened the bell 1 hour ago.
   const seenAt = new Date(Date.now() - 60 * 60 * 1000);
   const recent = new Date(Date.now() - 10 * 60 * 1000); // 10 min ago -> unread
+  const recent2 = new Date(Date.now() - 20 * 60 * 1000); // 20 min ago -> unread
+  const recent3 = new Date(Date.now() - 30 * 60 * 1000); // 30 min ago -> unread
   const old = new Date(Date.now() - 3 * 60 * 60 * 1000); // 3 h ago -> read
 
   const projects = [
@@ -322,7 +329,7 @@ test('notifications: merges mentions, invitations, deadlines, assignments and jo
     { _id: 'c2', projectId: 'p1', taskId: 'gone', authorName: 'Bob', text: 'x', mentions: [{ memberId: 'demo@example.com', name: 'Demo', start: 0, end: 5 }], createdAt: recent },
   ];
   const tasks = [
-    { _id: 't1', projectId: 'p1', title: 'Write report', assigneeUserId: 'demo@example.com', status: 'todo', dueDate: isoDate(3), updatedAt: recent },
+    { _id: 't1', projectId: 'p1', title: 'Write report', assigneeUserId: 'demo@example.com', status: 'todo', dueDate: isoDate(3), updatedAt: recent3 },
     { _id: 't2', projectId: 'p1', title: 'Done already', assigneeUserId: 'demo@example.com', status: 'done', dueDate: isoDate(1), updatedAt: recent }, // excluded: done
     { _id: 't3', projectId: 'p1', title: 'Not assigned to me', assigneeUserId: 'bob@example.com', status: 'todo', dueDate: isoDate(1), updatedAt: recent }, // excluded
     { _id: 't4', projectId: 'p1', title: 'Due next month', assigneeUserId: 'demo@example.com', status: 'todo', dueDate: isoDate(30), updatedAt: recent }, // excluded: > 7 days
@@ -335,7 +342,7 @@ test('notifications: merges mentions, invitations, deadlines, assignments and jo
     { _id: 'a4', projectId: 'p1', projectName: 'Group 10', verb: 'moved', targetId: 't1', targetTitle: 'Write report', detail: 'Review', actorEmail: 'bob@example.com', actorName: 'Bob', createdAt: recent }, // excluded: not a notification verb
   ];
   const invitedProjects = [
-    { _id: 'p9', name: 'Other Board', createdAt: old, members: [{ email: 'alice@example.com', role: 'owner' }], invites: ['demo@example.com'], inviteDetails: [{ email: 'demo@example.com', role: 'member', invitedAt: recent, expiresAt: null }] },
+    { _id: 'p9', name: 'Other Board', createdAt: old, members: [{ email: 'alice@example.com', role: 'owner' }], invites: ['demo@example.com'], inviteDetails: [{ email: 'demo@example.com', role: 'member', invitedAt: recent2, expiresAt: null }] },
   ];
 
   const router = createDashboardRouter({
