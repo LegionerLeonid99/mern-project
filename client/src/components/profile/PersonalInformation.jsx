@@ -47,12 +47,12 @@ function PersonalInformation({ profile, onChange }) {
             }
             placeholder="Enter your username"
             autoComplete="username"
-            maxLength={40}
-            pattern="[A-Za-z0-9_.-]+"
+            maxLength={20}
+            pattern="[A-Za-z0-9._-]{3,20}"
           />
 
           <p className="myprofile-help">
-            Use letters, numbers, underscores, dots or hyphens.
+            3 to 20 characters using letters, numbers, dots, underscores, or hyphens.
           </p>
         </div>
 

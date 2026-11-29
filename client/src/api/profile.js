@@ -51,3 +51,26 @@ export function importGithubProfile() {
     method: 'POST',
   }, '/import-github')
 }
+
+// Retrieve server-persisted email notification preferences and verification status.
+export function getEmailPreferences(signal) {
+  return profileRequest({
+    method: 'GET',
+    ...(signal && { signal }),
+  }, '/email-preferences')
+}
+
+// Persist email notification preferences in MongoDB.
+export function saveEmailPreferences(updates) {
+  return profileRequest({
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  }, '/email-preferences')
+}
+
+// Send a test notification email to the signed-in user's address.
+export function sendTestEmail() {
+  return profileRequest({
+    method: 'POST',
+  }, '/email-preferences/test')
+}

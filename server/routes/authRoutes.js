@@ -26,6 +26,8 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
 const { requireDbReady } = require('../middleware/dbReady');
+const { isSmtpConfigured } = require('../utils/mailer');
+const emailService = require('../services/emailService');
 const {
   requireAuth,
   SESSION_SELECT,
@@ -128,18 +130,55 @@ router.post('/register', requireDbReady, async (req, res) => {
   const user = new User({ name, email, handle: trimmedHandle });
   await user.setPassword(password);
   user.lastLoginAt = new Date();
-  const { token } = bindUserSession(user, {
-    remember: remember === true,
-    browserId,
-  });
+  const rawVerifyToken = crypto.randomBytes(24).toString('hex');
+  user.setEmailVerificationToken(rawVerifyToken);
+
+  const requireVerification = process.env.REQUIRE_EMAIL_VERIFICATION === 'true';
+  const session = requireVerification
+    ? null
+    : bindUserSession(user, {
+        remember: remember === true,
+        browserId,
+      });
   try {
     await user.save();
   } catch (err) {
     throw mongoError(err);
   }
 
+  emailService.sendVerificationEmail(user, rawVerifyToken).catch((err) => {
+    if (process.env.NODE_ENV !== 'test') {
+      console.error('Verification email error:', err.message);
+    }
+  });
+
+  const devVerifyToken =
+    process.env.NODE_ENV !== 'production' && !isSmtpConfigured()
+      ? { verifyToken: rawVerifyToken }
+      : {};
+
+  if (requireVerification) {
+    return res.status(201).json({
+      ok: true,
+      data: {
+        user: user.toPublic(),
+        verificationRequired: true,
+        verificationEmailSent: true,
+        ...devVerifyToken,
+      },
+    });
+  }
+
   // remember=true from the Signup tick box → token survives server restarts (30d TTL).
-  res.status(201).json({ ok: true, data: { user: user.toPublic(), token } });
+  res.status(201).json({
+    ok: true,
+    data: {
+      user: user.toPublic(),
+      token: session.token,
+      verificationEmailSent: true,
+      ...devVerifyToken,
+    },
+  });
 });
 
 /**
@@ -182,6 +221,10 @@ router.post('/login', requireDbReady, async (req, res) => {
   if (!user || !(await user.checkPassword(password))) {
     // One message for both cases, so the form does not reveal which accounts exist.
     throw httpError(401, 'Email or password is not correct.');
+  }
+
+  if (process.env.REQUIRE_EMAIL_VERIFICATION === 'true' && !user.emailVerified) {
+    throw httpError(403, 'Please verify your email address before signing in.');
   }
 
   const now = new Date();
@@ -278,9 +321,94 @@ router.post('/forgot-password', requireDbReady, async (req, res) => {
   const rawToken = crypto.randomBytes(24).toString('hex');
   user.setResetToken(rawToken);
   await user.save();
+  const mailResult = await emailService.sendPasswordResetEmail(user, rawToken);
   const data = { sent: true };
   if (process.env.NODE_ENV !== 'production') {
+    data.emailSent = Boolean(mailResult?.sent);
+    data.devFallback = !isSmtpConfigured();
     data.resetToken = rawToken;
+  }
+  res.json({ ok: true, data });
+});
+
+/**
+ * @route POST /api/auth/verify-email
+ * @description Verifies an account's email address using a single-use 24h token.
+ */
+router.post('/verify-email', requireDbReady, async (req, res) => {
+  const { token } = req.body || {};
+  if (typeof token !== 'string' || !token.trim()) {
+    throw httpError(400, 'Please provide the verification token.');
+  }
+
+  const hashedToken = User.hashEmailToken(token.trim());
+  const updatedUser = await User.findOneAndUpdate(
+    {
+      emailVerificationTokenHash: hashedToken,
+      emailVerificationExpires: { $gt: new Date() },
+    },
+    {
+      $set: {
+        emailVerified: true,
+        emailVerificationTokenHash: null,
+        emailVerificationExpires: null,
+      },
+    },
+    { returnDocument: 'after' }
+  );
+
+  if (!updatedUser) {
+    throw httpError(400, 'That verification link is not valid or has expired.');
+  }
+
+  res.json({ ok: true, data: { user: updatedUser.toPublic(), verified: true } });
+});
+
+/**
+ * @route POST /api/auth/resend-verification
+ * @description Resends the email verification link with a 10-second cooldown.
+ */
+router.post('/resend-verification', requireDbReady, async (req, res) => {
+  const { email } = req.body || {};
+  let user = null;
+  if (req.user?._id) {
+    user = await User.findById(req.user._id).select('+emailVerificationSentAt');
+  } else if (typeof email === 'string' && email.trim()) {
+    user = await User.findOne({ email: email.trim().toLowerCase() }).select('+emailVerificationSentAt');
+  } else {
+    throw httpError(400, 'Please enter your email address.');
+  }
+
+  if (!user) {
+    return res.json({ ok: true, data: { sent: true } });
+  }
+  if (user.emailVerified) {
+    return res.json({ ok: true, data: { alreadyVerified: true } });
+  }
+
+  const RESEND_COOLDOWN_MS = 10_000;
+  const lastSentMs = user.emailVerificationSentAt ? new Date(user.emailVerificationSentAt).getTime() : 0;
+  const elapsedMs = Date.now() - lastSentMs;
+  if (lastSentMs && elapsedMs < RESEND_COOLDOWN_MS) {
+    const remainingSec = Math.max(1, Math.ceil((RESEND_COOLDOWN_MS - elapsedMs) / 1000));
+    throw httpError(
+      429,
+      `Please wait ${remainingSec} second${remainingSec === 1 ? '' : 's'} before requesting another verification email.`,
+    );
+  }
+
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  user.setEmailVerificationToken(rawToken);
+  await user.save();
+
+  const mailResult = await emailService.sendVerificationEmail(user, rawToken);
+  const data = {
+    sent: true,
+    emailSent: Boolean(mailResult?.sent),
+    devFallback: !isSmtpConfigured(),
+  };
+  if (process.env.NODE_ENV !== 'production' && !isSmtpConfigured()) {
+    data.verifyToken = rawToken;
   }
   res.json({ ok: true, data });
 });
@@ -353,6 +481,15 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
   if (!updatedUser) {
     throw httpError(400, 'That reset link is not valid or has expired.');
   }
+  emailService
+    .sendSecurityAlertEmail({
+      to: updatedUser.email,
+      name: updatedUser.name,
+      eventTitle: 'Password changed',
+      detail:
+        'Your KARDEX password was just reset and all active browser sessions were signed out. If you did not do this, reset your password immediately.',
+    })
+    .catch(() => {});
   // No token here on purpose: the client clears any stored session and sends the
   // user to the login page to sign in with the new password (no auto-login after reset).
   res.json({ ok: true, data: { user: updatedUser.toPublic(), reset: true } });
@@ -537,6 +674,7 @@ router.get('/:provider/callback', requireDbReady, async (req, res) => {
       user = new User({
         name: normalizeOAuthName(profile.name, email),
         email,
+        emailVerified: true,
         handle: profile.username || '',
         picture: profile.avatarUrl || '',
         [idField]: profile.providerId,
@@ -545,6 +683,10 @@ router.get('/:provider/callback', requireDbReady, async (req, res) => {
       await user.save();
     } else {
       let dirty = false;
+      if (!user.emailVerified) {
+        user.emailVerified = true;
+        dirty = true;
+      }
       if (profile.accessToken && user.githubAccessToken !== profile.accessToken) {
         user.githubAccessToken = profile.accessToken;
         dirty = true;

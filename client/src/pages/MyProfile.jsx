@@ -201,14 +201,14 @@ function MyProfile() {
       return
     }
 
-    // Validate the username.
-    if (
-      handle.length > 40 ||
-      !/^[A-Za-z0-9_.-]*$/.test(handle)
-    ) {
+    // Validate the username — one simple rule, same as sign-up:
+    // 3-20 characters, letters/numbers/dots/underscores/hyphens.
+    // A leading '@' is decoration and stripped before validating/storing.
+    const cleanHandle = handle.replace(/^@+/, '')
+    if (!/^[A-Za-z0-9._-]{3,20}$/.test(cleanHandle)) {
       setFeedbackType('error')
       setFeedback(
-        'Please enter a valid username of up to 40 characters.'
+        'Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.'
       )
       return
     }
@@ -255,7 +255,7 @@ function MyProfile() {
     // Prepare the permitted profile fields.
     const values = {
       name,
-      handle,
+      handle: cleanHandle,
       bio,
       picture: draft.picture,
     }
@@ -375,6 +375,7 @@ function MyProfile() {
           <ProfilePicture
             picture={draft.picture}
             name={draft.name}
+            verified={Boolean(profile?.emailVerified ?? getSession()?.user?.emailVerified)}
             onChange={(value) =>
               handleChange('picture', value)
             }

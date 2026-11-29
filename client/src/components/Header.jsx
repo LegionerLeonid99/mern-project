@@ -9,8 +9,11 @@ import {
     logout,
     removeRecentLogin,
     removeSavedAccount,
+    resendVerification,
+    updateSessionUser,
     verifyAndSwitchAccount,
 } from "../api/auth";
+import { notify } from "../utils/toasts";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import { formatDateTime } from "../utils/formatDate";
 import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
@@ -20,6 +23,7 @@ import NotificationsBell from "./notifications/NotificationsBell";
 import { initialsFor } from "../utils/assignees";
 import { describeSessionMode } from "../utils/sessionStatus";
 import { recordProjectVisit } from "../utils/recentProjects";
+import VerifiedBadge from "./ui/VerifiedBadge";
 
 // Context header for the content column (right of the sidebar).
 // Not a primary navigation bar: primary navigation lives in Menu.jsx. This bar
@@ -337,6 +341,13 @@ function Header({ page, currentUserRole }) {
                     bio: savedProfile.bio || "",
                     picture: savedProfile.picture || "",
                 });
+                const currentSession = getSession();
+                if (
+                    currentSession?.user &&
+                    Boolean(currentSession.user.emailVerified) !== Boolean(savedProfile.emailVerified)
+                ) {
+                    updateSessionUser({ emailVerified: Boolean(savedProfile.emailVerified) });
+                }
             } catch {
                 // Keep locally cached profile when offline or unavailable.
             }
@@ -366,6 +377,18 @@ function Header({ page, currentUserRole }) {
     const [switchingEmail, setSwitchingEmail] = useState("");
     const [switchError, setSwitchError] = useState("");
     const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+    const [emailVerified, setEmailVerified] = useState(() => getSession()?.user?.emailVerified !== false);
+    const [verifyDismissed, setVerifyDismissed] = useState(false);
+    const [resendBusy, setResendBusy] = useState(false);
+
+    useEffect(() => {
+        const syncVerified = () => {
+            const session = getSession();
+            setEmailVerified(!session?.token || session?.user?.emailVerified !== false);
+        };
+        window.addEventListener("sessionchange", syncVerified);
+        return () => window.removeEventListener("sessionchange", syncVerified);
+    }, []);
 
     const inputRef = useRef(null);
     const searchWrapRef = useRef(null);
@@ -845,6 +868,42 @@ function Header({ page, currentUserRole }) {
                     </time>
                 </div>
 
+                {getSession()?.token && !emailVerified && !verifyDismissed && (
+                    <div className="hidden items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] pl-2.5 pr-1 py-0.5 sm:inline-flex">
+                        <button
+                            type="button"
+                            disabled={resendBusy}
+                            onClick={async () => {
+                                setResendBusy(true);
+                                try {
+                                    const res = await resendVerification();
+                                    if (res?.alreadyVerified) {
+                                        updateSessionUser({ emailVerified: true });
+                                        notify("Your email is already verified.", "success");
+                                    } else {
+                                        notify("Verification email sent! Check your inbox.", "info");
+                                    }
+                                } catch (err) {
+                                    notify(err.message || "Could not resend verification email.", "error");
+                                } finally {
+                                    setResendBusy(false);
+                                }
+                            }}
+                            className="min-h-7 cursor-pointer text-[11px] font-semibold text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+                        >
+                            {resendBusy ? "Sending…" : "Verify email"}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setVerifyDismissed(true)}
+                            aria-label="Dismiss email verification reminder"
+                            className="flex h-6 w-6 items-center justify-center rounded-full text-xs text-[var(--accent)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                            ×
+                        </button>
+                    </div>
+                )}
+
                 <NotificationsBell />
                 {/* User Profile Picture Icon & Account Dropdown */}
                 <div ref={profileWrapRef} className="relative">
@@ -884,6 +943,12 @@ function Header({ page, currentUserRole }) {
                         >
                             {profile.statusEmoji || "•"}
                         </span>
+                    )}
+
+                    {/* Telegram-style verified-email check, kept on the opposite
+                        corner so it never collides with the status indicator. */}
+                    {emailVerified && (
+                        <VerifiedBadge className="absolute -left-0.5 -bottom-0.5 h-4 w-4 ring-2 ring-[var(--bg)]" />
                     )}
                                                 
                     </button>

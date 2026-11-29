@@ -16,6 +16,8 @@ const taskSchema = new mongoose.Schema(
     priority: { type: String, enum: PRIORITIES, default: null },
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },
+    lastDueReminderSentAt: { type: Date, default: null },
+    lastDueReminderDateKey: { type: String, default: null },
     context: { type: String, default: '' },
     contextTool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     contextUpdatedAt: { type: Date, default: null },

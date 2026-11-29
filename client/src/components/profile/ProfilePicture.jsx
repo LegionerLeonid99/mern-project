@@ -2,11 +2,13 @@
 // Allows users to select, preview and remove their profile picture.
 
 import { useRef, useState } from 'react'
+import VerifiedBadge from '../ui/VerifiedBadge'
 
 function ProfilePicture({
   picture,
   name,
   onChange,
+  verified = false,
   canImportGithub = false,
   importingGithub = false,
   onImportGithub,
@@ -75,14 +77,22 @@ function ProfilePicture({
       </div>
 
       <div className="myprofile-picture-layout">
-        <div className="myprofile-avatar">
-          {picture ? (
-            <img
-              src={picture}
-              alt="Your profile"
+        <div className="relative w-fit shrink-0">
+          <div className="myprofile-avatar">
+            {picture ? (
+              <img
+                src={picture}
+                alt="Your profile"
+              />
+            ) : (
+              <span>{initials}</span>
+            )}
+          </div>
+          {verified && (
+            <VerifiedBadge
+              className="absolute -bottom-1 -right-1 h-7 w-7 ring-2 ring-[var(--bg)]"
+              label="Your email address is verified"
             />
-          ) : (
-            <span>{initials}</span>
           )}
         </div>
 

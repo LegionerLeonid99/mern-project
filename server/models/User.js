@@ -25,6 +25,7 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { normalizeEmailPreferences } = require('../services/emailService');
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -136,6 +137,29 @@ const userSchema = new mongoose.Schema(
      */
     resetPasswordToken: { type: String, select: false, default: null },
     resetPasswordExpires: { type: Date, select: false, default: null },
+
+    /**
+     * Email verification state & token (SHA-256 hash, 24-hour TTL).
+     */
+    emailVerified: { type: Boolean, default: false },
+    emailVerificationTokenHash: { type: String, select: false, default: null },
+    emailVerificationExpires: { type: Date, select: false, default: null },
+    emailVerificationSentAt: { type: Date, select: false, default: null },
+
+    /**
+     * Server-persisted email notification preferences (used by instant task/mention
+     * alerts and the background due-task / pending-invitation reminder scheduler).
+     */
+    emailPreferences: {
+      enabled: { type: Boolean, default: true },
+      dueTaskReminders: { type: Boolean, default: true },
+      dueReminderWindow: { type: String, enum: ['24h', '48h', '7d'], default: '24h' },
+      pendingInvitationReminders: { type: Boolean, default: true },
+      taskAssigned: { type: Boolean, default: true },
+      mentions: { type: Boolean, default: true },
+      digestFrequency: { type: String, enum: ['instant', 'daily', 'weekly', 'off'], default: 'daily' },
+      lastDueDigestSentAt: { type: Date, default: null },
+    },
   },
   { timestamps: true } // adds createdAt and updatedAt for us
 );
@@ -189,9 +213,31 @@ userSchema.methods.setResetToken = function setResetToken(rawToken) {
 };
 
 /**
+ * SHA-256 of a raw email-verification token.
+ * @param {string} rawToken
+ * @returns {string} Hex-encoded SHA-256 hash
+ */
+userSchema.statics.hashEmailToken = function hashEmailToken(rawToken) {
+  if (typeof rawToken !== 'string' || !rawToken) {
+    throw new TypeError('Verification token must be a non-empty string.');
+  }
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+};
+
+/**
+ * Stores a fresh single-use email-verification token, valid for 24 hours.
+ * @param {string} rawToken
+ */
+userSchema.methods.setEmailVerificationToken = function setEmailVerificationToken(rawToken) {
+  this.emailVerificationTokenHash = User.hashEmailToken(rawToken);
+  this.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  this.emailVerificationSentAt = new Date();
+};
+
+/**
  * The safe shape the client may see (no password hash, no __v).
  * Used for recent-logins list, member profiles, and auth responses.
- * @returns {Object} Public user object { id, name, email, lastLoginAt, createdAt }
+ * @returns {Object} Public user object { id, name, email, emailVerified, lastLoginAt, createdAt }
  */
 userSchema.methods.toPublic = function toPublic() {
   return {
@@ -199,6 +245,7 @@ userSchema.methods.toPublic = function toPublic() {
     name: this.name,
     email: this.email,
     handle: this.handle || '',
+    emailVerified: Boolean(this.emailVerified),
     githubConnected: Boolean(this.githubId),
     lastLoginAt: this.lastLoginAt,
     createdAt: this.createdAt,
@@ -217,6 +264,7 @@ userSchema.methods.toProfile = function toProfile() {
     handle: this.handle || '',
     bio: this.bio || '',
     picture: this.picture || '',
+    emailPreferences: normalizeEmailPreferences(this.emailPreferences),
   };
 };
 
@@ -256,7 +304,7 @@ userSchema.statics.checkSignupFields = function checkSignupFields({ name, email,
   }
   const trimmedHandle = typeof handle === 'string' ? handle.trim() : '';
   if (trimmedHandle.length < 3 || trimmedHandle.length > 20 || !HANDLE_PATTERN.test(trimmedHandle)) {
-    return 'Please choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.';
+    return 'Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.';
   }
   return User.checkPasswordStrength(password);
 };

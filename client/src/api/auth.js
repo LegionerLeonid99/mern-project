@@ -411,9 +411,35 @@ export async function fetchMe({ signal } = {}) {
   }
 }
 
-// POST /api/auth/forgot-password -> { sent: true, resetToken? }
+// POST /api/auth/forgot-password -> { sent: true, emailSent, devFallback, resetToken? }
 export async function forgotPassword(email) {
   return request('/forgot-password', { method: 'POST', body: { email: email.trim().toLowerCase() } });
+}
+
+// POST /api/auth/verify-email -> { user, verified: true }
+export async function verifyEmail(token) {
+  return request('/verify-email', {
+    method: 'POST',
+    body: { token: String(token || '').trim() },
+  });
+}
+
+// POST /api/auth/resend-verification -> { sent: true } | { alreadyVerified: true }
+export async function resendVerification(email) {
+  const body = typeof email === 'string' && email.trim() ? { email: email.trim().toLowerCase() } : {};
+  return request('/resend-verification', {
+    method: 'POST',
+    body,
+  });
+}
+
+// Merge updated fields (such as emailVerified) into the active local session without rotating JWT.
+export function updateSessionUser(partialUser) {
+  const session = getSession();
+  if (!session?.token || !session?.user || !partialUser) return null;
+  const updated = { ...session, user: { ...session.user, ...partialUser } };
+  saveSession(updated, isSessionRemembered());
+  return updated.user;
 }
 
 // POST /api/auth/reset-password -> { user, reset: true }. A reset never signs this

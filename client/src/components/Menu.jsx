@@ -8,6 +8,7 @@ import { api as projectsApi } from "../api/projects";
 import CreateProjectDialog from "./CreateProjectDialog";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import { initialsFor } from "../utils/assignees";
+import VerifiedBadge from "./ui/VerifiedBadge";
 import {
     MAX_SIDEBAR_PROJECTS,
     getProjectVisitMap,
@@ -912,18 +913,23 @@ function Menu() {
                             >
                                 {/* SPRINT 4 - Display the saved profile picture.
                                     Fall back to initials when no picture is available. */}
-                                <span
-                                    aria-hidden="true"
-                                    className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
-                                >
-                                    {profile.picture ? (
-                                        <img
-                                            src={profile.picture}
-                                            alt=""
-                                            className="h-full w-full rounded-full object-cover"
-                                        />
-                                    ) : (
-                                        initialsFor(profile.name, "", session.user.email)
+                                <span className="relative flex h-6 w-6 shrink-0">
+                                    <span
+                                        aria-hidden="true"
+                                        className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                                    >
+                                        {profile.picture ? (
+                                            <img
+                                                src={profile.picture}
+                                                alt=""
+                                                className="h-full w-full rounded-full object-cover"
+                                            />
+                                        ) : (
+                                            initialsFor(profile.name, "", session.user.email)
+                                        )}
+                                    </span>
+                                    {session.user.emailVerified && (
+                                        <VerifiedBadge className="absolute -bottom-1 -right-1 h-3 w-3 ring-1 ring-[var(--code-bg)]" />
                                     )}
                                 </span>
                                 {effectiveCollapsed ? (

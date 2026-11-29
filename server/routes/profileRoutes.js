@@ -4,10 +4,13 @@
 // Profile changes are stored in the existing MongoDB users collection.
 
 const express = require('express');
+const crypto = require('crypto');
 const User = require('../models/User');
 const Project = require('../models/Project');
 const { Task } = require('../kanban/models');
 const { requireAuth } = require('../middleware/auth');
+const { isSmtpConfigured, getMailerMode } = require('../utils/mailer');
+const emailService = require('../services/emailService');
 const {
   normalizeOAuthAvatarUrl,
   normalizeOAuthHandle,
@@ -183,18 +186,20 @@ router.patch('/', async (req, res) => {
 
     // Validate the user's personal username.
     if (Object.hasOwn(body, 'handle')) {
-      if (
-        typeof body.handle !== 'string' ||
-        body.handle.trim().length > 40 ||
-        !/^[A-Za-z0-9_.-]*$/.test(body.handle.trim())
-      ) {
+      // One simple username rule, same as sign-up: 3-20 chars, letters/numbers/._-.
+      // A leading '@' is decoration and stripped (mirrors the register route).
+      const cleanHandle =
+        typeof body.handle === 'string'
+          ? body.handle.trim().replace(/^@+/, '')
+          : ''
+      if (!/^[A-Za-z0-9._-]{3,20}$/.test(cleanHandle)) {
         return res.status(400).json({
           ok: false,
-          error: 'Please enter a valid username of up to 40 characters.',
-        });
+          error: 'Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.',
+        })
       }
 
-      updates.handle = body.handle.trim();
+      updates.handle = cleanHandle
     }
 
     // Validate the user's biography.
@@ -412,6 +417,21 @@ router.patch('/email', async (req, res) => {
       throw error;
     }
 
+    const rawVerifyToken = crypto.randomBytes(24).toString('hex');
+    user.emailVerified = false;
+    user.setEmailVerificationToken(rawVerifyToken);
+    await user.save();
+
+    emailService.sendVerificationEmail(user, rawVerifyToken).catch(() => {});
+    emailService
+      .sendSecurityAlertEmail({
+        to: oldEmail,
+        name: user.name,
+        eventTitle: 'Email address changed',
+        detail: `The primary email address for your KARDEX account was changed from ${oldEmail} to ${email}.`,
+      })
+      .catch(() => {});
+
     return res.json({
       ok: true,
       data: user.toProfile(),
@@ -499,6 +519,152 @@ router.post('/import-github', async (req, res) => {
       ok: false,
       error: 'Unable to import your GitHub profile.',
     });
+  }
+});
+
+const testEmailCooldown = new Map();
+
+function getLocalInboxUrl() {
+  if (process.env.NODE_ENV === 'production') return null;
+  const serverUrl = (process.env.SERVER_URL || `http://localhost:${process.env.PORT || 5001}`)
+    .trim()
+    .replace(/\/+$/, '');
+  return `${serverUrl}/dev/emails`;
+}
+
+// Retrieve email verification status and notification preferences.
+router.get('/email-preferences', async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: 'User account not found.' });
+    }
+    return res.json({
+      ok: true,
+      data: {
+        emailVerified: Boolean(user.emailVerified),
+        smtpConfigured: isSmtpConfigured(),
+        mailerMode: getMailerMode(),
+        localInboxUrl: getLocalInboxUrl(),
+        preferences: emailService.normalizeEmailPreferences(user.emailPreferences),
+      },
+    });
+  } catch (error) {
+    console.error('Email preferences retrieval failed:', error.stack);
+    return res.status(500).json({ ok: false, error: 'Unable to load email preferences.' });
+  }
+});
+
+// Update the signed-in user's server-persisted email notification preferences.
+router.patch('/email-preferences', async (req, res) => {
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ ok: false, error: 'Invalid email preferences payload.' });
+    }
+
+    const allowedKeys = new Set([
+      'enabled',
+      'dueTaskReminders',
+      'dueReminderWindow',
+      'pendingInvitationReminders',
+      'taskAssigned',
+      'mentions',
+      'digestFrequency',
+    ]);
+    const keys = Object.keys(body);
+    if (keys.length === 0 || keys.some((key) => !allowedKeys.has(key))) {
+      return res.status(400).json({ ok: false, error: 'Invalid email preference field.' });
+    }
+
+    const updates = {};
+    for (const key of ['enabled', 'dueTaskReminders', 'pendingInvitationReminders', 'taskAssigned', 'mentions']) {
+      if (Object.hasOwn(body, key)) {
+        if (typeof body[key] !== 'boolean') {
+          return res.status(400).json({ ok: false, error: `Preference "${key}" must be true or false.` });
+        }
+        updates[`emailPreferences.${key}`] = body[key];
+      }
+    }
+    if (Object.hasOwn(body, 'dueReminderWindow')) {
+      if (!emailService.VALID_WINDOWS.has(body.dueReminderWindow)) {
+        return res.status(400).json({ ok: false, error: 'Invalid due reminder window.' });
+      }
+      updates['emailPreferences.dueReminderWindow'] = body.dueReminderWindow;
+    }
+    if (Object.hasOwn(body, 'digestFrequency')) {
+      if (!emailService.VALID_FREQUENCIES.has(body.digestFrequency)) {
+        return res.status(400).json({ ok: false, error: 'Invalid digest frequency.' });
+      }
+      updates['emailPreferences.digestFrequency'] = body.digestFrequency;
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: updates },
+      { returnDocument: 'after', runValidators: true },
+    );
+    if (!updatedUser) {
+      return res.status(404).json({ ok: false, error: 'User account not found.' });
+    }
+
+    return res.json({
+      ok: true,
+      data: {
+        emailVerified: Boolean(updatedUser.emailVerified),
+        smtpConfigured: isSmtpConfigured(),
+        mailerMode: getMailerMode(),
+        localInboxUrl: getLocalInboxUrl(),
+        preferences: emailService.normalizeEmailPreferences(updatedUser.emailPreferences),
+      },
+    });
+  } catch (error) {
+    console.error('Email preferences update failed:', error.stack);
+    return res.status(500).json({ ok: false, error: 'Unable to save email preferences.' });
+  }
+});
+
+// Send a test notification email to verify inbox delivery (60s cooldown per user).
+router.post('/email-preferences/test', async (req, res) => {
+  try {
+    const userId = String(req.user._id);
+    const nowMs = Date.now();
+    const lastSentMs = testEmailCooldown.get(userId) || 0;
+    if (nowMs - lastSentMs < 60_000) {
+      return res.status(429).json({
+        ok: false,
+        error: 'Please wait a minute before sending another test email.',
+      });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: 'User account not found.' });
+    }
+
+    testEmailCooldown.set(userId, nowMs);
+    const result = await emailService.sendTestEmail(user);
+    if (result.error) {
+      return res.status(502).json({
+        ok: false,
+        error: `Could not send test email: ${result.error}`,
+      });
+    }
+
+    return res.json({
+      ok: true,
+      data: {
+        sent: Boolean(result.sent),
+        localInbox: Boolean(result.localInbox),
+        devPreview: Boolean(result.devPreview),
+        mailerMode: result.mode || getMailerMode(),
+        localInboxUrl: getLocalInboxUrl(),
+        to: user.email,
+      },
+    });
+  } catch (error) {
+    console.error('Test email failed:', error.stack);
+    return res.status(500).json({ ok: false, error: 'Unable to send test email.' });
   }
 });
 

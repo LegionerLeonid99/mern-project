@@ -709,6 +709,7 @@ test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, a
       name: 'Alice',
       email: 'alice@cardiff.ac.uk',
       handle: 'alice-gh',
+      emailVerified: false,
       githubConnected: true,
       lastLoginAt: null,
       createdAt: null,

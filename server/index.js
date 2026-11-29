@@ -26,6 +26,9 @@ const User = require('./models/User');
 const { attachUser, requireAuth } = require('./middleware/auth');
 const { hasPermission } = require('./middleware/projectPermissions');
 const { logActivity } = require('./utils/activityLog');
+const emailService = require('./services/emailService');
+const { startEmailReminderScheduler } = require('./jobs/emailReminderJob');
+const devInboxRoutes = require('./routes/devInboxRoutes');
 const httpError = require('./utils/httpError');
 const { taskFields, STAGE_LABELS } = require('./kanban/validation');
 
@@ -77,6 +80,9 @@ const kanbanModels = require('./kanban/models');
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/dashboard', createDashboardRouter());
 app.use('/api/codes', createCodeRouter());
+if (process.env.NODE_ENV !== 'production') {
+  app.use('/dev/emails', devInboxRoutes);
+}
 
 // SPRINT 3 - Find the authenticated member of a project (matching userId first, email fallback).
 function findCurrentMember(project, user) {
@@ -493,6 +499,20 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
       assigneeEmail.toLowerCase() !== (actorEmail || '').toLowerCase()
     ) {
       logGlobalTaskActivity(req, 'assigned', updated, { detail: assigneeEmail });
+      if (mongoose.connection.readyState === 1) {
+        User.findOne({ email: assigneeEmail.trim().toLowerCase() })
+          .lean()
+          .then((assigneeUser) => {
+            if (!assigneeUser) return null;
+            return emailService.sendTaskAssignedEmail(assigneeUser, {
+              actorName: req.user?.name || 'A teammate',
+              taskTitle: updated.title,
+              projectName: project?.name || 'your project',
+              dueDate: updated.dueDate || null,
+            });
+          })
+          .catch(() => {});
+      }
     }
   }
 });
@@ -607,6 +627,7 @@ mongoose
     backfillUserHandles().catch((err) =>
       console.error('Username backfill error:', err.message),
     );
+    startEmailReminderScheduler();
   })
   .catch((err) => console.error('MongoDB connection error:', err));
 
@@ -745,4 +766,7 @@ app.use((error, req, res, next) => {
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`Local Dev Inbox: http://localhost:${PORT}/dev/emails`);
+  }
 });

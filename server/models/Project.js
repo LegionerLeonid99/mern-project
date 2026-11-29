@@ -136,6 +136,12 @@ const projectSchema = new mongoose.Schema(
           default: null,
         },
 
+        // Email reminder deduplication timestamp.
+        lastReminderSentAt: {
+          type: Date,
+          default: null,
+        },
+
         _id: false,
       },
     ],

@@ -25,6 +25,7 @@ import TasksItems from './pages/TasksItems'
 import ForgotPassword from './pages/ForgotPassword'
 import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
+import VerifyEmail from './pages/VerifyEmail'
 import { getSession } from './api/auth'
 import { fetchCodeStatus, getCodeSessionId } from './api/codes'
 import { DESKTOP_BREAKPOINT_QUERY } from './utils/platform'
@@ -40,6 +41,7 @@ const pages = {
   oauth: OAuthCallback,
   forgot: ForgotPassword,
   resetpassword: ResetPassword,
+  verifyemail: VerifyEmail,
   projects: Projects,
   archived: Archived,
   prompts: Prompts,
@@ -59,7 +61,7 @@ const pages = {
   myprofile: MyProfile,
 }
 
-const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
+const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword', 'verifyemail'])
 const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
 
 // Relative navigation order used to pick the direction of the page-enter

@@ -464,11 +464,13 @@ async function seed() {
       user = new User({
         name: item.name,
         email: item.email,
+        emailVerified: true,
         lastLoginAt: minutesAgo(item.minsAgo),
       });
       await user.setPassword('password123');
     } else {
       user.name = item.name;
+      user.emailVerified = true;
       if (!user.lastLoginAt) user.lastLoginAt = minutesAgo(item.minsAgo);
     }
     // Backfill: accounts seeded before setPassword existed must still log in.

@@ -8,6 +8,7 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const githubImport = require('../utils/githubImport');
 const { EMAIL_PATTERN, cleanInvites } = require('../utils/inviteEmails');
+const emailService = require('../services/emailService');
 const { INVITATION_ROLES } = require('../utils/projectRoles');
 const { logActivity } = require('../utils/activityLog');
 
@@ -328,6 +329,20 @@ router.post('/', async (req, res) => {
   });
 
   res.set('Cache-Control', 'no-store');
+
+  for (const invitation of secureInvitations) {
+    emailService
+      .sendProjectInviteEmail({
+        to: invitation.email,
+        inviterName: userName(req),
+        projectName: project.name,
+        role: invitation.role,
+        projectId: String(project._id),
+        token: invitation.token,
+        expiresAt: invitation.expiresAt,
+      })
+      .catch(() => {});
+  }
 
   res.status(201).json({
     ok: true,
@@ -854,6 +869,18 @@ router.post('/:id/invite', async (req, res) => {
   }
 
   res.set('Cache-Control', 'no-store');
+
+  emailService
+    .sendProjectInviteEmail({
+      to: email,
+      inviterName: userName(req),
+      projectName: savedProject.name,
+      role,
+      projectId: String(savedProject._id),
+      token,
+      expiresAt,
+    })
+    .catch(() => {});
 
   res.status(201).json({
     ok: true,

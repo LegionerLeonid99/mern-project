@@ -20,7 +20,8 @@
 // signs the new user straight in.
 
 import { useEffect, useState } from "react";
-import { fetchOAuthProviders, getSession, oauthStartUrl, saveSession, signUp } from "../api/auth";
+import { fetchOAuthProviders, getSession, oauthStartUrl, resendVerification, saveSession, signUp } from "../api/auth";
+import { notify } from "../utils/toasts";
 import kardexLogo from "../assets/kardex-logo.png";
 import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
 import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
@@ -43,7 +44,8 @@ const iconProps = {
 function validate({ fullName, handle, email, password, confirmPassword }) {
     const errors = {};
     if (fullName.trim().length < 2) errors.fullName = "Enter your full name (2 characters or more).";
-    if (!/^[A-Za-z0-9._-]{3,20}$/.test(handle.trim())) errors.handle = "Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.";
+    // '@' is decoration (server strips it too), so remove it before checking the simple rule.
+    if (!/^[A-Za-z0-9._-]{3,20}$/.test(handle.trim().replace(/^@+/, ""))) errors.handle = "Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email address.";
     if (password.length < 8) errors.password = "Use at least 8 characters.";
     else if (!/[A-Z]/.test(password)) errors.password = "Include at least one capital letter (A-Z).";
@@ -88,6 +90,8 @@ function Signup() {
     const [errors, setErrors] = useState({}); // field-level validation errors
     const [status, setStatus] = useState(readOAuthErrorFromHash); // initial status from OAuth error in hash
     const [providers, setProviders] = useState(null);
+    const [verificationPending, setVerificationPending] = useState(null);
+    const [resendBusy, setResendBusy] = useState(false);
 
     // Clear OAuth error from hash on mount so it doesn't persist on refresh.
     // Runs once on component mount (empty dependency array).
@@ -133,9 +137,15 @@ function Signup() {
         setBusy(true);
         setStatus("Creating your account…");
         try {
-            const { user, token } = await signUp({ name: fullName.trim(), handle: handle.trim(), email: email.trim(), password, remember });
-            saveSession({ user, token }, remember); // tick box decides where the token is kept
-            setStatus(`Welcome, ${user.name}! Opening workspace setup…`);
+            const result = await signUp({ name: fullName.trim(), handle: handle.trim(), email: email.trim(), password, remember });
+            if (result.verificationRequired || !result.token) {
+                setVerificationPending({ email: result.user?.email || email.trim().toLowerCase() });
+                setStatus("Account created! Check your inbox to verify your email address before signing in.");
+                return;
+            }
+            saveSession({ user: result.user, token: result.token }, remember); // tick box decides where the token is kept
+            notify("Account created! Check your email to verify your address.", "info");
+            setStatus(`Welcome, ${result.user.name}! Opening workspace setup…`);
             window.location.assign("#setup");
         } catch (error) {
             setStatus(error.message || "Sign-up failed. Please try again.");
@@ -215,6 +225,47 @@ function Signup() {
 
             {/* ---- Section: Sign-up form card ---- */}
             <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
+                {verificationPending ? (
+                    <div className="space-y-4">
+                        <h2 className="!m-0 text-lg font-semibold text-[var(--text-h)]">Verify your email</h2>
+                        <p className="text-sm text-[var(--text)]">
+                            We sent a verification link to <strong className="text-[var(--text-h)]">{verificationPending.email}</strong>.
+                            Open the link in that email to activate your account, then sign in.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button
+                                type="button"
+                                disabled={resendBusy}
+                                onClick={async () => {
+                                    setResendBusy(true);
+                                    try {
+                                        await resendVerification(verificationPending.email);
+                                        setStatus("Verification email resent. Please check your inbox.");
+                                    } catch (err) {
+                                        setStatus(err.message || "Could not resend verification email.");
+                                    } finally {
+                                        setResendBusy(false);
+                                    }
+                                }}
+                                className="min-h-9 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--text-h)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+                            >
+                                {resendBusy ? "Sending…" : "Resend verification email"}
+                            </button>
+                            <a
+                                href="#login"
+                                className="inline-flex min-h-9 items-center rounded-sm bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                Go to sign in
+                            </a>
+                        </div>
+                        {status && (
+                            <p role="status" aria-live="polite" className="text-xs text-[var(--text-h)]">
+                                {status}
+                            </p>
+                        )}
+                    </div>
+                ) : (
+                <>
                 <form onSubmit={submitSignUp} noValidate className="flex flex-col gap-3.5">
                     {/* Full name field — required, min 2 chars. */}
                     <div>
@@ -402,6 +453,8 @@ function Signup() {
                         );
                     })}
                 </div>
+                </>
+                )}
             </div>
         </div>
     );

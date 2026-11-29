@@ -27,9 +27,12 @@ import {
     getSession,
     removeRecentLogin,
     removeSavedAccount,
+    resendVerification,
+    updateSessionUser,
     verifyAndSwitchAccount,
 } from "../api/auth";
-import { saveProfile } from "../api/profile";
+import { getEmailPreferences, saveEmailPreferences, saveProfile, sendTestEmail } from "../api/profile";
+import { notify } from "../utils/toasts";
 import { formatDateTime } from "../utils/formatDate";
 import { initialsFor } from "../utils/assignees";
 import { isMac } from "../utils/platform";
@@ -190,11 +193,11 @@ const SHORTCUTS_LIST = [
  * @param {boolean} checked - Current on/off state.
  * @param {function} onToggle - Called with the new boolean value when clicked.
  */
-function SwitchRow({ id, label, description, checked, onToggle }) {
+function SwitchRow({ id, label, description, checked, onToggle, disabled = false }) {
     return (
         <div className="flex items-start justify-between gap-4 py-3.5 first:pt-0 last:pb-0">
             <div className="min-w-0 flex-1">
-                <label htmlFor={id} className="block cursor-pointer text-sm font-semibold text-[var(--text-h)]">
+                <label htmlFor={id} className={`block text-sm font-semibold text-[var(--text-h)] ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
                     {label}
                 </label>
                 <p id={`${id}-desc`} className="mt-0.5 text-xs leading-relaxed text-[var(--text)]">
@@ -205,10 +208,11 @@ function SwitchRow({ id, label, description, checked, onToggle }) {
                 id={id}
                 type="button"
                 role="switch"
+                disabled={disabled}
                 aria-checked={checked}
                 aria-describedby={`${id}-desc`}
                 onClick={() => onToggle(!checked)}
-                className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${focusRing} ${
+                className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${focusRing} ${
                     checked
                         ? "border-[var(--accent-border)] bg-[var(--accent)]"
                         : "border-[var(--border-strong)] bg-[var(--bg)]"
@@ -329,6 +333,76 @@ function Preferences() {
     const headingId = useId();
     const landingSelectId = useId();
     const mobileTextSelectId = useId();
+    const reminderWindowSelectId = useId();
+    const digestFreqSelectId = useId();
+
+    const [emailPrefsState, setEmailPrefsState] = useState(() => ({
+        loading: Boolean(getSession()?.token),
+        error: "",
+        saving: false,
+        testing: false,
+        smtpConfigured: false,
+        mailerMode: "local",
+        localInboxUrl: "http://localhost:5001/dev/emails",
+        emailVerified: getSession()?.user?.emailVerified !== false,
+        preferences: {
+            enabled: true,
+            dueTaskReminders: true,
+            dueReminderWindow: "24h",
+            pendingInvitationReminders: true,
+            taskAssigned: true,
+            mentions: true,
+            digestFrequency: "daily",
+        },
+    }));
+    const [resendVerifyBusy, setResendVerifyBusy] = useState(false);
+
+    useEffect(() => {
+        let controller = null;
+        const loadEmailPrefs = async () => {
+            const session = getSession();
+            if (!session?.token) {
+                setEmailPrefsState((prev) => ({ ...prev, loading: false, error: "" }));
+                return;
+            }
+            controller?.abort();
+            controller = new AbortController();
+            setEmailPrefsState((prev) => ({ ...prev, loading: true, error: "" }));
+            try {
+                const data = await getEmailPreferences(controller.signal);
+                setEmailPrefsState((prev) => ({
+                    ...prev,
+                    loading: false,
+                    error: "",
+                    smtpConfigured: Boolean(data?.smtpConfigured),
+                    mailerMode: data?.mailerMode || "local",
+                    localInboxUrl: data?.localInboxUrl || prev.localInboxUrl,
+                    emailVerified: Boolean(data?.emailVerified),
+                    preferences: data?.preferences || prev.preferences,
+                }));
+                const current = getSession();
+                if (
+                    current?.user &&
+                    Boolean(current.user.emailVerified) !== Boolean(data?.emailVerified)
+                ) {
+                    updateSessionUser({ emailVerified: Boolean(data?.emailVerified) });
+                }
+            } catch (err) {
+                if (err?.name === "AbortError") return;
+                setEmailPrefsState((prev) => ({
+                    ...prev,
+                    loading: false,
+                    error: err?.message || "Could not load email notification settings.",
+                }));
+            }
+        };
+        loadEmailPrefs();
+        window.addEventListener("sessionchange", loadEmailPrefs);
+        return () => {
+            controller?.abort();
+            window.removeEventListener("sessionchange", loadEmailPrefs);
+        };
+    }, []);
 
     useEffect(() => {
         const syncSaved = () => {
@@ -352,6 +426,82 @@ function Preferences() {
             window.removeEventListener("storage", onStorage);
         };
     }, []);
+
+    const handleEmailPrefUpdate = async (partial, announcement) => {
+        const previousPrefs = emailPrefsState.preferences;
+        setEmailPrefsState((prev) => ({
+            ...prev,
+            saving: true,
+            preferences: { ...prev.preferences, ...partial },
+        }));
+        try {
+            const data = await saveEmailPreferences(partial);
+            setEmailPrefsState((prev) => ({
+                ...prev,
+                saving: false,
+                error: "",
+                smtpConfigured: Boolean(data?.smtpConfigured),
+                mailerMode: data?.mailerMode || prev.mailerMode,
+                localInboxUrl: data?.localInboxUrl || prev.localInboxUrl,
+                emailVerified: Boolean(data?.emailVerified),
+                preferences: data?.preferences || { ...prev.preferences, ...partial },
+            }));
+            setStatusMessage(announcement);
+            notify(announcement, "success");
+        } catch (err) {
+            setEmailPrefsState((prev) => ({
+                ...prev,
+                saving: false,
+                preferences: previousPrefs,
+            }));
+            const msg = err?.message || "Could not save email preferences.";
+            setStatusMessage(msg);
+            notify(msg, "error");
+        }
+    };
+
+    const handleSendTestEmail = async () => {
+        setEmailPrefsState((prev) => ({ ...prev, testing: true }));
+        try {
+            const data = await sendTestEmail();
+            const inboxUrl = data?.localInboxUrl || emailPrefsState.localInboxUrl;
+            const msg = data?.localInbox || data?.mailerMode === "local"
+                ? `Test email captured in Local Dev Inbox (${data.to}) — open ${inboxUrl}.`
+                : data?.devPreview
+                    ? `Test email preview logged for ${data.to}.`
+                    : `Test email sent to ${data?.to || profile.email}.`;
+            setStatusMessage(msg);
+            notify(msg, data?.localInbox || data?.devPreview ? "info" : "success");
+        } catch (err) {
+            const msg = err?.message || "Could not send test email.";
+            setStatusMessage(msg);
+            notify(msg, "error");
+        } finally {
+            setEmailPrefsState((prev) => ({ ...prev, testing: false }));
+        }
+    };
+
+    const handleResendVerification = async () => {
+        setResendVerifyBusy(true);
+        try {
+            const data = await resendVerification();
+            if (data?.alreadyVerified) {
+                setEmailPrefsState((prev) => ({ ...prev, emailVerified: true }));
+                updateSessionUser({ emailVerified: true });
+                notify("Your email address is already verified.", "success");
+            } else {
+                const msg = "Verification email sent. Check your inbox.";
+                setStatusMessage(msg);
+                notify(msg, "info");
+            }
+        } catch (err) {
+            const msg = err?.message || "Could not resend verification email.";
+            setStatusMessage(msg);
+            notify(msg, "error");
+        } finally {
+            setResendVerifyBusy(false);
+        }
+    };
 
     const applyUpdate = (partial, announcement) => {
         // Merge partial preference changes, persist to localStorage, apply CSS variables to <html>,
@@ -538,7 +688,31 @@ function Preferences() {
                             <span className="truncate text-xs text-[var(--text)]">@{profile.handle}</span>
                         </div>
                         {profile.email && (
-                            <p className="truncate text-xs text-[var(--text)]">{profile.email}</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <p className="truncate text-xs text-[var(--text)]">{profile.email}</p>
+                                {getSession()?.token && (
+                                    emailPrefsState.emailVerified ? (
+                                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                                            <span aria-hidden="true">✓</span>
+                                            Verified
+                                        </span>
+                                    ) : (
+                                        <>
+                                            <span className="inline-flex items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-h)]">
+                                                Unverified
+                                            </span>
+                                            <button
+                                                type="button"
+                                                disabled={resendVerifyBusy}
+                                                onClick={handleResendVerification}
+                                                className={`min-h-7 rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)] hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+                                            >
+                                                {resendVerifyBusy ? "Sending…" : "Resend verification"}
+                                            </button>
+                                        </>
+                                    )
+                                )}
+                            </div>
                         )}
                         <p className="text-xs text-[var(--text)]">
                             Last login:{" "}
@@ -1266,7 +1440,216 @@ function Preferences() {
                 </div>
             </section>
 
-            {/* ---- Section 5: Secret Code / Cheat Terminal ---- */}
+            {/* ---- Section 5: Email Notifications ---- */}
+            <section
+                aria-labelledby="pref-email-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
+                    <div>
+                        <h2 id="pref-email-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                            Email Notifications
+                        </h2>
+                        <p className="mt-1 text-xs text-[var(--text)]">
+                            Choose which reminders and activity updates KARDEX sends to your inbox. Saved to your account.
+                        </p>
+                    </div>
+                    {getSession()?.token && (
+                        <button
+                            type="button"
+                            disabled={emailPrefsState.testing || emailPrefsState.loading}
+                            onClick={handleSendTestEmail}
+                            className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] disabled:opacity-60 ${focusRing}`}
+                        >
+                            {emailPrefsState.testing ? "Sending test…" : "Send test email"}
+                        </button>
+                    )}
+                </div>
+
+                {!getSession()?.token ? (
+                    <p className="text-xs text-[var(--text)]">
+                        Sign in to configure account email notifications and test inbox delivery.
+                    </p>
+                ) : emailPrefsState.loading ? (
+                    <p role="status" className="text-xs text-[var(--text)]">
+                        Loading email notification preferences…
+                    </p>
+                ) : (
+                    <div className="space-y-4">
+                        {emailPrefsState.error && (
+                            <p
+                                role="alert"
+                                className="rounded-md border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--danger)]"
+                            >
+                                {emailPrefsState.error}
+                            </p>
+                        )}
+
+                        <div className="divide-y divide-[var(--border)]">
+                            <SwitchRow
+                                id="pref-email-enabled"
+                                label="Enable email notifications"
+                                description="Master switch for due-task reminders, pending invitation follow-ups, task assignments, and @mentions. Security emails for password resets and email changes are always sent."
+                                checked={emailPrefsState.preferences.enabled}
+                                disabled={emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { enabled: val },
+                                        val ? "Email notifications enabled." : "Email notifications paused."
+                                    )
+                                }
+                            />
+
+                            <SwitchRow
+                                id="pref-email-due"
+                                label="Due task reminders"
+                                description="Send a reminder digest for open tasks assigned to you that are overdue or approaching their due date."
+                                checked={emailPrefsState.preferences.dueTaskReminders}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { dueTaskReminders: val },
+                                        val ? "Due task reminder emails enabled." : "Due task reminder emails disabled."
+                                    )
+                                }
+                            />
+
+                            <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                                <div className="min-w-0 flex-1">
+                                    <label
+                                        htmlFor={reminderWindowSelectId}
+                                        className="block text-sm font-semibold text-[var(--text-h)]"
+                                    >
+                                        Due reminder lead time
+                                    </label>
+                                    <p className="mt-0.5 text-xs text-[var(--text)]">
+                                        How far ahead of a task&apos;s due date it is included in your reminder digest.
+                                    </p>
+                                </div>
+                                <select
+                                    id={reminderWindowSelectId}
+                                    disabled={!emailPrefsState.preferences.enabled || !emailPrefsState.preferences.dueTaskReminders || emailPrefsState.saving}
+                                    value={emailPrefsState.preferences.dueReminderWindow}
+                                    onChange={(e) =>
+                                        handleEmailPrefUpdate(
+                                            { dueReminderWindow: e.target.value },
+                                            "Due reminder lead time updated."
+                                        )
+                                    }
+                                    className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--text-h)] disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
+                                >
+                                    <option value="24h">24 hours before</option>
+                                    <option value="48h">48 hours before</option>
+                                    <option value="7d">7 days before</option>
+                                </select>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                                <div className="min-w-0 flex-1">
+                                    <label
+                                        htmlFor={digestFreqSelectId}
+                                        className="block text-sm font-semibold text-[var(--text-h)]"
+                                    >
+                                        Reminder digest frequency
+                                    </label>
+                                    <p className="mt-0.5 text-xs text-[var(--text)]">
+                                        Controls how often scheduled due-task digests may be sent.
+                                    </p>
+                                </div>
+                                <select
+                                    id={digestFreqSelectId}
+                                    disabled={!emailPrefsState.preferences.enabled || !emailPrefsState.preferences.dueTaskReminders || emailPrefsState.saving}
+                                    value={emailPrefsState.preferences.digestFrequency}
+                                    onChange={(e) =>
+                                        handleEmailPrefUpdate(
+                                            { digestFrequency: e.target.value },
+                                            "Reminder digest frequency updated."
+                                        )
+                                    }
+                                    className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--text-h)] disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
+                                >
+                                    <option value="instant">Instant (as tasks enter window)</option>
+                                    <option value="daily">Daily digest</option>
+                                    <option value="weekly">Weekly digest</option>
+                                    <option value="off">Off</option>
+                                </select>
+                            </div>
+
+                            <SwitchRow
+                                id="pref-email-invites"
+                                label="Pending invitation reminders"
+                                description="Send a gentle follow-up email for project invitations that remain pending after 24 hours."
+                                checked={emailPrefsState.preferences.pendingInvitationReminders}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { pendingInvitationReminders: val },
+                                        val
+                                            ? "Pending invitation reminders enabled."
+                                            : "Pending invitation reminders disabled."
+                                    )
+                                }
+                            />
+
+                            <SwitchRow
+                                id="pref-email-assigned"
+                                label="Task assigned to me"
+                                description="Email me when a teammate assigns a Kanban task to me."
+                                checked={emailPrefsState.preferences.taskAssigned}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { taskAssigned: val },
+                                        val ? "Task assignment emails enabled." : "Task assignment emails disabled."
+                                    )
+                                }
+                            />
+
+                            <SwitchRow
+                                id="pref-email-mentions"
+                                label="@Mentions in task comments"
+                                description="Email me when someone @mentions me in a task comment."
+                                checked={emailPrefsState.preferences.mentions}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { mentions: val },
+                                        val ? "@Mention emails enabled." : "@Mention emails disabled."
+                                    )
+                                }
+                            />
+                        </div>
+
+                        {emailPrefsState.mailerMode === "local" && emailPrefsState.localInboxUrl ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Local Dev Inbox active (zero-admin, works offline). Open caught emails at{" "}
+                                <a
+                                    href={emailPrefsState.localInboxUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={`font-semibold text-[var(--accent)] underline underline-offset-2 ${focusRing}`}
+                                >
+                                    {emailPrefsState.localInboxUrl}
+                                </a>.
+                            </p>
+                        ) : emailPrefsState.mailerMode === "gmail" ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Gmail SMTP active — emails are delivered directly to recipient inboxes.
+                            </p>
+                        ) : emailPrefsState.mailerMode === "smtp" ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Custom SMTP active — emails are delivered via your configured SMTP relay.
+                            </p>
+                        ) : emailPrefsState.mailerMode === "disabled" ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Email delivery is currently disabled (<code className="font-mono">EMAIL_ENABLED=false</code>).
+                            </p>
+                        ) : null}
+                    </div>
+                )}
+            </section>
+
+            {/* ---- Section 6: Secret Code / Cheat Terminal ---- */}
             <CheatTerminal
                 prefs={prefs}
                 onUnlocked={handleCheatUnlocked}

@@ -10,6 +10,8 @@ const {
   promptRecordFields,
 } = require('./validation');
 const { logActivity } = require('../utils/activityLog');
+const User = require('../models/User');
+const emailService = require('../services/emailService');
 
 // SPRINT 3 - Authentication and Role-Based Access Control.
 const { requireAuth } = require('../middleware/auth');
@@ -122,6 +124,58 @@ function createKanbanRouter({
       });
     } catch (err) {
       console.error('Failed to log task activity:', err.message);
+    }
+  }
+
+  async function notifyTaskAssigned(req, task) {
+    if (mongoose.connection.readyState !== 1 || !task?.assigneeUserId) return;
+    try {
+      const targetEmail = String(task.assigneeUserId).trim().toLowerCase();
+      if (!targetEmail) return;
+      const actor = actorFromReq(req);
+      if (actor.email && actor.email.trim().toLowerCase() === targetEmail) return;
+      const assigneeUser = await User.findOne({ email: targetEmail }).lean();
+      if (!assigneeUser) return;
+      const projectName = req.project?.name || (await resolveProjectName(req.params.projectId));
+      await emailService.sendTaskAssignedEmail(assigneeUser, {
+        actorName: actor.name,
+        taskTitle: task.title,
+        projectName,
+        dueDate: task.dueDate || null,
+      });
+    } catch (err) {
+      console.error('Task assignment email failed:', err.message);
+    }
+  }
+
+  async function notifyCommentMentions(req, comment) {
+    if (mongoose.connection.readyState !== 1 || !Array.isArray(comment?.mentions) || !comment.mentions.length) {
+      return;
+    }
+    try {
+      const actorEmail = req.user?.email ? req.user.email.trim().toLowerCase() : '';
+      const emails = [
+        ...new Set(
+          comment.mentions
+            .map((m) => String(m?.memberId || '').trim().toLowerCase())
+            .filter((email) => email && email !== actorEmail),
+        ),
+      ];
+      if (!emails.length) return;
+      const users = await User.find({ email: { $in: emails } }).lean();
+      const excerpt = String(comment.text || '').slice(0, 240);
+      await Promise.all(
+        users.map((mentionedUser) =>
+          emailService.sendMentionEmail(mentionedUser, {
+            authorName: req.user?.name || 'A teammate',
+            taskTitle: req.commentTaskTitle || 'a task',
+            projectName: req.commentProjectName || 'your project',
+            excerpt,
+          }),
+        ),
+      );
+    } catch (err) {
+      console.error('Mention email failed:', err.message);
     }
   }
 
@@ -310,6 +364,8 @@ function createKanbanRouter({
     if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
     req.commentScope = { projectId, taskId };
     req.commentMembers = project.members;
+    req.commentProjectName = project.name;
+    req.commentTaskTitle = task.title;
     next();
   }
 
@@ -351,6 +407,7 @@ function createKanbanRouter({
         authorName: req.user.name,
       });
       res.status(201).json(commentResponse(comment, req.user));
+      notifyCommentMentions(req, comment);
     });
 
   router
@@ -707,6 +764,7 @@ function createKanbanRouter({
       task.assigneeUserId !== actorFromReq(req).email
     ) {
       logTaskActivity(req, 'assigned', task, { detail: task.assigneeUserId });
+      notifyTaskAssigned(req, task);
     }
   });
 
