@@ -22,7 +22,7 @@ const API_URL = (
 ).replace(/\/$/, '')
 
 const primaryButton =
-  'rounded-lg bg-[#00684A] px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+  'rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
 
 const secondaryButton =
   'rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
@@ -32,9 +32,9 @@ const inputStyle =
 
 const ROLE_STYLES = {
   developer: { border: 'var(--border-strong)', color: 'var(--text-h)' },
-  observer: { border: '#0F766E', color: '#0F766E' },
-  'project manager': { border: '#2563EB', color: '#2563EB' },
-  owner: { border: '#D97706', color: '#D97706' },
+  observer: { border: 'var(--accent-border)', color: 'var(--accent)' },
+  'project manager': { border: 'light-dark(#2563EB, #93C5FD)', color: 'light-dark(#2563EB, #93C5FD)' },
+  owner: { border: 'light-dark(#B45309, #FFA948)', color: 'light-dark(#B45309, #FFA948)' },
 }
 
 function getRoleStyle(role) {
@@ -114,8 +114,10 @@ function StatusBadge({ status }) {
   const expired = status === 'expired'
   return (
     <span
-      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-        expired ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'
+      className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+        expired
+          ? 'border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] text-[var(--danger)]'
+          : 'border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]'
       }`}
     >
       {expired ? 'Expired' : 'Pending'}
@@ -203,7 +205,7 @@ function PreviewProjectModal({
         </dl>
 
         {error && (
-          <p role="alert" className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">
+          <p role="alert" className="mt-4 rounded-lg border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] p-3 text-sm text-[var(--danger)]">
             {error}
           </p>
         )}
@@ -546,7 +548,7 @@ function Invitations() {
       {message && (
         <div
           role="status"
-          className="mt-5 rounded-lg border border-green-300 bg-green-50 p-4 text-sm text-green-800"
+          className="mt-5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] p-4 text-sm text-[var(--accent)]"
         >
           <p>{message}</p>
           {message.startsWith('You successfully joined') && (
@@ -564,7 +566,7 @@ function Invitations() {
       )}
 
       {error && !previewInvitation && (
-        <div role="alert" className="mt-5 rounded-lg border border-red-300 p-4 text-sm text-red-600">
+        <div role="alert" className="mt-5 rounded-lg border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] p-4 text-sm text-[var(--danger)]">
           {error}
         </div>
       )}
@@ -664,7 +666,7 @@ function Invitations() {
           {(activeTab === 'received' ? loadingReceived : loadingSent) ? (
             <p className="mt-6 text-sm text-[var(--text)]">Loading invitations...</p>
           ) : (activeTab === 'received' ? receivedError : sentError) ? (
-            <div role="alert" className="mt-6 rounded-lg border border-red-300 p-4 text-sm text-red-600">
+            <div role="alert" className="mt-6 rounded-lg border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] p-4 text-sm text-[var(--danger)]">
               {activeTab === 'received' ? receivedError : sentError}
             </div>
           ) : visibleInvitations.length === 0 ? (
@@ -721,14 +723,14 @@ function Invitations() {
           <div
             className="rounded-xl p-5 text-white"
             style={{
-              background: 'linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%)',
+              background: 'var(--hero-card-bg)',
             }}
           >
             <span
               className="flex h-10 w-10 items-center justify-center rounded-lg"
-              style={{ background: 'rgba(0,237,100,0.18)' }}
+              style={{ background: 'rgba(255, 241, 220, 0.14)' }}
             >
-              <FolderIcon />
+              <FolderIcon color="#fff" />
             </span>
 
             <h2 className="mt-3 text-base font-semibold">Your invitations</h2>

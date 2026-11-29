@@ -21,7 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSession, resetPassword } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Shared Tailwind class string for form inputs.
@@ -112,10 +112,11 @@ function ResetPassword() {
   useEffect(() => { passwordInputRef.current?.focus(); }, []);
 
   /**
-   * Submit handler: validates password length and match, calls the API,
-   * and on success redirects to #home (the server returns a fresh JWT).
-   * Validation rules (matching Signup):
-   * - Password must be at least 8 characters.
+   * Submit handler: validates password strength and match, calls the API,
+   * and on success returns to the login page pre-filled with the account email
+   * so the user signs in with the NEW password (no auto-login after a reset).
+   * Validation rules (matching Signup and the server's checkPasswordStrength):
+   * - Password must be at least 8 characters, with a capital letter and a symbol.
    * - Password and confirm must match exactly.
    * @param {React.FormEvent} e - Form submit event
    */
@@ -123,6 +124,14 @@ function ResetPassword() {
     e.preventDefault();
     if (password.length < 8) {
       setStatus("Your password must be at least 8 characters.");
+      return;
+    }
+    if (!/[A-Z]/.test(password)) {
+      setStatus("Your password must include at least one capital letter (A-Z).");
+      return;
+    }
+    if (!/[^A-Za-z0-9]/.test(password)) {
+      setStatus("Your password must include at least one symbol (such as ! ? or #).");
       return;
     }
     if (password !== confirm) {
@@ -134,11 +143,13 @@ function ResetPassword() {
     try {
       // Calls POST /api/auth/reset-password with { token, password }.
       // Server validates the single-use token (hashed, 1-hour TTL), applies password rules,
-      // clears the token, and returns { user, token: newJWT }.
+      // clears the token, and REVOKES any active session — it returns { user, reset: true }
+      // and no JWT, so the account must sign in again with the new password.
       const { user } = await resetPassword(token.trim(), password);
-      setStatus(`Password updated. Signed in as ${user.name}. Opening home…`);
-      // Hash navigation to #home triggers App.jsx route change; JWT is stored in localStorage by api/auth.
-      window.location.hash = "#home";
+      setStatus("Password updated. Please sign in with your new password.");
+      // Send the user to the login page with the email pre-filled; Login.jsx auto-focuses
+      // the password field for this ?email= route.
+      window.location.hash = user?.email ? `#login?email=${encodeURIComponent(user.email)}` : "#login";
     } catch (error) {
       setStatus(error.message || "The reset failed. Please try again.");
       setBusy(false);
@@ -163,11 +174,11 @@ function ResetPassword() {
         </a>
         <button
           type="button"
-          onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+          aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          {theme === "dark" ? (
+          {isDarkLikeTheme(theme) ? (
             <svg {...iconProps} aria-hidden="true">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -187,7 +198,7 @@ function ResetPassword() {
           </h1>
           <p className="mt-2 text-sm text-[var(--text)]">
             {hashToken
-              ? "Your reset token was picked up from the link. Set a new password and you will be signed in straight away."
+              ? "Your reset token was picked up from the link. Set a new password, then sign in with it on the login page."
               : "This page was opened directly — paste the one-time token from the reset screen above."}
           </p>
 
@@ -224,7 +235,7 @@ function ResetPassword() {
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 8 characters"
+                  placeholder="At least 8 characters, one capital letter, one symbol"
                   autoComplete="new-password"
                   minLength={8}
                   required

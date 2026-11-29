@@ -8,6 +8,11 @@ const User = require('../models/User');
 const Project = require('../models/Project');
 const { Task } = require('../kanban/models');
 const { requireAuth } = require('../middleware/auth');
+const {
+  normalizeOAuthAvatarUrl,
+  normalizeOAuthHandle,
+  normalizeOAuthName,
+} = require('../utils/oauth');
 
 const router = express.Router();
 
@@ -39,6 +44,9 @@ function isValidPicture(value) {
 
   // An empty picture means the user has removed their photo.
   if (value === '') return true;
+
+  // Allow validated GitHub HTTPS avatar URLs imported via OAuth.
+  if (normalizeOAuthAvatarUrl(value) !== '') return true;
 
   if (value.length > 2796300) return false;
 
@@ -297,12 +305,12 @@ router.patch('/email', async (req, res) => {
       });
     }
 
-    // Accounts created through GitHub or GitLab have no password.
+    // Accounts created through GitHub have no password.
     if (!user.passwordHash) {
       return res.status(400).json({
         ok: false,
         error:
-          'This account signs in through GitHub or GitLab and has no password, so its email cannot be changed here.',
+          'This account signs in through GitHub and has no password, so its email cannot be changed here.',
       });
     }
 
@@ -421,6 +429,75 @@ router.patch('/email', async (req, res) => {
     return res.status(500).json({
       ok: false,
       error: 'Unable to change your email address.',
+    });
+  }
+});
+
+// Refresh profile photo and username from the linked GitHub OAuth account.
+router.post('/import-github', async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select('+picture +githubAccessToken');
+    if (!user) {
+      return res.status(404).json({
+        ok: false,
+        error: 'User account not found.',
+      });
+    }
+
+    if (!user.githubId && !user.githubAccessToken) {
+      return res.status(400).json({
+        ok: false,
+        error: 'This account is not linked to GitHub OAuth.',
+      });
+    }
+
+    const url = user.githubAccessToken
+      ? 'https://api.github.com/user'
+      : `https://api.github.com/user/${encodeURIComponent(user.githubId)}`;
+
+    const headers = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'cm6311-group-10',
+      ...(user.githubAccessToken && { Authorization: `Bearer ${user.githubAccessToken}` }),
+    };
+
+    const ghRes = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (!ghRes.ok) {
+      return res.status(502).json({
+        ok: false,
+        error: 'Could not fetch your profile from GitHub.',
+      });
+    }
+
+    const ghProfile = await ghRes.json().catch(() => ({}));
+    const handle = normalizeOAuthHandle(ghProfile.login || '');
+    const picture = normalizeOAuthAvatarUrl(ghProfile.avatar_url || '');
+
+    if (picture) {
+      user.picture = picture;
+    }
+    if (handle) {
+      user.handle = handle;
+    }
+    if (!user.name && ghProfile.name) {
+      user.name = normalizeOAuthName(ghProfile.name, user.email);
+    }
+
+    await user.save();
+
+    return res.json({
+      ok: true,
+      data: user.toProfile(),
+    });
+  } catch (error) {
+    console.error('GitHub profile import failed:', error.stack);
+    return res.status(500).json({
+      ok: false,
+      error: 'Unable to import your GitHub profile.',
     });
   }
 });

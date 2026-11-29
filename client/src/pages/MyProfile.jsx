@@ -4,8 +4,8 @@
 // Retrieves and saves personal profile information through the backend API.
 
 import { useEffect, useState } from 'react'
-import { getProfile, saveProfile } from '../api/profile'
-import { authHeaders, fetchMe } from '../api/auth'
+import { getProfile, importGithubProfile, saveProfile } from '../api/profile'
+import { authHeaders, fetchMe, getSession } from '../api/auth'
 import { saveUserProfile, getSessionIdentity } from '../utils/preferences'
 
 import ProfilePicture from '../components/profile/ProfilePicture'
@@ -88,9 +88,11 @@ function MyProfile() {
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [importingGithub, setImportingGithub] = useState(false)
 
   const [feedback, setFeedback] = useState('')
   const [feedbackType, setFeedbackType] = useState('info')
+  const canImportGithub = Boolean(getSession()?.user?.githubConnected)
 
   // Retrieve the saved profile when the page opens.
   useEffect(() => {
@@ -152,6 +154,30 @@ function MyProfile() {
   const handleCancel = () => {
     setDraft(createProfileDraft(profile))
     setFeedback('')
+  }
+
+  const handleImportGithub = async () => {
+    if (importingGithub || saving || loading) return
+    setImportingGithub(true)
+    setFeedback('')
+    try {
+      const savedProfile = await importGithubProfile()
+      setProfile(savedProfile)
+      setDraft(createProfileDraft(savedProfile))
+      syncSharedProfile(savedProfile)
+      try {
+        await fetchMe({})
+      } catch {
+        // Non-fatal if session refresh fails.
+      }
+      setFeedbackType('success')
+      setFeedback('Imported your GitHub username and profile picture.')
+    } catch (error) {
+      setFeedbackType('error')
+      setFeedback(error.message || 'Unable to import from GitHub.')
+    } finally {
+      setImportingGithub(false)
+    }
   }
 
   // Validate and save the profile to MongoDB.
@@ -352,6 +378,9 @@ function MyProfile() {
             onChange={(value) =>
               handleChange('picture', value)
             }
+            canImportGithub={canImportGithub}
+            importingGithub={importingGithub}
+            onImportGithub={handleImportGithub}
           />
 
           <PersonalInformation

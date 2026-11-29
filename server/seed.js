@@ -18,6 +18,7 @@ const mongoose = require('mongoose');
 const User = require('./models/User');
 const Project = require('./models/Project');
 const { Task, Deliverable } = require('./kanban/models');
+const { ensureDefaultPromoCodes } = require('./utils/seedPromoCodes');
 
 // --- Date helpers -----------------------------------------------------------
 // The seed data is written relative to "today" so the demo always looks fresh:
@@ -587,9 +588,11 @@ async function seed() {
     }
   }
 
+  const promoCount = await ensureDefaultPromoCodes();
+
   // Human-readable summary of what the run touched (created + already-present).
   console.log(
-    `Seed complete: ${userCount} users, ${projectMap.size} projects, ${taskCount} seeded tasks checked/created, ${deliverableCount} deliverable groups.`
+    `Seed complete: ${userCount} users, ${projectMap.size} projects, ${taskCount} seeded tasks checked/created, ${deliverableCount} deliverable groups, ${promoCount} promo codes.`
   );
   await mongoose.disconnect();
 }

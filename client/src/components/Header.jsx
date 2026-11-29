@@ -14,7 +14,8 @@ import {
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import { formatDateTime } from "../utils/formatDate";
 import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
-import { usePreferences, useUserProfile } from "../utils/preferences";
+import { getSessionIdentity, saveUserProfile, usePreferences, useUserProfile } from "../utils/preferences";
+import { getProfile } from "../api/profile";
 import { initialsFor } from "../utils/assignees";
 import { describeSessionMode } from "../utils/sessionStatus";
 import { recordProjectVisit } from "../utils/recentProjects";
@@ -315,6 +316,37 @@ function Header({ page, currentUserRole }) {
             window.removeEventListener("sessionchange", onRefresh);
         };
     }, [loadSearchProjects]);
+
+    // Hydrate profile photo, handle, and bio from MongoDB whenever the signed-in session changes.
+    useEffect(() => {
+        let cancelled = false;
+        const syncServerProfile = async () => {
+            const identity = getSessionIdentity();
+            if (!getSession()?.token || !identity?.id) return;
+            try {
+                const savedProfile = await getProfile();
+                if (cancelled || !savedProfile) return;
+                const currentIdentity = getSessionIdentity();
+                if (!currentIdentity?.id || String(currentIdentity.id) !== String(savedProfile.id)) {
+                    return;
+                }
+                saveUserProfile({
+                    name: savedProfile.name,
+                    handle: savedProfile.handle || "",
+                    bio: savedProfile.bio || "",
+                    picture: savedProfile.picture || "",
+                });
+            } catch {
+                // Keep locally cached profile when offline or unavailable.
+            }
+        };
+        syncServerProfile();
+        window.addEventListener("sessionchange", syncServerProfile);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("sessionchange", syncServerProfile);
+        };
+    }, []);
 
     const [profileOpen, setProfileOpen] = useState(false);
     const [activePanel, setActivePanel] = useState(null); // null | "status" | "switch"

@@ -20,7 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { forgotPassword, getSession } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Shared Tailwind class string for form inputs.
@@ -156,11 +156,11 @@ function ForgotPassword() {
         </a>
         <button
           type="button"
-          onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+          aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          {theme === "dark" ? (
+          {isDarkLikeTheme(theme) ? (
             <svg {...iconProps} aria-hidden="true">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />

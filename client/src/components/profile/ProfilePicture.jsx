@@ -3,7 +3,14 @@
 
 import { useRef, useState } from 'react'
 
-function ProfilePicture({ picture, name, onChange }) {
+function ProfilePicture({
+  picture,
+  name,
+  onChange,
+  canImportGithub = false,
+  importingGithub = false,
+  onImportGithub,
+}) {
   const fileInputRef = useRef(null)
   const [error, setError] = useState('')
 
@@ -97,6 +104,17 @@ function ProfilePicture({ picture, name, onChange }) {
             >
               Remove
             </button>
+
+            {canImportGithub && onImportGithub && (
+              <button
+                type="button"
+                className="myprofile-button myprofile-button-secondary"
+                onClick={onImportGithub}
+                disabled={importingGithub}
+              >
+                {importingGithub ? 'Importing…' : 'Import from GitHub'}
+              </button>
+            )}
           </div>
 
           <p className="myprofile-help">

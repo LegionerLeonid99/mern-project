@@ -9,6 +9,8 @@ const memberRoutes = require('./routes/memberRoutes'); // ADDED for Members back
 const createPromptRouter = require('./routes/promptRoutes'); // ADDED by Gustas: Prompt Library
 const createAllPromptsRouter = require('./routes/allPromptsRoutes'); // ADDED by Gustas: Prompt Library of all projects
 const createTaskArchiveRouter = require('./routes/taskArchiveRoutes'); // ADDED by Gustas: Task Archive
+const createCodeRouter = require('./routes/codeRoutes');
+const { ensureDefaultPromoCodes } = require('./utils/seedPromoCodes');
 
 // SPRINT 3 - Secure invitation management.
 const invitationRoutes = require('./routes/invitationRoutes');
@@ -74,6 +76,7 @@ const kanbanModels = require('./kanban/models');
 
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/dashboard', createDashboardRouter());
+app.use('/api/codes', createCodeRouter());
 
 // SPRINT 3 - Find the authenticated member of a project (matching userId first, email fallback).
 function findCurrentMember(project, user) {
@@ -530,7 +533,12 @@ app.get('/', (req, res) => {
 // Connection to MongoDB
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => console.log('MongoDB connected'))
+  .then(() => {
+    console.log('MongoDB connected');
+    ensureDefaultPromoCodes().catch((err) =>
+      console.error('Promo code seed error:', err.message),
+    );
+  })
   .catch((err) => console.error('MongoDB connection error:', err));
 
 const PORT = process.env.PORT || 5001;

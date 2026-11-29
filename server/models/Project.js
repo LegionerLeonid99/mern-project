@@ -145,6 +145,17 @@ const projectSchema = new mongoose.Schema(
     tasksTotal: { type: Number, default: 0, min: 0 },
     tasksDone: { type: Number, default: 0, min: 0 },
     tasksOverdue: { type: Number, default: 0, min: 0 },
+
+    // Optional GitHub repository metadata when the board was created by importing GitHub issues.
+    githubRepo: {
+      type: {
+        _id: false,
+        fullName: { type: String, trim: true, default: '' },
+        htmlUrl: { type: String, trim: true, default: '' },
+        importedAt: { type: Date, default: null },
+      },
+      default: null,
+    },
   },
   { timestamps: true } // adds createdAt and updatedAt for us
 );

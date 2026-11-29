@@ -37,7 +37,7 @@ import {
 } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
 import { initialsFor } from "../utils/assignees";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -165,7 +165,7 @@ function Login() {
         if (initialPrefillEmail) {
             return {
                 id: 1,
-                message: `Enter the password for ${initialPrefillEmail} to switch accounts.`,
+                message: `Enter the password for ${initialPrefillEmail} to sign in.`,
                 type: "info",
             };
         }
@@ -283,7 +283,7 @@ function Login() {
                     role={toast.type === "error" ? "alert" : "status"}
                     aria-live={toast.type === "error" ? "assertive" : "polite"}
                     className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${toast.type === "error"
-                        ? "border-[#b42318]/50 border-l-4 border-l-[#b42318]"
+                        ? "border-[var(--danger)]/50 border-l-4 border-l-[var(--danger)]"
                         : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
                         }`}
                 >
@@ -395,11 +395,11 @@ function Login() {
                     </a>
                     <button
                         type="button"
-                        onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-                        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                        onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+                        aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
-                        {theme === "dark" ? (
+                        {isDarkLikeTheme(theme) ? (
                             <svg {...iconProps} aria-hidden="true">
                                 <circle cx="12" cy="12" r="4" />
                                 <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -545,29 +545,29 @@ function Login() {
                 <div className="flex items-center gap-3" aria-hidden="true">
                     <span className="h-px flex-1 bg-[var(--border-strong)]" />
                     <span className="text-xs font-medium uppercase tracking-wide text-[var(--text)]">
-                        or sign in with email
+                        or sign in with email or username
                     </span>
                     <span className="h-px flex-1 bg-[var(--border-strong)]" />
                 </div>
 
                 {/* ---- Section: Separate slim sign-in form card ---- */}
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
-                    <h2 className="sr-only">Sign in with email</h2>
+                    <h2 className="sr-only">Sign in with email or username</h2>
                     <form onSubmit={submitSignIn} className="flex flex-col gap-3.5">
                         <div>
                             <label
                                 htmlFor="login-email"
                                 className="mb-1.5 block text-sm font-medium text-[var(--text-h)]"
                             >
-                                Email
+                                Email or username
                             </label>
                             <input
                                 id="login-email"
-                                type="email"
+                                type="text"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                placeholder="you@cardiff.ac.uk"
-                                autoComplete="email"
+                                placeholder="you@cardiff.ac.uk or your username"
+                                autoComplete="username"
                                 required
                                 className={inputClass}
                             />
@@ -660,17 +660,9 @@ function Login() {
                         <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
 
-                    {/* OAuth provider buttons (GitLab & GitHub). */}
-                    <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    {/* OAuth provider button (GitHub). */}
+                    <div className="mt-3 grid grid-cols-1 gap-2.5">
                         {[
-                            {
-                                id: "gitlab",
-                                defaultLabel: "Cardiff GitLab",
-                                defaultHost: "git.cardiff.ac.uk",
-                                path: (
-                                    <path d="m22 13.3-1-3.1-2-6.2a.5.5 0 0 0-.9 0l-2 6.2H7.9l-2-6.2a.5.5 0 0 0-.9 0l-2 6.2-1 3.1a1 1 0 0 0 .4 1.1L12 21l9.6-6.6a1 1 0 0 0 .4-1.1Z" />
-                                ),
-                            },
                             {
                                 id: "github",
                                 defaultLabel: "GitHub",
@@ -707,7 +699,7 @@ function Login() {
 
                 {/* Fine print (reference: legal line at the bottom). */}
                 <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
-                    Sign-in is live: your email goes to <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/login</code>{" "}
+                    Sign-in is live: your email or username goes to <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/login</code>{" "}
                     and your account lives in our MongoDB Atlas database. Passwords are stored as bcrypt hashes, never
                     as plain text.
                 </p>

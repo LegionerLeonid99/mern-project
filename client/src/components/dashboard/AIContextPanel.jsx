@@ -210,7 +210,7 @@ export default function AIContextPanel({ onViewAllClick }) {
 
       <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
         <div
-          style={{ height: '100%', width: `${isLoading || isError || isNoTasks ? 0 : percent}%`, borderRadius: 3, background: 'linear-gradient(90deg, #C084FC 0%, #9333EA 100%)' }}
+          style={{ height: '100%', width: `${isLoading || isError || isNoTasks ? 0 : percent}%`, borderRadius: 3, background: 'var(--ai-ctx-bar-bg)' }}
         />
       </div>
 

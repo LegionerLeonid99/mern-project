@@ -3,6 +3,7 @@ import Menu from './components/Menu'
 import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
+import ViceModeEffects from './components/ViceModeEffects'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
@@ -24,8 +25,9 @@ import ForgotPassword from './pages/ForgotPassword'
 import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
 import { getSession } from './api/auth'
+import { fetchCodeStatus, getCodeSessionId } from './api/codes'
 import { DESKTOP_BREAKPOINT_QUERY } from './utils/platform'
-import { usePreferences } from './utils/preferences'
+import { getPreferences, savePreferences, usePreferences } from './utils/preferences'
 
 // SPRINT 4 - Personal profile settings page.
 import MyProfile from './pages/MyProfile'
@@ -139,6 +141,35 @@ function App() {
   }, [])
 
   useEffect(() => {
+    let controller = null
+    const syncCodeStatus = () => {
+      if (controller) controller.abort()
+      const activeController = new AbortController()
+      controller = activeController
+      fetchCodeStatus(getCodeSessionId(), { signal: activeController.signal }).then((res) => {
+        if (activeController.signal.aborted || !res?.ok || !res.viceModeUnlocked) return
+        const current = getPreferences()
+        const serverReward = Array.isArray(res.rewards) && res.rewards.length > 0 ? res.rewards[0] : null
+        if (!current.viceUnlocked) {
+          savePreferences({
+            viceUnlocked: true,
+            viceReward: serverReward,
+            ...(res.activeTheme === 'vice-mode' && current.theme === 'system' ? { theme: 'vice' } : {}),
+          })
+        } else if (!current.viceReward && serverReward) {
+          savePreferences({ viceReward: serverReward })
+        }
+      })
+    }
+    syncCodeStatus()
+    window.addEventListener('sessionchange', syncCodeStatus)
+    return () => {
+      if (controller) controller.abort()
+      window.removeEventListener('sessionchange', syncCodeStatus)
+    }
+  }, [])
+
+  useEffect(() => {
     ensureAuthenticatedHash()
     const syncPage = () => {
       ensureAuthenticatedHash()
@@ -225,6 +256,7 @@ function App() {
           </div>
         </main>
         {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+        <ViceModeEffects />
       </div>
     )
   }
@@ -246,6 +278,7 @@ function App() {
       </div>
       <Footer />
       {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+      <ViceModeEffects />
     </div>
   )
 }

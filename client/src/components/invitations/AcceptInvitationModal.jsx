@@ -111,10 +111,10 @@ function AcceptInvitationModal({
         aria-labelledby="accept-invitation-title"
         aria-describedby="accept-invitation-description"
         onKeyDown={handleKeyDown}
-        className="kardex-accept-invitation w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+        className="kardex-accept-invitation w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
       >
         {/* Invitation icon */}
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]">
           <svg
             width="24"
             height="24"
@@ -141,7 +141,7 @@ function AcceptInvitationModal({
         {/* Dialog heading */}
         <h2
           id="accept-invitation-title"
-          className="!m-0 !text-xl !font-semibold text-gray-900 dark:text-white"
+          className="!m-0 !text-xl !font-semibold text-[var(--text-h)]"
         >
           Accept project invitation
         </h2>
@@ -149,7 +149,7 @@ function AcceptInvitationModal({
         {/* Explain how the invitation works */}
         <p
           id="accept-invitation-description"
-          className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-300"
+          className="mt-2 text-sm leading-6 text-[var(--text)]"
         >
           Enter the invitation link shared with you by a
           project Owner or Project Manager.
@@ -163,7 +163,7 @@ function AcceptInvitationModal({
           {/* Invitation link field */}
           <label
             htmlFor="accept-invitation-link"
-            className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
+            className="mb-2 block text-sm font-medium text-[var(--text-h)]"
           >
             Invitation link
           </label>
@@ -185,12 +185,12 @@ function AcceptInvitationModal({
                 ? 'accept-invitation-error'
                 : undefined
             }
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)]"
           />
 
           {/* Explain the email verification requirement */}
-          <div className="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-800">
-            <p className="text-xs leading-5 text-gray-600 dark:text-gray-300">
+          <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+            <p className="text-xs leading-5 text-[var(--text)]">
               You must be signed in using the email address
               that received the invitation.
             </p>
@@ -201,7 +201,7 @@ function AcceptInvitationModal({
             <p
               id="accept-invitation-error"
               role="alert"
-              className="mt-3 text-sm text-red-700 dark:text-red-400"
+              className="mt-3 text-sm text-[var(--danger)]"
             >
               {acceptError}
             </p>
@@ -213,7 +213,7 @@ function AcceptInvitationModal({
               type="button"
               onClick={handleClose}
               disabled={accepting}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)]"
             >
               Cancel
             </button>
@@ -225,7 +225,7 @@ function AcceptInvitationModal({
                 accepting ||
                 !acceptLink.trim()
               }
-              className="rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {accepting
                 ? 'Accepting...'

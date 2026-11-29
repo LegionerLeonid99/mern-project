@@ -95,10 +95,10 @@ function InvitationCreatedModal({
         aria-labelledby="invitation-created-title"
         aria-describedby="invitation-created-description"
         onKeyDown={handleKeyDown}
-        className="kardex-invitation-created max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+        className="kardex-invitation-created max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)]"
       >
         {/* Success icon */}
-        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]">
           <svg
             width="22"
             height="22"
@@ -118,7 +118,7 @@ function InvitationCreatedModal({
         {/* Display the correct heading for new or reissued invitations */}
         <h2
           id="invitation-created-title"
-          className="!m-0 !text-xl !font-semibold text-gray-900 dark:text-white"
+          className="!m-0 !text-xl !font-semibold text-[var(--text-h)]"
         >
           {generatedInvitation.reissued
             ? 'Invitation reissued'
@@ -128,43 +128,43 @@ function InvitationCreatedModal({
         {/* SPRINT 3 - Confirm successful invitation creation. */}
         <p
           id="invitation-created-description"
-          className="mt-2 text-sm text-gray-600 dark:text-gray-300"
+          className="mt-2 text-sm text-[var(--text)]"
         >
           Your invitation has been created successfully.
         </p>
 
         {/* Display the invitation details in a compact layout */}
-        <div className="mt-4 space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800">
+        <div className="mt-4 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
 
           {/* Recipient email address */}
           <div>
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <p className="text-xs font-medium text-[var(--text)]">
               Invited email
             </p>
 
-            <p className="mt-1 break-all text-sm font-semibold text-gray-900 dark:text-white">
+            <p className="mt-1 break-all text-sm font-semibold text-[var(--text-h)]">
               {generatedInvitation.email}
             </p>
           </div>
 
           {/* Assigned project role */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <p className="text-xs font-medium text-[var(--text)]">
               Project role
             </p>
 
-            <p className="text-sm font-semibold text-gray-900 dark:text-white">
+            <p className="text-sm font-semibold text-[var(--text-h)]">
               {generatedInvitation.role}
             </p>
           </div>
 
           {/* Invitation expiry date */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+            <p className="text-xs font-medium text-[var(--text)]">
               Expires on
             </p>
 
-            <p className="text-sm font-semibold text-gray-900 dark:text-white">
+            <p className="text-sm font-semibold text-[var(--text-h)]">
               {formatDate(generatedInvitation.expiresAt)}
             </p>
           </div>
@@ -174,7 +174,7 @@ function InvitationCreatedModal({
         <div className="mt-4">
           <label
             htmlFor="generated-invitation-link"
-            className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
+            className="mb-2 block text-sm font-medium text-[var(--text-h)]"
           >
             Private invitation link
           </label>
@@ -190,11 +190,11 @@ function InvitationCreatedModal({
             onFocus={(event) =>
               event.target.select()
             }
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text-h)]"
           />
 
           {/* Remind the inviter to save the link if needed */}
-          <p className="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          <p className="mt-2 text-xs leading-5 text-[var(--text)]">
             Copy the link before closing if you wish to share it.
             It cannot be retrieved later.
           </p>
@@ -204,7 +204,7 @@ function InvitationCreatedModal({
         {copyMessage && (
           <p
             role="status"
-            className="mt-3 text-sm text-gray-700 dark:text-gray-200"
+            className="mt-3 text-sm text-[var(--accent)]"
           >
             {copyMessage}
           </p>
@@ -215,7 +215,7 @@ function InvitationCreatedModal({
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)]"
           >
             Done
           </button>
@@ -224,7 +224,7 @@ function InvitationCreatedModal({
           <button
             type="button"
             onClick={copyInvitationLink}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white hover:bg-green-900"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90"
           >
             {/* Clipboard icon */}
             <svg

@@ -9,8 +9,8 @@ const API_BASE =
   'http://localhost:5001'
 
 // Send an authenticated profile request.
-async function profileRequest(options = {}) {
-  const response = await fetch(`${API_BASE}/api/profile`, {
+async function profileRequest(options = {}, path = '') {
+  const response = await fetch(`${API_BASE}/api/profile${path}`, {
     ...options,
     cache: 'no-store',
     headers: {
@@ -43,4 +43,11 @@ export function saveProfile(updates) {
     method: 'PATCH',
     body: JSON.stringify(updates),
   })
+}
+
+// Re-import the latest GitHub username and profile photo from OAuth.
+export function importGithubProfile() {
+  return profileRequest({
+    method: 'POST',
+  }, '/import-github')
 }

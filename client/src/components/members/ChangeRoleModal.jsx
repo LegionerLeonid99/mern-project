@@ -47,29 +47,29 @@ function ChangeRoleModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="change-role-title"
-        className="kardex-member-modal w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+        className="kardex-member-modal w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
       >
         {/* Dialog heading */}
         <h2
           id="change-role-title"
-          className="!m-0 !text-xl !font-semibold text-gray-900 dark:text-white"
+          className="!m-0 !text-xl !font-semibold text-[var(--text-h)]"
         >
           Change member role
         </h2>
 
         {/* Display the selected member */}
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+        <p className="mt-2 text-sm text-[var(--text)]">
           Choose a new project role for{' '}
           <strong>{memberToEdit.name}</strong>.
         </p>
 
         {/* Current project role */}
-        <div className="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-800">
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+        <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+          <p className="text-xs text-[var(--text)]">
             Current role
           </p>
 
-          <p className="mt-1 text-sm font-medium text-gray-900 dark:text-white">
+          <p className="mt-1 text-sm font-medium text-[var(--text-h)]">
             {memberToEdit.role}
           </p>
         </div>
@@ -78,7 +78,7 @@ function ChangeRoleModal({
         <form onSubmit={handleSubmit}>
           <label
             htmlFor="new-member-role"
-            className="mb-2 mt-4 block text-sm font-medium text-gray-700 dark:text-gray-200"
+            className="mb-2 mt-4 block text-sm font-medium text-[var(--text-h)]"
           >
             New role
           </label>
@@ -92,7 +92,7 @@ function ChangeRoleModal({
             }
             disabled={saving}
             required
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-3 text-sm text-[var(--text-h)]"
           >
             {assignableRoles.map((role) => (
               <option key={role} value={role}>
@@ -102,7 +102,7 @@ function ChangeRoleModal({
           </select>
 
           {/* Explain the effect of changing a role */}
-          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-3 text-xs text-[var(--text)]">
             Changing this role may affect the member's
             permissions within the project.
           </p>
@@ -113,7 +113,7 @@ function ChangeRoleModal({
               type="button"
               onClick={handleClose}
               disabled={saving}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)]"
             >
               Cancel
             </button>
@@ -122,7 +122,7 @@ function ChangeRoleModal({
             <button
               type="submit"
               disabled={!canSave}
-              className="rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Save changes'}
             </button>

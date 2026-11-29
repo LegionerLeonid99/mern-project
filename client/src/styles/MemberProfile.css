@@ -142,10 +142,10 @@
   height: 76px;
   min-width: 76px;
   flex-shrink: 0;
-  border: 1px solid #dcfce7;
+  border: 1px solid var(--accent-border, #dcfce7);
   border-radius: 50%;
-  background-color: #f0fdf4;
-  color: #166534;
+  background-color: var(--accent-bg, #f0fdf4);
+  color: var(--accent, #166534);
   font-size: 25px;
   font-weight: 600;
 }

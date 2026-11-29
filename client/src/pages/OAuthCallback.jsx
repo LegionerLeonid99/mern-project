@@ -1,7 +1,7 @@
 /**
  * client/src/pages/OAuthCallback.jsx
  * OAuth callback landing page (#oauth?code=...) — redeems the single-use
- * exchange code from the server redirect (GitHub or Cardiff GitLab), stores the returned JWT
+ * exchange code from the server redirect (GitHub), stores the returned JWT
  * via exchangeOAuthCode(), then navigates to #home on success or shows an error with a
  * "Back to sign in" link on failure.
  *
@@ -23,6 +23,8 @@
 
 import { useEffect, useState } from "react";
 import { exchangeOAuthCode, getSession } from "../api/auth";
+import { getProfile } from "../api/profile";
+import { saveUserProfile } from "../utils/preferences";
 import kardexLogo from "../assets/kardex-logo.png";
 
 /**
@@ -67,7 +69,21 @@ function OAuthCallback() {
         if (!code || oauthError) return undefined;
         let cancelled = false;
         exchangeOAuthCode(code, true) // remember=true → localStorage (30-day session)
-            .then(() => {
+            .then(async () => {
+                if (cancelled) return;
+                try {
+                    const savedProfile = await getProfile();
+                    if (!cancelled && savedProfile) {
+                        saveUserProfile({
+                            name: savedProfile.name,
+                            handle: savedProfile.handle || "",
+                            bio: savedProfile.bio || "",
+                            picture: savedProfile.picture || "",
+                        });
+                    }
+                } catch {
+                    // Best-effort profile sync; Header also hydrates profile after redirect.
+                }
                 if (!cancelled) {
                     // Successful exchange: JWT saved by exchangeOAuthCode; navigate to home.
                     window.location.hash = "#home";

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
 import CreateProjectDialog from '../components/CreateProjectDialog';
+import ImportGithubModal from '../components/ImportGithubModal';
 import ConfirmNameDialog from '../components/ConfirmNameDialog';
 import ProjectPopup from '../components/ProjectPopup';
 import { api } from '../api/projects';
@@ -93,6 +94,7 @@ export default function Projects() {
   const [show, setShow] = useState('all'); // 'Show' choice: all, active or inactive
 
   const [showCreate, setShowCreate] = useState(false); // true while the create dialog is open
+  const [showGithubImport, setShowGithubImport] = useState(false); // true while the GitHub import dialog is open
   const [confirming, setConfirming] = useState(null); // { action: 'archive' or 'delete', project } while its dialog is open
 
   // Drag and drop (manage mode): which project is being dragged and where it would land
@@ -181,6 +183,15 @@ export default function Projects() {
     setShowCreate(false);
     setMessage(`${created.name} created.`);
     window.dispatchEvent(new Event('projectschange'));
+  };
+
+  const handleGithubImported = ({ project, importedCount, repoFullName }) => {
+    setProjects((current) => [...current, project]);
+    setShowGithubImport(false);
+    setMessage(`Imported ${importedCount} ${importedCount === 1 ? 'issue' : 'issues'} from ${repoFullName} into ${project.name}.`);
+    recordProjectVisit(project.id, project.name);
+    setSelectedId(null);
+    setBoardId(project.id);
   };
 
   // Opens the edit boxes for a project. field says which box gets the cursor first.
@@ -344,19 +355,27 @@ export default function Projects() {
             {managing ? 'Done Managing' : 'Manage Projects'}
           </button>
 
-          {/* The create button hides while managing, like the plus buttons */}
+          {/* The create & GitHub import buttons hide while managing */}
           {!managing && (
-            /* The words and the + are one button, so the whole thing can be clicked.
-               The icon is hidden from screen readers, so the words give the button its name. */
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              aria-haspopup="dialog"
-              className={`order-first flex min-h-9 w-full items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 sm:order-none sm:w-auto ${focusRing}`}
-            >
-              Create a New Project
-              <PlusIcon />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowGithubImport(true)}
+                aria-haspopup="dialog"
+                className={`flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:flex-none ${focusRing}`}
+              >
+                Import GitHub Issues
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                aria-haspopup="dialog"
+                className={`order-first flex min-h-9 w-full items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 sm:order-none sm:w-auto ${focusRing}`}
+              >
+                Create a New Project
+                <PlusIcon />
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -417,6 +436,12 @@ export default function Projects() {
       )}
 
       {showCreate && <CreateProjectDialog onCreate={handleCreate} onClose={() => setShowCreate(false)} />}
+      {showGithubImport && (
+        <ImportGithubModal
+          onImported={handleGithubImported}
+          onClose={() => setShowGithubImport(false)}
+        />
+      )}
 
       {/* Archive and Delete: the user has to type the phrase before the button works. */}
       {confirming && (
@@ -582,6 +607,19 @@ export default function Projects() {
                 </>
               ) : (
                 'Not visited yet'
+              )}
+              {project.githubRepo?.fullName && (
+                <>
+                  {' · '}
+                  <a
+                    href={project.githubRepo.htmlUrl || `https://github.com/${project.githubRepo.fullName}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`rounded-sm font-medium text-[var(--accent)] hover:underline ${focusRing}`}
+                  >
+                    GitHub: {project.githubRepo.fullName}
+                  </a>
+                </>
               )}
             </p>
             {/* While managing, the description is a button that opens the same edit boxes.

@@ -19,6 +19,15 @@ const taskSchema = new mongoose.Schema(
     context: { type: String, default: '' },
     contextTool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     contextUpdatedAt: { type: Date, default: null },
+    githubIssue: {
+      type: {
+        _id: false,
+        repo: { type: String, trim: true, default: '' },
+        number: { type: Number, default: null },
+        url: { type: String, trim: true, default: '' },
+      },
+      default: null,
+    },
   },
   { timestamps: true, collection: 'tasks' },
 );
@@ -171,6 +180,7 @@ taskPromptRecordSchema.index({ projectId: 1, taskId: 1, createdAt: -1, _id: -1 }
 
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),
+  TaskCounter,
   TaskComment: mongoose.models.KanbanTaskComment || mongoose.model('KanbanTaskComment', taskCommentSchema),
   TaskPromptRecord:
     mongoose.models.KanbanTaskPromptRecord ||

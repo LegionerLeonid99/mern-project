@@ -227,13 +227,22 @@
 /* Match the existing Kardex dark-mode green accent. */
 
 :root[data-theme="dark"]
+.members-page button.members-invite-button,
+:root[data-theme="vice"]
 .members-page button.members-invite-button {
   background-color: var(--accent) !important;
   border-color: var(--accent) !important;
   color: #07150c !important;
 }
 
+:root[data-theme="vice"]
+.members-page button.members-invite-button {
+  color: #0c0d1b !important;
+}
+
 :root[data-theme="dark"]
+.members-page button.members-invite-button:hover,
+:root[data-theme="vice"]
 .members-page button.members-invite-button:hover {
   filter: brightness(0.9);
 }
@@ -397,6 +406,8 @@ tbody tr:last-child td {
 }
 
 :root[data-theme="dark"]
+.members-page .member-avatar,
+:root[data-theme="vice"]
 .members-page .member-avatar {
   background-color: var(--accent-bg);
   color: var(--accent);
@@ -504,6 +515,8 @@ button.member-name-link {
 /* Owner badge - dark mode */
 
 :root[data-theme="dark"]
+.members-page .members-table-section .bg-purple-100,
+:root[data-theme="vice"]
 .members-page .members-table-section .bg-purple-100 {
   background-color: #302044 !important;
   color: #d8b4fe !important;
@@ -513,6 +526,8 @@ button.member-name-link {
 /* Project Manager badge - dark mode */
 
 :root[data-theme="dark"]
+.members-page .members-table-section .bg-blue-100,
+:root[data-theme="vice"]
 .members-page .members-table-section .bg-blue-100 {
   background-color: #172c46 !important;
   color: #93c5fd !important;
@@ -522,6 +537,8 @@ button.member-name-link {
 /* Senior Developer badge - dark mode */
 
 :root[data-theme="dark"]
+.members-page .members-table-section .bg-green-100,
+:root[data-theme="vice"]
 .members-page .members-table-section .bg-green-100 {
   background-color: #153323 !important;
   color: #86efac !important;
@@ -531,6 +548,8 @@ button.member-name-link {
 /* Junior Developer badge - dark mode */
 
 :root[data-theme="dark"]
+.members-page .members-table-section .bg-teal-100,
+:root[data-theme="vice"]
 .members-page .members-table-section .bg-teal-100 {
   background-color: #123331 !important;
   color: #99f6e4 !important;
@@ -540,6 +559,8 @@ button.member-name-link {
 /* Designer and UI Designer badges - dark mode */
 
 :root[data-theme="dark"]
+.members-page .members-table-section .bg-pink-100,
+:root[data-theme="vice"]
 .members-page .members-table-section .bg-pink-100 {
   background-color: #3d2031 !important;
   color: #f9a8d4 !important;
@@ -549,6 +570,8 @@ button.member-name-link {
 /* Tester badge - dark mode */
 
 :root[data-theme="dark"]
+.members-page .members-table-section .bg-amber-100,
+:root[data-theme="vice"]
 .members-page .members-table-section .bg-amber-100 {
   background-color: #382a16 !important;
   color: #fcd34d !important;
@@ -558,6 +581,8 @@ button.member-name-link {
 /* Member and Observer badges - dark mode */
 
 :root[data-theme="dark"]
+.members-page .members-table-section .bg-gray-100,
+:root[data-theme="vice"]
 .members-page .members-table-section .bg-gray-100 {
   background-color: #292929 !important;
   color: #d1d5db !important;
@@ -609,6 +634,8 @@ button.member-name-link {
 /* Action buttons in dark mode. */
 
 :root[data-theme="dark"]
+.members-page button.member-action-button,
+:root[data-theme="vice"]
 .members-page button.member-action-button {
   background-color: var(--accent-bg) !important;
   border-color: var(--accent-border) !important;
@@ -629,6 +656,8 @@ button.member-name-link {
 }
 
 :root[data-theme="dark"]
+.members-page button.member-remove-button,
+:root[data-theme="vice"]
 .members-page button.member-remove-button {
   background-color: #321717 !important;
   border-color: #713535 !important;
@@ -636,6 +665,8 @@ button.member-name-link {
 }
 
 :root[data-theme="dark"]
+.members-page button.member-remove-button:hover,
+:root[data-theme="vice"]
 .members-page button.member-remove-button:hover {
   background-color: #451c1c !important;
 }
@@ -849,12 +880,16 @@ button.member-name-link {
 /* Pending invitation colours in dark mode */
 
 :root[data-theme="dark"]
+.members-page .invitation-status-pending,
+:root[data-theme="vice"]
 .members-page .invitation-status-pending {
   background-color: #352711;
   color: #fcd38d;
 }
 
 :root[data-theme="dark"]
+.members-page .invitation-status-expired,
+:root[data-theme="vice"]
 .members-page .invitation-status-expired {
   background-color: #242424;
   color: #d1d5db;
@@ -983,6 +1018,8 @@ button.member-name-link {
 /* Invitation security warnings */
 
 :root[data-theme="dark"]
+.members-page [role="dialog"] .bg-amber-50,
+:root[data-theme="vice"]
 .members-page [role="dialog"] .bg-amber-50 {
   background-color: #352711 !important;
   border-color: #59401e !important;
@@ -990,6 +1027,8 @@ button.member-name-link {
 }
 
 :root[data-theme="dark"]
+.members-page [role="dialog"] .bg-amber-50 p,
+:root[data-theme="vice"]
 .members-page [role="dialog"] .bg-amber-50 p {
   color: #fcd38d !important;
 }
@@ -1005,6 +1044,11 @@ button.member-name-link {
 }
 
 :root[data-theme="dark"]
+.members-page :is(
+  [role="dialog"],
+  [role="alertdialog"]
+) [role="alert"],
+:root[data-theme="vice"]
 .members-page :is(
   [role="dialog"],
   [role="alertdialog"]
@@ -1042,9 +1086,18 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
 
 :root[data-theme="dark"]
 .members-page [role="dialog"]
+button:is(.bg-green-700, .bg-green-800, .bg-emerald-700),
+:root[data-theme="vice"]
+.members-page [role="dialog"]
 button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   background-color: var(--accent) !important;
   color: #07150c !important;
+}
+
+:root[data-theme="vice"]
+.members-page [role="dialog"]
+button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
+  color: #0c0d1b !important;
 }
 
 
@@ -1290,47 +1343,59 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
    Dark theme
    ========================================= */
 
-:root[data-theme="dark"] .member-information .member-name-link {
-  color: #f3f4f6;
+:root[data-theme="dark"] .member-information .member-name-link,
+:root[data-theme="vice"] .member-information .member-name-link {
+  color: var(--text-h);
 }
 
-:root[data-theme="dark"] .member-information .member-name-link:hover {
-  color: #00e676;
+:root[data-theme="dark"] .member-information .member-name-link:hover,
+:root[data-theme="vice"] .member-information .member-name-link:hover {
+  color: var(--accent);
 }
 
-:root[data-theme="dark"] .member-actions .member-menu-trigger {
-  color: #d1d5db;
+:root[data-theme="dark"] .member-actions .member-menu-trigger,
+:root[data-theme="vice"] .member-actions .member-menu-trigger {
+  color: var(--text);
 }
 
 :root[data-theme="dark"] .member-actions .member-menu-trigger:hover,
-:root[data-theme="dark"] .member-actions .member-menu-trigger[aria-expanded="true"] {
-  background: #202020;
-  border-color: #333333;
+:root[data-theme="dark"] .member-actions .member-menu-trigger[aria-expanded="true"],
+:root[data-theme="vice"] .member-actions .member-menu-trigger:hover,
+:root[data-theme="vice"] .member-actions .member-menu-trigger[aria-expanded="true"] {
+  background: var(--social-bg);
+  border-color: var(--border-strong);
 }
 
-:root[data-theme="dark"] .member-actions-dropdown {
-  background: #1c1c1c;
-  border-color: #333333;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+:root[data-theme="dark"] .member-actions-dropdown,
+:root[data-theme="vice"] .member-actions-dropdown {
+  background: var(--code-bg);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
 }
 
-:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-item {
-  color: #f3f4f6;
+:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-item,
+:root[data-theme="vice"] .member-actions-dropdown .member-dropdown-item {
+  color: var(--text-h);
 }
 
 :root[data-theme="dark"] .member-actions-dropdown .member-dropdown-item:hover,
-:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-item:focus-visible {
-  background: #292929;
+:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-item:focus-visible,
+:root[data-theme="vice"] .member-actions-dropdown .member-dropdown-item:hover,
+:root[data-theme="vice"] .member-actions-dropdown .member-dropdown-item:focus-visible {
+  background: var(--social-bg);
 }
 
-:root[data-theme="dark"] .member-dropdown-divider {
-  background: #333333;
+:root[data-theme="dark"] .member-dropdown-divider,
+:root[data-theme="vice"] .member-dropdown-divider {
+  background: var(--border);
 }
 
-:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-remove {
-  color: #f87171;
+:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-remove,
+:root[data-theme="vice"] .member-actions-dropdown .member-dropdown-remove {
+  color: var(--danger);
 }
 
-:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-remove:hover {
-  background: #351919;
+:root[data-theme="dark"] .member-actions-dropdown .member-dropdown-remove:hover,
+:root[data-theme="vice"] .member-actions-dropdown .member-dropdown-remove:hover {
+  background: rgba(247, 102, 133, 0.14);
 }

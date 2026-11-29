@@ -22,7 +22,7 @@
 import { useEffect, useState } from "react";
 import { fetchOAuthProviders, getSession, oauthStartUrl, saveSession, signUp } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 const iconProps = {
     width: 16,
@@ -37,12 +37,16 @@ const iconProps = {
 
 // Minimum rules that must match server/models/User.js so users get feedback
 // before the request runs. The server still re-checks everything.
-// Validation: fullName ≥2 chars, email format, password ≥8 chars, passwords match.
-function validate({ fullName, email, password, confirmPassword }) {
+// Validation: fullName ≥2 chars, username (handle) 3-20 chars letters/numbers/._-,
+// email format, password ≥8 chars with one capital + one symbol, passwords match.
+function validate({ fullName, handle, email, password, confirmPassword }) {
     const errors = {};
     if (fullName.trim().length < 2) errors.fullName = "Enter your full name (2 characters or more).";
+    if (!/^[A-Za-z0-9._-]{3,20}$/.test(handle.trim())) errors.handle = "Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email address.";
     if (password.length < 8) errors.password = "Use at least 8 characters.";
+    else if (!/[A-Z]/.test(password)) errors.password = "Include at least one capital letter (A-Z).";
+    else if (!/[^A-Za-z0-9]/.test(password)) errors.password = "Include at least one symbol (such as ! ? or #).";
     if (password !== confirmPassword) errors.confirmPassword = "The two passwords do not match.";
     return errors;
 }
@@ -73,6 +77,7 @@ function Signup() {
     const [prefs, updatePrefs] = usePreferences();
     const theme = resolveEffectiveTheme(prefs.theme);
     const [fullName, setFullName] = useState("");
+    const [handle, setHandle] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -98,7 +103,7 @@ function Signup() {
         const controller = new AbortController();
         fetchOAuthProviders({ signal: controller.signal })
             .then((data) => setProviders(data))
-            .catch(() => {});
+            .catch(() => { });
         return () => controller.abort();
     }, []);
 
@@ -118,7 +123,7 @@ function Signup() {
      */
     const submitSignUp = async (e) => {
         e.preventDefault();
-        const found = validate({ fullName, email, password, confirmPassword });
+        const found = validate({ fullName, handle, email, password, confirmPassword });
         setErrors(found);
         if (Object.keys(found).length > 0) {
             setStatus("Please fix the highlighted fields.");
@@ -127,7 +132,7 @@ function Signup() {
         setBusy(true);
         setStatus("Creating your account…");
         try {
-            const { user, token } = await signUp({ name: fullName.trim(), email: email.trim(), password, remember });
+            const { user, token } = await signUp({ name: fullName.trim(), handle: handle.trim(), email: email.trim(), password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
             setStatus(`Welcome, ${user.name}! Opening workspace setup…`);
             window.location.assign("#setup");
@@ -171,11 +176,11 @@ function Signup() {
                 </a>
                 <button
                     type="button"
-                    onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-                    aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                    onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+                    aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
-                    {theme === "dark" ? (
+                    {isDarkLikeTheme(theme) ? (
                         <svg {...iconProps} aria-hidden="true">
                             <circle cx="12" cy="12" r="4" />
                             <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -197,7 +202,7 @@ function Signup() {
                     Create your account
                 </h1>
                 <p className="mt-1 text-sm text-[var(--accent)]">
-                    Join the KARDEX Kanban workspace in seconds.
+                    Join KARDEX — the Kanban workspace for CM6311 Group 10 — in seconds.
                 </p>
             </div>
 
@@ -221,6 +226,26 @@ function Signup() {
                             className={errors.fullName ? errorInputClass : inputClass}
                         />
                         {fieldError("fullName", "signup-name")}
+                    </div>
+                    {/* Username field — required, unique, 3-20 chars (letters, numbers, . _ -).
+                        Stored in the existing User `handle` field; can also be used to sign in. */}
+                    <div>
+                        <label htmlFor="signup-handle" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
+                            Username
+                        </label>
+                        <input
+                            id="signup-handle"
+                            type="text"
+                            value={handle}
+                            onChange={(e) => setHandle(e.target.value)}
+                            placeholder="e.g. rhys.m"
+                            autoComplete="username"
+                            maxLength={20}
+                            aria-invalid={errors.handle ? "true" : undefined}
+                            aria-describedby={errors.handle ? "signup-handle-error" : undefined}
+                            className={errors.handle ? errorInputClass : inputClass}
+                        />
+                        {fieldError("handle", "signup-handle")}
                     </div>
                     {/* Email field — required, valid email format. */}
                     <div>
@@ -251,7 +276,7 @@ function Signup() {
                                 type={showPassword ? "text" : "password"}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                placeholder="At least 8 characters"
+                                placeholder="At least 8 characters, one capital letter, one symbol"
                                 autoComplete="new-password"
                                 aria-invalid={errors.password ? "true" : undefined}
                                 aria-describedby={errors.password ? "signup-password-error" : undefined}
@@ -340,17 +365,9 @@ function Signup() {
                     <span className="h-px flex-1 bg-[var(--border)]" />
                 </div>
 
-                {/* OAuth provider buttons (GitLab & GitHub). */}
-                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                {/* OAuth provider button (GitHub). */}
+                <div className="mt-3 grid grid-cols-1 gap-2.5">
                     {[
-                        {
-                            id: "gitlab",
-                            defaultLabel: "Cardiff GitLab",
-                            defaultHost: "git.cardiff.ac.uk",
-                            path: (
-                                <path d="m22 13.3-1-3.1-2-6.2a.5.5 0 0 0-.9 0l-2 6.2H7.9l-2-6.2a.5.5 0 0 0-.9 0l-2 6.2-1 3.1a1 1 0 0 0 .4 1.1L12 21l9.6-6.6a1 1 0 0 0 .4-1.1Z" />
-                            ),
-                        },
                         {
                             id: "github",
                             defaultLabel: "GitHub",
@@ -389,7 +406,7 @@ function Signup() {
                     aria-live="polite"
                     className="mt-4 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-center text-sm text-[var(--text-h)]"
                 >
-                    {status || "Your email and password are checked against the KARDEX API and saved in MongoDB."}
+                    {status || "Your email and password are checked against the CM6311 API and saved in MongoDB."}
                 </p>
             </div>
 

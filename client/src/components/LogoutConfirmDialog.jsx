@@ -56,7 +56,7 @@ export default function LogoutConfirmDialog({ user, onConfirm, onClose }) {
         {error && (
           <p
             role="alert"
-            className="m-0 rounded-sm border border-[#b42318]/40 bg-[#b42318]/10 px-3 py-2 text-xs font-medium text-[var(--text-h)]"
+            className="m-0 rounded-sm border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-3 py-2 text-xs font-medium text-[var(--text-h)]"
           >
             {error}
           </p>
@@ -76,7 +76,7 @@ export default function LogoutConfirmDialog({ user, onConfirm, onClose }) {
             type="button"
             disabled={busy}
             onClick={handleConfirm}
-            className={`min-h-9 rounded-md bg-[#b42318] px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
+            className={`min-h-9 rounded-md bg-[var(--danger)] px-4 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
           >
             {busy ? 'Logging out…' : 'Log out'}
           </button>

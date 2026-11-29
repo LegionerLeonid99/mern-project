@@ -42,10 +42,10 @@ function RemoveMemberModal({
         aria-modal="true"
         aria-labelledby="remove-member-title"
         aria-describedby="remove-member-description"
-        className="kardex-member-modal w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+        className="kardex-member-modal w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
       >
         {/* Warning icon */}
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-200">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-[var(--danger)]">
           <svg
             width="24"
             height="24"
@@ -68,7 +68,7 @@ function RemoveMemberModal({
         {/* Removal confirmation heading */}
         <h2
           id="remove-member-title"
-          className="!m-0 !text-xl !font-semibold text-gray-900 dark:text-white"
+          className="!m-0 !text-xl !font-semibold text-[var(--text-h)]"
         >
           Remove member?
         </h2>
@@ -76,7 +76,7 @@ function RemoveMemberModal({
         {/* Explain which member will be removed */}
         <p
           id="remove-member-description"
-          className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-300"
+          className="mt-3 text-sm leading-6 text-[var(--text)]"
         >
           Are you sure you want to remove{' '}
           <strong>{memberToRemove.name}</strong>{' '}
@@ -84,22 +84,22 @@ function RemoveMemberModal({
         </p>
 
         {/* Display the selected member's information */}
-        <div className="mt-4 rounded-lg bg-gray-50 p-4 dark:bg-gray-800">
-          <p className="text-sm font-semibold text-gray-900 dark:text-white">
+        <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4">
+          <p className="text-sm font-semibold text-[var(--text-h)]">
             {memberToRemove.name}
           </p>
 
-          <p className="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-1 break-all text-xs text-[var(--text)]">
             {memberToRemove.email}
           </p>
 
-          <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+          <p className="mt-2 text-xs text-[var(--text)]">
             Current role: {memberToRemove.role}
           </p>
         </div>
 
         {/* Explain the effect of removing project membership */}
-        <p className="mt-4 text-sm text-red-700 dark:text-red-400">
+        <p className="mt-4 text-sm text-[var(--danger)]">
           This member will lose access to the project
           through their current membership.
         </p>
@@ -110,7 +110,7 @@ function RemoveMemberModal({
             type="button"
             onClick={handleClose}
             disabled={saving}
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)]"
           >
             Cancel
           </button>
@@ -120,7 +120,7 @@ function RemoveMemberModal({
             type="button"
             onClick={handleRemove}
             disabled={!canRemove}
-            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-lg bg-[var(--danger)] px-4 py-2 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? 'Removing...' : 'Remove member'}
           </button>

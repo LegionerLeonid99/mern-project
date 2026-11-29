@@ -61,6 +61,11 @@ function requireBrowserIdIfOrigin(req) {
   return browserId;
 }
 
+// Escapes user text for use inside a RegExp (username matching must be exact).
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function sessionLockFilter(browserHash, now = new Date()) {
   const orClauses = [
     { activeSessionId: null },
@@ -88,25 +93,35 @@ function mongoError(err) {
  * @param {Object} req - Express request object
  * @param {string} req.body.name - User's display name (validated by User.checkSignupFields)
  * @param {string} req.body.email - User's email (unique, validated)
- * @param {string} req.body.password - Plaintext password (min 8 chars, validated)
+ * @param {string} req.body.handle - Username (3-20 chars, letters/numbers/._- , case-insensitively unique)
+ * @param {string} req.body.password - Plaintext password (min 8 chars, one capital, one symbol)
  * @param {Object} res - Express response object
  * @returns {Object} 201 { ok: true, data: { user: UserPublic, token: string } }
- * @throws {400} Validation failed (name/email/password)
- * @throws {409} Email already registered (duplicate key)
+ * @throws {400} Validation failed (name/email/handle/password)
+ * @throws {409} Email already registered (duplicate key) or username already taken
  * @throws {500} Unexpected server error
  * @description Creates a new user account. Validation via User.checkSignupFields() enforces:
- *   name: 2-60 chars, email: valid format & unique, password: min 8 chars.
+ *   name: 2-60 chars, email: valid format & unique, handle: 3-20 chars unique
+ *   (checked case-insensitively before insert), password: strength rules.
  *   Hashes password via user.setPassword(), sets lastLoginAt to now, saves user.
- *   Returns public user profile (id, name, email, lastLoginAt, createdAt) and a signed JWT.
+ *   Returns public user profile (id, name, email, handle, lastLoginAt, createdAt) and a signed JWT.
  */
 router.post('/register', requireDbReady, async (req, res) => {
-  const { name, email, password, remember } = req.body || {};
+  const { name, email, handle, password, remember } = req.body || {};
   const browserId = requireBrowserIdIfOrigin(req);
 
-  const problem = User.checkSignupFields({ name, email, password });
+  const problem = User.checkSignupFields({ name, email, handle, password });
   if (problem) throw httpError(400, problem);
 
-  const user = new User({ name, email });
+  const trimmedHandle = handle.trim();
+  const takenHandle = await User.findOne({
+    handle: new RegExp(`^${escapeRegExp(trimmedHandle)}$`, 'i'),
+  });
+  if (takenHandle) {
+    throw httpError(409, 'That username is already taken. Please choose another one.');
+  }
+
+  const user = new User({ name, email, handle: trimmedHandle });
   await user.setPassword(password);
   user.lastLoginAt = new Date();
   const { token } = bindUserSession(user, {
@@ -126,32 +141,38 @@ router.post('/register', requireDbReady, async (req, res) => {
 /**
  * @route POST /api/auth/login
  * @param {Object} req - Express request object
- * @param {string} req.body.email - User's registered email (case-insensitive)
+ * @param {string} req.body.email - User's registered email OR username/handle (case-insensitive)
  * @param {string} req.body.password - Plaintext password
  * @param {Object} res - Express response object
  * @returns {Object} 200 { ok: true, data: { user: UserPublic, token: string } }
  * @throws {400} Missing email or password
- * @throws {401} Invalid credentials (same message for both unknown email and wrong password)
+ * @throws {401} Invalid credentials (same message for both unknown account and wrong password)
  * @throws {409} Account is already signed in on another browser
  * @throws {500} Unexpected server error
- * @description Authenticates a user. Finds user by email (case-insensitive) selecting the
- *   passwordHash and activeSession fields. Verifies password via user.checkPassword(),
- *   checks single-browser exclusivity via canBrowserStartSession(), binds the session to the
- *   requesting browser, updates lastLoginAt, and returns public profile and fresh JWT.
+ * @description Authenticates a user. The email field accepts an email address or a username:
+ *   values containing "@" are looked up as emails, everything else as handles (case-insensitive).
+ *   Finds the user selecting the passwordHash and activeSession fields. Verifies password via
+ *   user.checkPassword(), checks single-browser exclusivity via canBrowserStartSession(), binds
+ *   the session to the requesting browser, updates lastLoginAt, and returns public profile and fresh JWT.
  */
 router.post('/login', requireDbReady, async (req, res) => {
   const { email, password, remember } = req.body || {};
-  if (typeof email !== 'string' || typeof password !== 'string' || !password) {
-    throw httpError(400, 'Please enter your email and password.');
+  if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
+    throw httpError(400, 'Please enter your email or username, and your password.');
   }
   const browserId = requireBrowserIdIfOrigin(req);
 
   // passwordHash and activeSession* have select:false, so ask for them explicitly here.
-  const user = await User.findOne({ email: String(email).trim().toLowerCase() }).select(
+  // Usernames can never contain "@" and every email does, so the branch is unambiguous.
+  const identifier = String(email).trim();
+  const lookup = identifier.includes('@')
+    ? { email: identifier.toLowerCase() }
+    : { handle: new RegExp(`^${escapeRegExp(identifier)}$`, 'i') };
+  const user = await User.findOne(lookup).select(
     `+passwordHash ${SESSION_SELECT}`
   );
   if (!user || !(await user.checkPassword(password))) {
-    // One message for both cases, so the form does not reveal which emails exist.
+    // One message for both cases, so the form does not reveal which accounts exist.
     throw httpError(401, 'Email or password is not correct.');
   }
 
@@ -260,14 +281,17 @@ router.post('/forgot-password', requireDbReady, async (req, res) => {
  * @route POST /api/auth/reset-password
  * @param {Object} req - Express request object
  * @param {string} req.body.token - Raw reset token from forgot-password response
- * @param {string} req.body.password - New plaintext password (min 8 chars)
+ * @param {string} req.body.password - New plaintext password (strength rules via User.checkPasswordStrength)
  * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: { user: UserPublic, token: string } }
- * @description Finds user by hashed token + future expiry. Validates password length (>=8).
- *   Calls user.setPassword(), clears reset token/expiry (single-use), updates lastLoginAt,
- *   saves, and returns fresh JWT for immediate sign-in.
- *   Added by c24059454 on 2026-11-18 (feat: single-use token password reset api)
- * @throws {400} Missing token/password, password too short, or token invalid/expired/used
+ * @returns {Object} 200 { ok: true, data: { user: UserPublic, reset: true } }
+ * @description Finds user by hashed token + future expiry. Validates password strength.
+ *   Calls user.setPassword(), clears reset token/expiry (single-use), and REVOKES any active
+ *   browser session for the account instead of signing this browser in. The client must send
+ *   the user back to the login page and sign in with the new password (no auto-login after reset).
+ *   Added by c24059454 on 2026-11-18 (feat: single-use token password reset api);
+ *   session revocation instead of auto-login added 2026-11-29 (session-management fix).
+ * @throws {400} Missing token/password, weak password, or token invalid/expired/used
+ * @throws {409} Account is already signed in on another browser
  * @throws {500} Unexpected server error
  */
 router.post('/reset-password', requireDbReady, async (req, res) => {
@@ -275,8 +299,9 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
   if (typeof token !== 'string' || !token || typeof password !== 'string' || !password) {
     throw httpError(400, 'Please provide the reset token and a new password.');
   }
-  if (password.length < 8) {
-    throw httpError(400, 'Your password must be at least 8 characters.');
+  const strengthProblem = User.checkPasswordStrength(password);
+  if (strengthProblem) {
+    throw httpError(400, strengthProblem);
   }
   const browserId = requireBrowserIdIfOrigin(req);
 
@@ -295,11 +320,6 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
   }
 
   await user.setPassword(password);
-  const { token: sessionToken } = bindUserSession(user, {
-    remember: true,
-    browserId,
-    now,
-  });
   const updatedUser = await User.findOneAndUpdate(
     {
       _id: user._id,
@@ -311,12 +331,13 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
         passwordHash: user.passwordHash,
         resetPasswordToken: null,
         resetPasswordExpires: null,
-        lastLoginAt: now,
-        activeSessionId: user.activeSessionId,
-        activeSessionBrowserHash: user.activeSessionBrowserHash,
-        activeSessionExpiresAt: user.activeSessionExpiresAt,
-        activeSessionBootId: user.activeSessionBootId,
-        activeSessionRemembered: user.activeSessionRemembered,
+        // Revoke any active browser session (including a remembered 30-day one) so the
+        // password reset cannot leave a stale token that auto-signs the user back in.
+        activeSessionId: null,
+        activeSessionBrowserHash: null,
+        activeSessionExpiresAt: null,
+        activeSessionBootId: null,
+        activeSessionRemembered: false,
       },
     },
     { new: true }
@@ -324,32 +345,26 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
   if (!updatedUser) {
     throw httpError(400, 'That reset link is not valid or has expired.');
   }
-  // The client's resetPassword() always stores this session as remembered (30d).
-  res.json({ ok: true, data: { user: updatedUser.toPublic(), token: sessionToken } });
+  // No token here on purpose: the client clears any stored session and sends the
+  // user to the login page to sign in with the new password (no auto-login after reset).
+  res.json({ ok: true, data: { user: updatedUser.toPublic(), reset: true } });
 });
 
 /**
  * @route GET /api/auth/providers
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
- * @returns {Object} 200 { ok: true, data: { gitlab: {...}, github: {...} } }
+ * @returns {Object} 200 { ok: true, data: { github: {...} } }
  * @description Returns configured status, label, base URL, and callback URL for each provider.
  *   No secrets exposed. Used by client to show/hide OAuth buttons.
  *   Added by c24059454 on 2026-11-19 (feat: add OAuth authentication support for GitHub and Cardiff GitLab)
  * @throws {500} Unexpected server error
  */
 router.get('/providers', (req, res) => {
-  const gitlab = getOAuthConfig('gitlab');
   const github = getOAuthConfig('github');
   res.json({
     ok: true,
     data: {
-      gitlab: {
-        configured: gitlab.configured,
-        label: gitlab.label,
-        baseUrl: gitlab.baseUrl,
-        callbackUrl: gitlab.redirectUri,
-      },
       github: {
         configured: github.configured,
         label: github.label,
@@ -410,11 +425,11 @@ router.post('/oauth/exchange', requireDbReady, async (req, res) => {
   res.json({ ok: true, data: { user: updatedUser.toPublic(), token } });
 });
 
-// GET /api/auth/:provider : start OAuth 2.0 flow with Cardiff GitLab or GitHub.
+// GET /api/auth/:provider : start OAuth 2.0 flow with GitHub.
 /**
  * @route GET /api/auth/:provider
  * @param {Object} req - Express request object
- * @param {string} req.params.provider - 'gitlab' or 'github'
+ * @param {string} req.params.provider - 'github'
  * @param {string} [req.query.from] - 'signup' or 'login' (default 'login'), determines post-auth redirect
  * @param {Object} res - Express response object
  * @returns {302} Redirect to provider's authorization URL
@@ -426,7 +441,7 @@ router.post('/oauth/exchange', requireDbReady, async (req, res) => {
  */
 router.get('/:provider', (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
-  if (provider !== 'gitlab' && provider !== 'github') {
+  if (provider !== 'github') {
     throw httpError(404, 'OAuth provider not supported.');
   }
   const returnTo = req.query.from === 'signup' ? 'signup' : 'login';
@@ -466,7 +481,7 @@ router.get('/:provider', (req, res) => {
  */
 router.get('/:provider/callback', requireDbReady, async (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
-  if (provider !== 'gitlab' && provider !== 'github') {
+  if (provider !== 'github') {
     throw httpError(404, 'OAuth provider not supported.');
   }
   const config = getOAuthConfig(provider);
@@ -502,10 +517,10 @@ router.get('/:provider/callback', requireDbReady, async (req, res) => {
 
   try {
     const profile = await fetchProviderProfile(provider, config, req.query.code);
-    const idField = provider === 'gitlab' ? 'gitlabId' : 'githubId';
+    const idField = 'githubId';
     const email = String(profile.email).trim().toLowerCase();
 
-    let user = await User.findOne({ [idField]: profile.providerId });
+    let user = await User.findOne({ [idField]: profile.providerId }).select('+picture +githubAccessToken');
     if (!user) {
       const existingByEmail = await User.findOne({ email });
       if (existingByEmail) {
@@ -514,9 +529,29 @@ router.get('/:provider/callback', requireDbReady, async (req, res) => {
       user = new User({
         name: normalizeOAuthName(profile.name, email),
         email,
+        handle: profile.username || '',
+        picture: profile.avatarUrl || '',
         [idField]: profile.providerId,
+        githubAccessToken: profile.accessToken || null,
       });
       await user.save();
+    } else {
+      let dirty = false;
+      if (profile.accessToken && user.githubAccessToken !== profile.accessToken) {
+        user.githubAccessToken = profile.accessToken;
+        dirty = true;
+      }
+      if (!user.handle && profile.username) {
+        user.handle = profile.username;
+        dirty = true;
+      }
+      if (!user.picture && profile.avatarUrl) {
+        user.picture = profile.avatarUrl;
+        dirty = true;
+      }
+      if (dirty) {
+        await user.save();
+      }
     }
 
     // Bind the browser session during POST /oauth/exchange so X-Browser-Id can be enforced.

@@ -1262,7 +1262,7 @@ function Members() {
         {acceptSuccess && (
           <div
             role="status"
-            className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800"
+            className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] p-4 text-sm text-[var(--accent)]"
           >
             <p>{acceptSuccess}</p>
 

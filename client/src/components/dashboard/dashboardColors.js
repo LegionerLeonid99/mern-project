@@ -24,12 +24,12 @@ export const DASHBOARD_COLORS = {
   // the one place on the dashboard that needs an actual light/dark swap rather
   // than a single fixed-always-dark look — see AIContextPanel.jsx.
   accentGreen: 'var(--accent)', // primary brand green — icons, borders, active states
-  accentGreenBright: '#00ED64', // brighter green used only for the Project Alpha progress bar (fixed, card bg never changes)
+  accentGreenBright: 'var(--accent-bright)', // brighter accent used for the first project progress bar
   accentBlue: '#5B8DEF',        // Portfolio Site progress bar (fixed, card bg never changes)
   accentBluePurpleMention: '#334FD7', // mentions/comments icon colour
   accentPurple: '#A78BFA',      // CM6311 Group progress bar (fixed, card bg never changes)
   accentAmber: '#F5A623',       // a 4th project progress bar, distinct from the other three (fixed, card bg never changes)
-  accentRed: '#C0152F',         // overdue due-date text only (see TaskRow) — kept as a clearly "danger" red in both themes
+  accentRed: 'var(--danger)',   // overdue due-date text only (see TaskRow) — themed across light, dark, and Vice Mode
   border: 'var(--border)',      // card borders
   rowBorder: 'var(--border)',   // thin divider between task rows
   neutralIconBg: 'var(--code-bg)', // icon chip background for "non-urgent" rows

@@ -147,8 +147,17 @@
   --kanban-card-border: #3a3a3c;
 }
 
+:root[data-theme='vice'] :is(.prototype-kanban, .prototype-dialog) {
+  --kanban-card-surface: #1f1f38;
+  --kanban-card-hover: #29274a;
+  --kanban-card-border: #4a3975;
+  --kanban-green: #5ce5b5;
+  --kanban-yellow: #ffa948;
+  --kanban-red: #f76685;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark'])
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice'])
     :is(.prototype-kanban, .prototype-dialog) {
     --kanban-card-surface: #1c1c1e;
     --kanban-card-hover: #262628;
@@ -384,20 +393,69 @@
   min-width: 0;
 }
 
-/* Dark cards keep a neutral surface; deadline accents above apply in both themes. */
-:root[data-theme='dark'] .prototype-kanban article {
+/* Dark & Vice cards keep themed surface; deadline accents above apply in all themes. */
+:root[data-theme='dark'] .prototype-kanban article,
+:root[data-theme='vice'] .prototype-kanban article {
   background: var(--kanban-card-surface);
   border-color: var(--kanban-card-border);
 }
-:root[data-theme='dark'] .prototype-kanban article:hover {
+:root[data-theme='dark'] .prototype-kanban article:hover,
+:root[data-theme='vice'] .prototype-kanban article:hover {
   background: var(--kanban-card-hover);
 }
+:root[data-theme='vice'] .prototype-kanban article:hover {
+  border-color: rgba(247, 102, 133, 0.55);
+  box-shadow: 0 10px 24px -6px rgba(12, 13, 27, 0.8), 0 0 18px -4px rgba(204, 70, 160, 0.25);
+}
+:root[data-theme='vice'] :is(.prototype-kanban, .prototype-dialog) .kanban-filled-button {
+  border-color: var(--accent-border);
+  background: var(--accent);
+  color: var(--bg);
+  box-shadow: 0 0 14px rgba(247, 102, 133, 0.28);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-priority-low {
+  --kanban-priority-ink: #8bb4ff;
+  --kanban-priority-bg: rgba(76, 95, 202, 0.22);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-priority-medium {
+  --kanban-priority-ink: #ffa948;
+  --kanban-priority-bg: rgba(255, 169, 72, 0.16);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-priority-high {
+  --kanban-priority-ink: #f76685;
+  --kanban-priority-bg: rgba(204, 70, 160, 0.2);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-role-owner {
+  --kanban-role-ink: #e2b8ff;
+  --kanban-role-bg: rgba(129, 61, 187, 0.25);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-role-manager {
+  --kanban-role-ink: #9bb8ff;
+  --kanban-role-bg: rgba(76, 95, 202, 0.25);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-role-developer,
+:root[data-theme='vice'] .prototype-kanban .kanban-role-junior-developer {
+  --kanban-role-ink: #5ce5b5;
+  --kanban-role-bg: rgba(92, 229, 181, 0.14);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-role-designer {
+  --kanban-role-ink: #ff85c0;
+  --kanban-role-bg: rgba(204, 70, 160, 0.22);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-role-tester {
+  --kanban-role-ink: #ffa948;
+  --kanban-role-bg: rgba(255, 169, 72, 0.18);
+}
+:root[data-theme='vice'] .prototype-kanban .kanban-role-member {
+  --kanban-role-ink: #d7cce8;
+  --kanban-role-bg: rgba(255, 241, 220, 0.1);
+}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']) .prototype-kanban article {
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice']) .prototype-kanban article {
     background: var(--kanban-card-surface);
     border-color: var(--kanban-card-border);
   }
-  :root:not([data-theme='light']):not([data-theme='dark']) .prototype-kanban article:hover {
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice']) .prototype-kanban article:hover {
     background: var(--kanban-card-hover);
   }
 }

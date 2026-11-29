@@ -518,6 +518,40 @@
   opacity: 1;
 }
 
+/* Secret Vice Mode theme for MyProfile */
+
+:root[data-theme="vice"] .myprofile-page {
+  --mp-background: #0c0d1b;
+  --mp-surface: #1f1f38;
+  --mp-input: #141428;
+  --mp-border: #3b3060;
+  --mp-text: #fff1dc;
+  --mp-muted: #d7cce8;
+  --mp-accent: var(--accent);
+  --mp-accent-hover: var(--accent-bright);
+  --mp-accent-soft: var(--accent-bg);
+  --mp-danger: var(--danger);
+  --mp-danger-soft: rgba(247, 102, 133, 0.16);
+}
+
+:root[data-theme="vice"] .myprofile-page .myprofile-button-primary {
+  background: var(--accent);
+  border-color: var(--accent-border);
+  color: #0c0d1b;
+}
+
+:root[data-theme="vice"] .myprofile-page .myprofile-button-primary:hover:not(:disabled) {
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
+}
+
+:root[data-theme="vice"] .myprofile-page .myprofile-button-primary:disabled {
+  background: var(--mp-surface);
+  border-color: var(--mp-border);
+  color: var(--mp-muted);
+  opacity: 1;
+}
+
 /* Tablet layout */
 
 @media (max-width: 1024px) {

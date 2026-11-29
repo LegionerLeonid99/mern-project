@@ -29,3 +29,16 @@ export async function api(path = '', options = {}) {
 export async function fetchOnboardingStatus({ signal } = {}) {
   return api('/onboarding', { signal });
 }
+
+// GET /api/projects/github/repos -> { githubConnected, handle, repos }
+export async function fetchGithubRepos({ signal } = {}) {
+  return api('/github/repos', { signal });
+}
+
+// POST /api/projects/import-github -> { project, importedCount, repoFullName }
+export async function importGithubRepo(payload) {
+  return api('/import-github', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

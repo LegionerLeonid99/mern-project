@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
-import { resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
 import { API_BASE, authHeaders, fetchMe, getSession, logout } from "../api/auth";
 import { api as projectsApi } from "../api/projects";
 import CreateProjectDialog from "./CreateProjectDialog";
@@ -499,7 +499,7 @@ function Menu() {
     };
 
     const toggleTheme = () => {
-        const nextTheme = effectiveTheme === "dark" ? "light" : "dark";
+        const nextTheme = isDarkLikeTheme(effectiveTheme) ? "light" : "dark";
         updatePrefs({ theme: nextTheme });
     };
 
@@ -647,7 +647,22 @@ function Menu() {
                     >
                         <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
                         {!effectiveCollapsed && (
-                            <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                            <span className="flex min-w-0 items-center gap-1.5">
+                                <span
+                                    className={`truncate text-sm tracking-wide ${
+                                        effectiveTheme === "vice"
+                                            ? "gta-wordmark"
+                                            : "font-semibold text-[var(--text-h)]"
+                                    }`}
+                                >
+                                    KARDEX
+                                </span>
+                                {effectiveTheme === "vice" && (
+                                    <span className="shrink-0 rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-1 py-0.5 text-[9px] font-bold tracking-wider uppercase text-[var(--accent-bright)]">
+                                        VICE
+                                    </span>
+                                )}
+                            </span>
                         )}
                     </a>
                     {drawerMode ? (
@@ -956,11 +971,11 @@ function Menu() {
                     <button
                         type="button"
                         onClick={toggleTheme}
-                        title={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                        aria-label={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
+                        title={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
+                        aria-label={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
                         className={rowClass(false)}
                     >
-                        {effectiveTheme === "dark" ? (
+                        {isDarkLikeTheme(effectiveTheme) ? (
                             <svg {...iconProps} aria-hidden="true">
                                 <circle cx="12" cy="12" r="4" />
                                 <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -971,8 +986,8 @@ function Menu() {
                             </svg>
                         )}
                         {effectiveCollapsed ? (
-                            <span className="sr-only">{effectiveTheme === "dark" ? "Light theme" : "Dark theme"}</span>
-                        ) : effectiveTheme === "dark" ? (
+                            <span className="sr-only">{isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme"}</span>
+                        ) : isDarkLikeTheme(effectiveTheme) ? (
                             "Light theme"
                         ) : (
                             "Dark theme"

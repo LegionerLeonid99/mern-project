@@ -358,8 +358,25 @@ export default function TaskCard({
       >
         <div className="grid gap-y-0.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs tabular-nums text-[var(--text)]">
+            <span className="flex items-center gap-1.5 font-mono text-xs tabular-nums text-[var(--text)]">
               {task.taskNumber ? `#${String(task.taskNumber).padStart(2, '0')}` : ''}
+              {task.githubIssue?.number ? (
+                task.githubIssue.url ? (
+                  <a
+                    href={task.githubIssue.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(event) => event.stopPropagation()}
+                    className="relative z-[1] rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    GH #{task.githubIssue.number}
+                  </a>
+                ) : (
+                  <span className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 text-[10px] font-medium text-[var(--text)]">
+                    GH #{task.githubIssue.number}
+                  </span>
+                )
+              ) : null}
             </span>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               <TaskPriority priority={task.priority} />

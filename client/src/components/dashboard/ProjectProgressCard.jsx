@@ -142,7 +142,7 @@ export default function ProjectProgressCard() {
   }
 
   return (
-    <section aria-label="Project progress" style={{ display: 'flex', flexDirection: 'column', background: 'linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%)', borderRadius: 10, padding: '18px 18px 16px' }}>
+    <section aria-label="Project progress" style={{ display: 'flex', flexDirection: 'column', background: 'var(--hero-card-bg)', borderRadius: 10, padding: '18px 18px 16px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: '#fff' }}>Project progress</h2>
         <a href="#projects" aria-label="See all project progress" style={{ color: 'rgba(255,255,255,0.6)', fontSize: 15 }}>›</a>

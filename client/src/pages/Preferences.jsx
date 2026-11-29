@@ -24,14 +24,17 @@ import { useEffect, useId, useState } from "react";
 import {
     getRecentLogins,
     getSavedAccounts,
+    getSession,
     removeRecentLogin,
     removeSavedAccount,
     verifyAndSwitchAccount,
 } from "../api/auth";
+import { saveProfile } from "../api/profile";
 import { formatDateTime } from "../utils/formatDate";
 import { initialsFor } from "../utils/assignees";
 import { isMac } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
+import CheatTerminal from "../components/CheatTerminal";
 
 /**
  * Shared focus ring style for interactive elements — uses the accent CSS variable so
@@ -79,6 +82,17 @@ const THEME_OPTIONS = [
         previewBorder: "#5c6c75",
     },
 ];
+
+const VICE_THEME_OPTION = {
+    id: "vice",
+    label: "Leonida Sunset",
+    description: "Secret Vice Mode palette with twilight neon surfaces.",
+    previewBg: "linear-gradient(180deg, #4C5FCA 0%, #CC46A0 55%, #FFA948 100%)",
+    previewSidebar: "#1F1F38",
+    previewAccent: "#FF885F",
+    previewBorder: "#F76685",
+    isSecret: true,
+};
 
 /**
  * Contrast & color-vision presets that map to CSS variable overrides in index.css:
@@ -354,8 +368,45 @@ function Preferences() {
 
     const handleProfileSave = (partial) => {
         updateProfile(partial);
+        if (getSession()?.token) {
+            const serverUpdates = {};
+            if (typeof partial.name === "string" && partial.name.trim().length >= 2) {
+                serverUpdates.name = partial.name.trim();
+            }
+            if (typeof partial.handle === "string") {
+                serverUpdates.handle = partial.handle.trim().replace(/^@+/, "");
+            }
+            if (Object.keys(serverUpdates).length > 0) {
+                saveProfile(serverUpdates).catch(() => {});
+            }
+        }
         setStatusMessage("Profile details updated.");
     };
+
+    const handleCheatUnlocked = (result) => {
+        updatePrefs({
+            viceUnlocked: true,
+            viceReward: result?.reward || null,
+            theme: "vice",
+        });
+        window.dispatchEvent(
+            new CustomEvent("vice:cheat-activated", {
+                detail: {
+                    reward: result?.reward || null,
+                    alreadyRedeemed: Boolean(result?.alreadyRedeemed),
+                },
+            })
+        );
+        setStatusMessage(
+            result?.alreadyRedeemed
+                ? "Cheat re-engaged: Leonida Sunset (Vice Mode) is active."
+                : "Cheat activated! Leonida VIP Nightlife Pass unlocked and Vice Mode enabled."
+        );
+    };
+
+    const visibleThemeOptions = prefs.viceUnlocked
+        ? [...THEME_OPTIONS, VICE_THEME_OPTION]
+        : THEME_OPTIONS;
 
     const handleSwitchSaved = async (targetEmail, targetName) => {
         setSwitchingEmail(targetEmail);
@@ -469,9 +520,17 @@ function Preferences() {
                 <div className="flex flex-wrap items-center gap-4">
                     <span
                         aria-hidden="true"
-                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-sm font-bold text-[var(--accent)]"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-sm font-bold text-[var(--accent)]"
                     >
-                        {initialsFor(profile.name, "U", profile.email)}
+                        {profile.picture ? (
+                            <img
+                                src={profile.picture}
+                                alt=""
+                                className="h-full w-full rounded-full object-cover"
+                            />
+                        ) : (
+                            initialsFor(profile.name, "U", profile.email)
+                        )}
                     </span>
                     <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -651,8 +710,12 @@ function Preferences() {
                 <fieldset className="m-0 border-0 p-0">
                     {/* Radio group: name="pref-theme" ensures single selection; each option is a label wrapping a hidden input + preview swatch */}
                     <legend className="mb-3 text-sm font-semibold text-[var(--text-h)]">Color Mode</legend>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        {THEME_OPTIONS.map((option) => {
+                    <div
+                        className={`grid grid-cols-1 gap-3 ${
+                            prefs.viceUnlocked ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"
+                        }`}
+                    >
+                        {visibleThemeOptions.map((option) => {
                             const selected = prefs.theme === option.id;
                             return (
                                 <label
@@ -697,8 +760,13 @@ function Preferences() {
                                         </div>
                                     </div>
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className="text-sm font-semibold text-[var(--text-h)]">
-                                            {option.label}
+                                        <span className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-h)]">
+                                            <span>{option.label}</span>
+                                            {option.isSecret && (
+                                                <span className="rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[var(--accent)]">
+                                                    Secret
+                                                </span>
+                                            )}
                                         </span>
                                         {selected && (
                                             <span className="rounded-sm bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--bg)]">
@@ -1197,6 +1265,15 @@ function Preferences() {
                     </div>
                 </div>
             </section>
+
+            {/* ---- Section 5: Secret Code / Cheat Terminal ---- */}
+            <CheatTerminal
+                prefs={prefs}
+                onUnlocked={handleCheatUnlocked}
+                onSelectTheme={(themeId, announcement) =>
+                    applyUpdate({ theme: themeId }, announcement)
+                }
+            />
         </section>
     );
 }

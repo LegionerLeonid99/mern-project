@@ -1289,10 +1289,10 @@ function ProjectRoleBadge({ role }) {
   );
 }
 
-export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, mobileProjectSwitcher }) {
+export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, githubRepo = null, mobileProjectSwitcher }) {
   return (
     <header className="mb-6 space-y-3">
-      {(showBreadcrumb || currentUserRole) && (
+      {(showBreadcrumb || currentUserRole || githubRepo?.fullName) && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {showBreadcrumb && (
             <nav aria-label="Kanban breadcrumb">
@@ -1313,6 +1313,16 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, mo
                 </li>
               </ol>
             </nav>
+          )}
+          {githubRepo?.fullName && (
+            <a
+              href={githubRepo.htmlUrl || `https://github.com/${githubRepo.fullName}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            >
+              GitHub · {githubRepo.fullName}
+            </a>
           )}
           {currentUserRole && (
             <div className="ml-auto flex items-center gap-2 text-xs text-[var(--text)]">
@@ -1335,7 +1345,7 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, mo
   );
 }
 
-function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false }) {
+function ProjectSwitcher({ projectId, projects, onSelectProject, onOpenGithubImport, compact = false }) {
   const [open, setOpen] = useState(false);
   const optionsId = useId();
   const wrapperRef = useRef(null);
@@ -1412,6 +1422,20 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false
             </button>
           </li>
         ))}
+        {onOpenGithubImport && (
+          <li className="mt-1 border-t border-[var(--border)] pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onOpenGithubImport();
+              }}
+              className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-semibold text-[var(--accent)] hover:bg-[var(--social-bg)]"
+            >
+              + Import GitHub Issues…
+            </button>
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -1427,6 +1451,8 @@ export default function KanbanPage({
   onSelectProject,
   permissions = [],
   currentUserRole = '',
+  githubRepo = null,
+  onOpenGithubImport,
   showBreadcrumb = false,
 }) {
   if (!projectId) {
@@ -1443,6 +1469,8 @@ export default function KanbanPage({
       onSelectProject={onSelectProject}
       permissions={permissions}
       currentUserRole={currentUserRole}
+      githubRepo={githubRepo}
+      onOpenGithubImport={onOpenGithubImport}
       showBreadcrumb={showBreadcrumb}
     />
   );
@@ -1456,6 +1484,8 @@ function ProjectKanban({
   onSelectProject,
   permissions,
   currentUserRole,
+  githubRepo,
+  onOpenGithubImport,
   showBreadcrumb,
 }) {
   const [prefs] = usePreferences();
@@ -2059,7 +2089,8 @@ function ProjectKanban({
         projectName={projectName}
         showBreadcrumb={showBreadcrumb}
         currentUserRole={currentUserRole}
-        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div> : null}
+        githubRepo={githubRepo}
+        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} onOpenGithubImport={onOpenGithubImport} /></div> : null}
       />
 
       <KanbanViewControls
@@ -2069,11 +2100,21 @@ function ProjectKanban({
         onAddTask={() => createTask()}
         busy={saving || !canCreateTasks}
       >
-        {(view === 'board' || canSwitchProjects) && (
+        {(view === 'board' || canSwitchProjects || onOpenGithubImport) && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
             {view === 'board' && <div className="hidden sm:block"><KanbanColourKey buttonClass={headerButtonClass} /></div>}
+            {onOpenGithubImport && (
+              <button
+                type="button"
+                onClick={onOpenGithubImport}
+                aria-haspopup="dialog"
+                className={`${headerButtonClass} hidden px-3 sm:inline-flex`}
+              >
+                Import GitHub Issues
+              </button>
+            )}
             {canSwitchProjects && (
-              <div className="hidden sm:block"><ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div>
+              <div className="hidden sm:block"><ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} onOpenGithubImport={onOpenGithubImport} /></div>
             )}
           </div>
         )}

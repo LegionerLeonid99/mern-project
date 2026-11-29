@@ -126,17 +126,17 @@ function InviteMemberModal({
         aria-modal="true"
         aria-labelledby="invite-member-title"
         onKeyDown={handleKeyDown}
-        className="kardex-invite-modal w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+        className="kardex-invite-modal w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
       >
         {/* Invitation dialog heading */}
         <h2
           id="invite-member-title"
-          className="!m-0 !text-xl !font-semibold text-gray-900 dark:text-white"
+          className="!m-0 !text-xl !font-semibold text-[var(--text-h)]"
         >
           Invite member
         </h2>
 
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+        <p className="mt-2 text-sm text-[var(--text)]">
           Invite someone to collaborate on this project.
         </p>
 
@@ -146,7 +146,7 @@ function InviteMemberModal({
           {/* Email address of the invited user */}
           <label
             htmlFor="invite-email"
-            className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
+            className="mb-2 block text-sm font-medium text-[var(--text-h)]"
           >
             Email address
           </label>
@@ -163,13 +163,13 @@ function InviteMemberModal({
             autoComplete="email"
             required
             disabled={saving}
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-3 text-sm text-[var(--text-h)] placeholder:text-[var(--text)]"
           />
 
           {/* Project role selection */}
           <label
             htmlFor="invite-role"
-            className="mb-2 mt-5 block text-sm font-medium text-gray-700 dark:text-gray-200"
+            className="mb-2 mt-5 block text-sm font-medium text-[var(--text-h)]"
           >
             Project role
           </label>
@@ -182,7 +182,7 @@ function InviteMemberModal({
             }
             disabled={saving || !allowedRoles.length}
             required
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-3 text-sm text-[var(--text-h)]"
           >
             {/* Only display roles permitted by the parent page */}
             {allowedRoles.map((availableRole) => (
@@ -197,14 +197,14 @@ function InviteMemberModal({
 
           {/* Explain the selected role */}
           {selectedRole && (
-            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <p className="mt-2 text-xs text-[var(--text)]">
               {roleDescriptions[selectedRole]}
             </p>
           )}
 
           {/* SPRINT 3 - Invitation information */}
-          <div className="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-800">
-            <p className="text-xs text-gray-600 dark:text-gray-300">
+          <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+            <p className="text-xs text-[var(--text)]">
               The recipient can accept the invitation from their
               Invitations page or use a private invitation link.
             </p>
@@ -214,7 +214,7 @@ function InviteMemberModal({
           {error && (
             <p
               role="alert"
-              className="mt-3 text-sm text-red-700 dark:text-red-400"
+              className="mt-3 text-sm text-[var(--danger)]"
             >
               {error}
             </p>
@@ -224,7 +224,7 @@ function InviteMemberModal({
           {!allowedRoles.length && (
             <p
               role="alert"
-              className="mt-3 text-sm text-red-700 dark:text-red-400"
+              className="mt-3 text-sm text-[var(--danger)]"
             >
               You do not have permission to assign a role.
             </p>
@@ -236,7 +236,7 @@ function InviteMemberModal({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)]"
             >
               Cancel
             </button>
@@ -249,7 +249,7 @@ function InviteMemberModal({
                 !email.trim() ||
                 !selectedRole
               }
-              className="rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving
                 ? 'Creating invitation...'
