@@ -252,20 +252,22 @@ function makeActivityModel(entries) {
  * the mention back-join (by _id).
  */
 function makeNotifTaskModel(tasks) {
+  const filter = (query) => {
+    if (query._id) return tasks.filter((t) => query._id.$in.some((id) => String(id) === t._id));
+    return tasks.filter(
+      (t) =>
+        query.projectId.$in.includes(t.projectId) &&
+        t.assigneeUserId === query.assigneeUserId &&
+        t.status !== query.status.$ne &&
+        t.dueDate != null,
+    );
+  };
   return {
+    // Supports both real-Mongoose chain shapes used by the endpoint:
+    // find(query).select(fields).lean() and find(query, projection).lean().
     find: (query) => ({
-      select: () => ({
-        lean: async () => {
-          if (query._id) return tasks.filter((t) => query._id.$in.some((id) => String(id) === t._id));
-          return tasks.filter(
-            (t) =>
-              query.projectId.$in.includes(t.projectId) &&
-              t.assigneeUserId === query.assigneeUserId &&
-              t.status !== query.status.$ne &&
-              t.dueDate != null,
-          );
-        },
-      }),
+      select: () => ({ lean: async () => filter(query) }),
+      lean: async () => filter(query),
     }),
   };
 }
