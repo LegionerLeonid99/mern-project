@@ -256,4 +256,7 @@ userSchema.statics.checkSignupFields = function checkSignupFields({ name, email,
 };
 
 const User = mongoose.model('User', userSchema);
+// Shared with the login route, which needs it to tell real emails apart from
+// '@username'-style identifiers (usernames themselves never contain '@').
+User.EMAIL_PATTERN = EMAIL_PATTERN;
 module.exports = User;

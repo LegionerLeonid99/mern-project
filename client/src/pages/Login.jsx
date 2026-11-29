@@ -767,13 +767,6 @@ function Login() {
                         })}
                     </div>
                 </div>
-
-                {/* Fine print (reference: legal line at the bottom). */}
-                <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
-                    Sign-in is live: your email or username goes to <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/login</code>{" "}
-                    and your account lives in our MongoDB Atlas database. Passwords are stored as bcrypt hashes, never
-                    as plain text.
-                </p>
             </section>
         </div>
     );

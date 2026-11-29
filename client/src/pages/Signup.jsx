@@ -180,23 +180,23 @@ function Signup() {
                     <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                 </a>
                 {theme !== "vice" && (
-                <button
-                    type="button"
-                    onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
-                    aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                >
-                    {isDarkLikeTheme(theme) ? (
-                        <svg {...iconProps} aria-hidden="true">
-                            <circle cx="12" cy="12" r="4" />
-                            <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
-                        </svg>
-                    ) : (
-                        <svg {...iconProps} aria-hidden="true">
-                            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                        </svg>
-                    )}
-                </button>
+                    <button
+                        type="button"
+                        onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+                        aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
+                        {isDarkLikeTheme(theme) ? (
+                            <svg {...iconProps} aria-hidden="true">
+                                <circle cx="12" cy="12" r="4" />
+                                <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                            </svg>
+                        ) : (
+                            <svg {...iconProps} aria-hidden="true">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                            </svg>
+                        )}
+                    </button>
                 )}
             </div>
 
@@ -402,22 +402,7 @@ function Signup() {
                         );
                     })}
                 </div>
-
-                <p
-                    role="status"
-                    aria-live="polite"
-                    className="mt-4 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-center text-sm text-[var(--text-h)]"
-                >
-                    {status || "Your email and password are checked against the CM6311 API and saved in MongoDB."}
-                </p>
             </div>
-
-            {/* Fine print. */}
-            <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
-                Creating an account calls <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/register</code> and
-                stores you in the <code className="!px-1 !py-0.5 !text-xs">users</code> collection of our MongoDB Atlas
-                cluster. Passwords are saved as bcrypt hashes, never as plain text.
-            </p>
         </div>
     );
 }

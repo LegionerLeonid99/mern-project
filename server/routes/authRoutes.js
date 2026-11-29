@@ -110,10 +110,14 @@ router.post('/register', requireDbReady, async (req, res) => {
   const { name, email, handle, password, remember } = req.body || {};
   const browserId = requireBrowserIdIfOrigin(req);
 
-  const problem = User.checkSignupFields({ name, email, handle, password });
+  // Accept usernames typed social-style with a leading '@' ("@lola"): the '@'
+  // is decoration, stripped before validation and never stored in the handle.
+  const cleanHandle =
+    typeof handle === 'string' ? handle.trim().replace(/^@+/, '') : handle;
+  const problem = User.checkSignupFields({ name, email, handle: cleanHandle, password });
   if (problem) throw httpError(400, problem);
 
-  const trimmedHandle = handle.trim();
+  const trimmedHandle = cleanHandle.trim();
   const takenHandle = await User.findOne({
     handle: new RegExp(`^${escapeRegExp(trimmedHandle)}$`, 'i'),
   });
@@ -163,11 +167,15 @@ router.post('/login', requireDbReady, async (req, res) => {
   const browserId = requireBrowserIdIfOrigin(req);
 
   // passwordHash and activeSession* have select:false, so ask for them explicitly here.
-  // Usernames can never contain "@" and every email does, so the branch is unambiguous.
+  // Only real emails are email-shaped (local part, domain, dot). Users often
+  // type their username social-style with a leading '@' ("@lola"), so an
+  // identifier that is not email-shaped is a username lookup, with any
+  // leading '@' treated as decoration and stripped.
   const identifier = String(email).trim();
-  const lookup = identifier.includes('@')
+  const username = identifier.startsWith('@') ? identifier.slice(1) : identifier;
+  const lookup = User.EMAIL_PATTERN.test(identifier)
     ? { email: identifier.toLowerCase() }
-    : { handle: new RegExp(`^${escapeRegExp(identifier)}$`, 'i') };
+    : { handle: new RegExp(`^${escapeRegExp(username)}$`, 'i') };
   const user = await User.findOne(lookup).select(
     `+passwordHash ${SESSION_SELECT}`
   );

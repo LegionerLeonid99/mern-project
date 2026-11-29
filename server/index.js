@@ -530,6 +530,52 @@ app.get('/', (req, res) => {
   res.send('Server is running');
 });
 
+/**
+ * Gives every account created before usernames existed a username
+ * (User.handle), computed exactly like seed.js does: the local part of the
+ * email, plus 2..9 (oldest accounts first) until the name is free. Runs on
+ * every start, but only touches accounts that have no handle yet, so a user's
+ * chosen or customised username never changes. Without this, older accounts
+ * simply cannot sign in by username (see authRoutes /login).
+ */
+async function backfillUserHandles() {
+  // NOTE: { handle: { $nin: [null, ''] } } would NOT match accounts whose
+  // handle field is missing entirely (missing reads as null, which $nin then
+  // excludes), so list the missing-value cases explicitly.
+  const users = await User.find(
+    { $or: [{ handle: null }, { handle: '' }, { handle: { $exists: false } }] },
+    'email createdAt'
+  ).sort({ createdAt: 1 });
+  if (users.length === 0) return;
+
+  const taken = new Set(
+    (
+      await User.find(
+        { $nor: [{ handle: null }, { handle: '' }, { handle: { $exists: false } }] },
+        'handle'
+      ).distinct('handle')
+    ).map((handle) => String(handle).toLowerCase())
+  );
+
+  const assigned = [];
+  for (const user of users) {
+    const base =
+      (String(user.email).split('@')[0].toLowerCase().match(/^[a-z0-9._-]+/) || ['user'])[0].slice(0, 20) || 'user';
+    let candidate = base;
+    for (let suffix = 2; suffix < 10 && taken.has(candidate); suffix++) {
+      candidate = `${base.slice(0, 18)}${suffix}`;
+    }
+    if (taken.has(candidate)) continue;
+    taken.add(candidate);
+    user.handle = candidate;
+    assigned.push(user);
+  }
+  await Promise.all(assigned.map((user) => user.save()));
+  if (assigned.length > 0) {
+    console.log(`Usernames: filled in a username for ${assigned.length} existing account(s).`);
+  }
+}
+
 // Connection to MongoDB
 mongoose
   .connect(process.env.MONGO_URI)
@@ -537,6 +583,9 @@ mongoose
     console.log('MongoDB connected');
     ensureDefaultPromoCodes().catch((err) =>
       console.error('Promo code seed error:', err.message),
+    );
+    backfillUserHandles().catch((err) =>
+      console.error('Username backfill error:', err.message),
     );
   })
   .catch((err) => console.error('MongoDB connection error:', err));

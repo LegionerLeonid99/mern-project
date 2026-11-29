@@ -836,7 +836,7 @@ test('authRoutes: username rules on /register, username login lookup, and no aut
     };
     const dupHandleRes = await runAuthRoute('POST', '/register', {
       headers: { 'x-browser-id': 'browser-a' },
-      body: { name: 'Bob Jones', email: 'bob@cardiff.ac.uk', handle: 'bob.jones', password: 'Supersecret1!' },
+      body: { name: 'Bob Jones', email: 'bob@cardiff.ac.uk', handle: '@bob.jones', password: 'Supersecret1!' },
     });
     assert.equal(dupHandleRes.statusCode, 409);
     assert.match(dupHandleRes.body.error, /username/i);
@@ -857,6 +857,30 @@ test('authRoutes: username rules on /register, username login lookup, and no aut
     assert.equal(usernameLoginRes.statusCode, 200);
     assert.ok(loginQuery.handle instanceof RegExp, 'expected a handle regex query');
     assert.equal(loginQuery.email, undefined);
+
+    // 3b. A social-style username typed with a leading "@" ("@Alice_1") is still
+    //     a username lookup ("@" alone does not make an identifier an email),
+    //     and the "@" is stripped before matching.
+    loginQuery = null;
+    const atLoginRes = await runAuthRoute('POST', '/login', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { email: '@Alice_1', password: 'Password123!' },
+    });
+    assert.equal(atLoginRes.statusCode, 200);
+    assert.ok(loginQuery.handle instanceof RegExp, 'leading "@" must not become an email lookup');
+    assert.equal(loginQuery.handle.source, '^Alice_1$', 'the "@" must be stripped before matching');
+    assert.equal(loginQuery.handle.flags, 'i');
+    assert.equal(loginQuery.email, undefined);
+
+    // 3c. An email-shaped identifier still goes to the email branch.
+    loginQuery = null;
+    const emailLoginRes = await runAuthRoute('POST', '/login', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { email: 'Alice@Cardiff.ac.uk', password: 'Password123!' },
+    });
+    assert.equal(emailLoginRes.statusCode, 200);
+    assert.equal(loginQuery.email, 'alice@cardiff.ac.uk');
+    assert.equal(loginQuery.handle, undefined);
 
     // 4. POST /reset-password revokes existing sessions and returns NO token:
     //    the client must go back to the login page instead of being auto-signed-in.
