@@ -696,6 +696,18 @@ function createKanbanRouter({
     if (Object.hasOwn(changedFields, 'description')) {
       logTaskActivity(req, 'updated_description', task);
     }
+    // Assignment notifications: only when the task gained a NEW assignee
+    // who is someone other than the acting user (self-assignment isn't a
+    // notification for yourself). detail carries the assignee's canonical
+    // email so GET /api/dashboard/notifications can match it per-user.
+    if (
+      assignmentChanged &&
+      task.assigneeUserId &&
+      task.assigneeUserId !== previousAssignee &&
+      task.assigneeUserId !== actorFromReq(req).email
+    ) {
+      logTaskActivity(req, 'assigned', task, { detail: task.assigneeUserId });
+    }
   });
 
   // SPRINT 3 - Owners and Project Managers can delete any task; Contributors only their own.

@@ -475,6 +475,26 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
   if (Object.hasOwn(changedFields, 'description')) {
     logGlobalTaskActivity(req, 'updated_description', updated);
   }
+  // Assignment notifications (see kanban/router.js PATCH): only when the
+  // task gained a NEW assignee other than the acting user. This global
+  // route stores the raw assignee value (member userId OR email, see
+  // validateAssignee), so detail is canonicalized to the member's email —
+  // the same key GET /api/dashboard/notifications matches on.
+  if (assignmentChanged && updated.assigneeUserId) {
+    const assigneeKey = String(updated.assigneeUserId);
+    const assigneeMember = project.members.find(
+      (member) =>
+        (member.userId && String(member.userId) === assigneeKey) ||
+        (member.email && member.email.trim().toLowerCase() === assigneeKey.toLowerCase()),
+    );
+    const assigneeEmail = assigneeMember?.email || assigneeKey;
+    if (
+      assigneeEmail !== previousAssignee &&
+      assigneeEmail.toLowerCase() !== (actorEmail || '').toLowerCase()
+    ) {
+      logGlobalTaskActivity(req, 'assigned', updated, { detail: assigneeEmail });
+    }
+  }
 });
 
 // SPRINT 3 - Owners and Project Managers can delete any project task; Contributors only their own.
