@@ -12,6 +12,14 @@ import { roleLabel, rolesFor } from '../utils/projectRoles';
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 
+// How the small role box looks. The people who run the project are a little stronger, an observer
+// has a dashed border (view only), and every other role is quiet, so the names stay the main thing.
+function roleBoxStyle(role) {
+  if (role === 'owner' || role === 'project manager') return 'border-[var(--border-strong)] text-[var(--text-h)]';
+  if (role === 'observer') return 'border-dashed border-[var(--border)] text-[var(--text)]';
+  return 'border-[var(--border)] text-[var(--text)]';
+}
+
 export default function ProjectPopup({ project, onClose, onInvite, onDelete, onEnter }) {
   const dialogRef = useDialog();
   const [visible, setVisible] = useState(false); // false -> true makes it fade in
@@ -86,17 +94,23 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
 
         {/* Top part: members on the left, task numbers on the right */}
         <div className="grid gap-5 sm:grid-cols-[1fr_auto]">
-          <ul aria-label="Members" className="m-0 grid list-none grid-cols-2 content-start gap-x-6 gap-y-2 p-0">
+          <ul aria-label="Members" className="m-0 flex list-none flex-col gap-y-2 p-0">
             {project.members.map((member) => (
               <li key={member.email} className="break-words" title={member.email}>
                 {member.name}
+                {/* The role is a small quiet box, so it is easy to scan down the list */}
+                {member.role && (
+                  <span className={`ml-2 rounded-sm border px-1.5 py-px align-middle text-[11px] ${roleBoxStyle(member.role)}`}>
+                    {roleLabel(member.role)}
+                  </span>
+                )}
               </li>
             ))}
             {project.invites.map((invite) => {
               const detail = project.inviteDetails?.find((item) => item.email === invite);
               return (
-                <li key={invite} className="col-span-2 break-all text-[var(--text)]" title={invite}>
-                  {invite} (invited{detail ? ` as ${roleLabel(detail.role)}` : ''})
+                <li key={invite} className="break-all text-[var(--text)]" title={invite}>
+                  {invite} ({detail?.status === 'expired' ? 'invite expired' : 'invited'}{detail ? ` as ${roleLabel(detail.role)}` : ''})
                 </li>
               );
             })}
