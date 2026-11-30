@@ -8,7 +8,7 @@ const { logActivity } = require('../utils/activityLog');
 
 // SPRINT 3 - Authentication, RBAC, and invitation expiry helpers.
 const { requireAuth } = require('../middleware/auth');
-const { hasPermission } = require('../middleware/projectPermissions');
+const { hasPermission, getActivityVisibility } = require('../middleware/projectPermissions');
 const { isInvitationExpired } = require('../utils/invitationTokens');
 
 const TEST_FALLBACK_USER = { email: 'demo@example.com', name: 'Demo User' };
@@ -68,15 +68,20 @@ function createDashboardRouter({
     };
   }
 
+  function findCurrentMember(project, actor) {
+    if (!Array.isArray(project.members)) return null;
+    return project.members.find(
+      (member) =>
+        (actor.id && member.userId && String(member.userId) === actor.id) ||
+        (actor.email && member.email && member.email.trim().toLowerCase() === actor.email),
+    );
+  }
+
   function filterPermittedProjects(projects, actor, permission) {
     return projects.filter((project) => {
       // Injected test doubles may pass bare `{ _id }` project stubs without `members`.
       if (!Array.isArray(project.members)) return true;
-      const currentMember = project.members.find(
-        (member) =>
-          (actor.id && member.userId && String(member.userId) === actor.id) ||
-          (actor.email && member.email && member.email.trim().toLowerCase() === actor.email),
-      );
+      const currentMember = findCurrentMember(project, actor);
       return currentMember && hasPermission(currentMember.role, permission);
     });
   }
@@ -229,6 +234,22 @@ function createDashboardRouter({
       projectIds = projectIds.filter((id) => id === requestedProjectId);
     }
 
+    // Role-based visibility: owner/project manager and every contributor
+    // role see every kind of entry (unchanged from before this map
+    // existed); observers only see membership events, not task moves —
+    // see ACTIVITY_VISIBILITY in projectPermissions.js. Looked up per
+    // project, since the same person can hold a different role on two
+    // different projects. `null` (no member record — only expected from
+    // the bare `{ _id }` project stubs dashboard.test.js injects, which
+    // have no `members` to find a role in) is treated as unrestricted
+    // rather than guessed at.
+    const roleByProjectId = new Map(
+      permitted.map((project) => {
+        const currentMember = findCurrentMember(project, actor);
+        return [String(project._id), currentMember ? currentMember.role : null];
+      }),
+    );
+
     const ActivityLog = resolveActivityModel();
     if (!ActivityLog || !projectIds.length) return res.json({ ok: true, data: [] });
 
@@ -238,22 +259,28 @@ function createDashboardRouter({
       .limit(limit)
       .lean();
 
-    const data = entries.map((entry) => ({
-      id: String(entry._id),
-      verb: entry.verb,
-      kind: entry.verb === 'joined_project' ? 'membership' : 'task',
-      targetType: entry.targetType,
-      targetTitle: entry.targetTitle,
-      projectId: String(entry.projectId),
-      projectName: entry.projectName,
-      detail: entry.detail || '',
-      actorEmail: entry.actorEmail,
-      actorName: entry.actorName,
-      inviterEmail: entry.inviterEmail || null,
-      inviterName: entry.inviterName || null,
-      createdAt: entry.createdAt,
-      mine: entry.actorEmail === actor.email,
-    }));
+    const data = entries
+      .map((entry) => ({
+        id: String(entry._id),
+        verb: entry.verb,
+        kind: entry.verb === 'joined_project' ? 'membership' : 'task',
+        targetType: entry.targetType,
+        targetTitle: entry.targetTitle,
+        projectId: String(entry.projectId),
+        projectName: entry.projectName,
+        detail: entry.detail || '',
+        actorEmail: entry.actorEmail,
+        actorName: entry.actorName,
+        inviterEmail: entry.inviterEmail || null,
+        inviterName: entry.inviterName || null,
+        createdAt: entry.createdAt,
+        mine: entry.actorEmail === actor.email,
+      }))
+      .filter((entry) => {
+        const role = roleByProjectId.get(entry.projectId);
+        if (!role) return true;
+        return getActivityVisibility(role).includes(entry.kind);
+      });
 
     res.json({ ok: true, data });
   });
