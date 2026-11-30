@@ -2,4 +2,4 @@ node_modules/
 .env
 .DS_Store
 dist/
-.hermes/plans/2026-11-29_170519-notification-system.md
+.hermes/plans/
