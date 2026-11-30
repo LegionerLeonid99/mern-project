@@ -213,11 +213,21 @@ function createDashboardRouter({
   });
 
   // GET /api/dashboard/activity
+  // Optional ?projectId= scopes the feed to a single project (the Activity
+  // page's "Project" filter) — intersected with the acting user's own
+  // permitted projects rather than trusted as-is, so a projectId for a
+  // project the user isn't a member of just returns no rows instead of
+  // leaking that project's activity.
   router.get('/activity', async (req, res) => {
     const actor = getActor(req);
     const projects = await resolveProjects(findMemberProjects ? actor.email : actor);
     const permitted = filterPermittedProjects(projects, actor, 'view_project');
-    const projectIds = permitted.map((project) => String(project._id));
+    let projectIds = permitted.map((project) => String(project._id));
+
+    const requestedProjectId = typeof req.query.projectId === 'string' ? req.query.projectId.trim() : '';
+    if (requestedProjectId) {
+      projectIds = projectIds.filter((id) => id === requestedProjectId);
+    }
 
     const ActivityLog = resolveActivityModel();
     if (!ActivityLog || !projectIds.length) return res.json({ ok: true, data: [] });
@@ -234,6 +244,7 @@ function createDashboardRouter({
       kind: entry.verb === 'joined_project' ? 'membership' : 'task',
       targetType: entry.targetType,
       targetTitle: entry.targetTitle,
+      projectId: String(entry.projectId),
       projectName: entry.projectName,
       detail: entry.detail || '',
       actorEmail: entry.actorEmail,
