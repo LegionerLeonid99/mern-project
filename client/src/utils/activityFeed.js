@@ -47,6 +47,16 @@ export function activityPhrase(entry) {
       return { actor: name, text: ' marked ', bold: `"${entry.targetTitle}"`, suffix: ' Done' };
     case 'updated_description':
       return { actor: name, text: ' updated the description on ', bold: `"${entry.targetTitle}"`, suffix: '' };
+    case 'handed_off':
+      if (entry.detail === 'Unassigned') {
+        return { actor: name, text: ' unassigned ', bold: `"${entry.targetTitle}"`, suffix: '' };
+      }
+      return {
+        actor: name,
+        text: ' handed off ',
+        bold: `"${entry.targetTitle}"`,
+        suffix: ` to ${entry.detail}`,
+      };
     case 'joined_project':
       if (entry.mine) {
         return { actor: 'You', text: ' accepted the invitation to ', bold: entry.projectName, suffix: '' };
@@ -83,6 +93,8 @@ export function activityActionLabel(entry) {
       return 'Marked a task as done';
     case 'updated_description':
       return "Updated a task's description";
+    case 'handed_off':
+      return entry.detail === 'Unassigned' ? 'Unassigned a task' : 'Handed off a task';
     case 'joined_project':
       return entry.mine ? 'Accepted a project invitation' : 'Added to a project';
     default:
