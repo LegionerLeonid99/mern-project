@@ -266,6 +266,20 @@ function Signup() {
                     </div>
                 ) : (
                 <>
+                {status && (
+                    busy || status.startsWith("Welcome,") ? (
+                        <p role="status" aria-live="polite" className="mb-3 text-xs font-medium text-[var(--text-h)]">
+                            {status}
+                        </p>
+                    ) : (
+                        <p
+                            role="alert"
+                            className="mb-3 rounded-sm border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--danger)]"
+                        >
+                            {status}
+                        </p>
+                    )
+                )}
                 <form onSubmit={submitSignUp} noValidate className="flex flex-col gap-3.5">
                     {/* Full name field — required, min 2 chars. */}
                     <div>

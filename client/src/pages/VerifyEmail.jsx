@@ -35,6 +35,9 @@ function VerifyEmail() {
   const [resendEmail, setResendEmail] = useState(() => getSession()?.user?.email || "");
   const [resendBusy, setResendBusy] = useState(false);
   const [resendStatus, setResendStatus] = useState("");
+  const [resendError, setResendError] = useState("");
+  const tokenInputRef = useRef(null);
+  const resendEmailInputRef = useRef(null);
 
   // Guard against React 19 StrictMode double-invoking verification for the single-use token.
   const attemptedTokenRef = useRef("");
@@ -117,15 +120,29 @@ function VerifyEmail() {
 
   const handleManualSubmit = (e) => {
     e.preventDefault();
+    if (!token.trim()) {
+      setPhase("error");
+      setMessage("Please enter a verification token.");
+      tokenInputRef.current?.focus();
+      return;
+    }
     runVerify(token);
   };
 
   const handleResend = async (e) => {
     e.preventDefault();
+    const trimmed = resendEmail.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setResendStatus("");
+      setResendError("Please enter a valid account email address.");
+      resendEmailInputRef.current?.focus();
+      return;
+    }
     setResendBusy(true);
+    setResendError("");
     setResendStatus("Sending verification email…");
     try {
-      const data = await resendVerification(resendEmail);
+      const data = await resendVerification(trimmed);
       if (data?.alreadyVerified) {
         updateSessionUser({ emailVerified: true });
         setPhase("verified");
@@ -135,7 +152,9 @@ function VerifyEmail() {
         setResendStatus("A new verification email has been sent. Please check your inbox.");
       }
     } catch (error) {
-      setResendStatus(error.message || "Could not resend the verification email.");
+      setResendStatus("");
+      setResendError(error.message || "Could not resend the verification email.");
+      resendEmailInputRef.current?.focus();
     } finally {
       setResendBusy(false);
     }
@@ -207,6 +226,7 @@ function VerifyEmail() {
           <div className="mt-3 space-y-5">
             {phase === "error" && message && (
               <p
+                id="verify-token-error"
                 role="alert"
                 className="rounded-sm border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-sm font-medium text-[var(--danger)]"
               >
@@ -221,10 +241,13 @@ function VerifyEmail() {
                 </label>
                 <input
                   id="verify-token"
+                  ref={tokenInputRef}
                   type="text"
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
                   placeholder="Paste the token from your verification email"
+                  aria-invalid={phase === "error" && message ? "true" : undefined}
+                  aria-describedby={phase === "error" && message ? "verify-token-error" : undefined}
                   className={inputClass}
                 />
               </div>
@@ -244,11 +267,17 @@ function VerifyEmail() {
                 </label>
                 <input
                   id="resend-verify-email"
+                  ref={resendEmailInputRef}
                   type="email"
                   value={resendEmail}
-                  onChange={(e) => setResendEmail(e.target.value)}
+                  onChange={(e) => {
+                    setResendEmail(e.target.value);
+                    if (resendError) setResendError("");
+                  }}
                   placeholder="you@example.com"
                   autoComplete="email"
+                  aria-invalid={resendError ? "true" : undefined}
+                  aria-describedby={resendError ? "resend-verify-error" : undefined}
                   className={inputClass}
                 />
               </div>
@@ -259,6 +288,11 @@ function VerifyEmail() {
               >
                 {resendBusy ? "Sending…" : "Resend verification email"}
               </button>
+              {resendError && (
+                <p id="resend-verify-error" role="alert" className="text-xs font-medium text-[var(--danger)]">
+                  {resendError}
+                </p>
+              )}
               {resendStatus && (
                 <p role="status" aria-live="polite" className="text-xs text-[var(--text-h)]">
                   {resendStatus}

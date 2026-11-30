@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { fetchRecentActivity } from '../api/dashboard'
 import { activityPhrase, activityActionLabel, initialsFor, timeAgo } from '../utils/activityFeed'
 
@@ -94,6 +94,8 @@ function ActivityRow({ item }) {
 
 function Activity() {
   const [tab, setTab] = useState('all')
+  const tabListId = useId()
+  const tabRefs = useRef([])
   const [scope, setScope] = useState('everyone')
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [items, setItems] = useState([])
@@ -179,15 +181,33 @@ function Activity() {
           {/* Type tabs + Everyone/Just me scope toggle */}
           <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--code-bg)] p-2.5 lg:flex-row lg:items-center lg:justify-between">
             <div role="tablist" aria-label="Filter activity by type" className="flex items-center gap-1">
-              {TABS.map((item) => {
+              {TABS.map((item, index) => {
                 const selected = tab === item.key
                 return (
                   <button
                     key={item.key}
+                    ref={(el) => {
+                      tabRefs.current[index] = el
+                    }}
+                    id={`${tabListId}-tab-${item.key}`}
                     type="button"
                     role="tab"
                     aria-selected={selected}
+                    aria-controls={`${tabListId}-panel`}
+                    tabIndex={selected ? 0 : -1}
                     onClick={() => setTab(item.key)}
+                    onKeyDown={(event) => {
+                      let nextIndex = -1
+                      if (event.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length
+                      else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + TABS.length) % TABS.length
+                      else if (event.key === 'Home') nextIndex = 0
+                      else if (event.key === 'End') nextIndex = TABS.length - 1
+                      if (nextIndex !== -1) {
+                        event.preventDefault()
+                        setTab(TABS[nextIndex].key)
+                        tabRefs.current[nextIndex]?.focus()
+                      }
+                    }}
                     className={`-mb-px inline-flex min-h-10 items-center gap-2 border-b-2 px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
                       selected
                         ? 'border-[var(--text-h)] font-semibold text-[var(--text-h)]'
@@ -204,7 +224,7 @@ function Activity() {
             </div>
 
             <div
-              role="tablist"
+              role="group"
               aria-label="Filter activity by who"
               className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]"
             >
@@ -214,8 +234,7 @@ function Activity() {
                   <button
                     key={opt.value}
                     type="button"
-                    role="tab"
-                    aria-selected={selected}
+                    aria-pressed={selected}
                     onClick={() => setScope(opt.value)}
                     className={`min-h-9 px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
                       selected
@@ -231,7 +250,11 @@ function Activity() {
           </div>
 
           {/* Activity Panel (List, Empty State, Loading, or Error) */}
-          <div role="tabpanel" aria-label={`${TABS.find((t) => t.key === tab)?.label} activity`}>
+          <div
+            role="tabpanel"
+            id={`${tabListId}-panel`}
+            aria-labelledby={`${tabListId}-tab-${tab}`}
+          >
             {status === 'error' ? (
               <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
                 <p role="alert" className="!m-0 text-sm text-[var(--text)]">

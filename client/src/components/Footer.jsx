@@ -1,4 +1,5 @@
 import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { openShortcutsModal } from "../utils/shortcuts";
 import { VicePagerControl } from "./ViceModeEffects";
 
 // Utility footer: Attio-style hairline + secondary surface (var(--code-bg)).
@@ -43,6 +44,30 @@ function Footer() {
 
                 <div className="flex items-center gap-1">
                     {isViceMode && <VicePagerControl />}
+
+                    <button
+                        type="button"
+                        onClick={openShortcutsModal}
+                        className={linkClass}
+                        aria-haspopup="dialog"
+                        aria-label="Open keyboard shortcuts"
+                        aria-keyshortcuts={prefs.allowShortcuts ? "?" : undefined}
+                        title={prefs.allowShortcuts ? "Keyboard shortcuts (?)" : "Keyboard shortcuts"}
+                    >
+                        <svg {...iconProps} aria-hidden="true">
+                            <rect x="2" y="5" width="20" height="14" rx="2" />
+                            <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6" />
+                        </svg>
+                        <span className="hidden sm:inline">Shortcuts</span>
+                        {prefs.allowShortcuts && (
+                            <kbd
+                                aria-hidden="true"
+                                className="hidden rounded border border-[var(--border-strong)] bg-[var(--bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)] md:inline-block"
+                            >
+                                ?
+                            </kbd>
+                        )}
+                    </button>
 
                     <a
                         className={linkClass}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { deleteTaskPromptRecord, loadTaskPromptRecords, saveTaskPromptRecord } from '../../api/tasks.js';
 import { hasRealBriefing } from '../../utils/kanban.js';
 import { notify } from '../../utils/toasts.js';
@@ -74,8 +74,10 @@ function PromptToolField({ tool, onChange, canEdit = true }) {
 }
 
 export default function TaskPromptRecords({ projectId, taskId, briefing, tool, outcome, note, canEdit,
-  onBriefingChange, onToolChange, onOutcomeChange, onNoteChange, onLatestRecord, contextClassName }) {
+  onBriefingChange, onToolChange, onOutcomeChange, onNoteChange, onLatestRecord, contextClassName,
+  briefingRef, briefingInvalid = false, briefingErrorId }) {
   const id = useId();
+  const editBriefingRef = useRef(null);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState({ status: taskId ? 'loading' : 'success', records: [] });
   const [editingId, setEditingId] = useState(null);
@@ -120,7 +122,11 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
   }
 
   async function saveEdit(recordId) {
-    if (!hasRealBriefing(edit.briefing)) return setError('Enter briefing content, not only the template headings.');
+    if (!hasRealBriefing(edit.briefing)) {
+      setError('Enter briefing content, not only the template headings.');
+      editBriefingRef.current?.focus();
+      return;
+    }
     setPending(`edit-${recordId}`); setError('');
     try {
       const saved = await saveTaskPromptRecord(projectId, taskId, recordId, { ...edit, tool: edit.tool || null, outcome: edit.outcome || null });
@@ -151,11 +157,32 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
   }
 
   return <section aria-labelledby={`${id}-title`} onKeyDown={(event) => {
-    if (event.key === 'Enter') { event.stopPropagation(); if (event.target.tagName !== 'TEXTAREA') event.preventDefault(); }
+    if (event.key === 'Enter') {
+      event.stopPropagation();
+      if (event.target.tagName === 'INPUT' || event.target.tagName === 'SELECT') {
+        event.preventDefault();
+      }
+    }
   }} className="space-y-4 text-sm">
     <h3 id={`${id}-title`} className="text-base font-semibold text-[var(--text-h)]">AI Context / Briefing</h3>
     <label className="block" htmlFor={`${id}-briefing`}>Briefing {canEdit && '(required to save a record)'}
-      <textarea id={`${id}-briefing`} rows={4} value={briefing} onChange={onBriefingChange} readOnly={!canEdit} placeholder="Describe the background, constraints, prompt used, attempts, and next steps" className={contextClassName} />
+      <textarea
+        ref={briefingRef}
+        id={`${id}-briefing`}
+        rows={4}
+        value={briefing}
+        onChange={onBriefingChange}
+        readOnly={!canEdit}
+        aria-invalid={briefingInvalid || (error && !editingId) ? 'true' : undefined}
+        aria-describedby={
+          [
+            error && !editingId ? `${id}-error` : null,
+            briefingInvalid && briefingErrorId ? briefingErrorId : null,
+          ].filter(Boolean).join(' ') || undefined
+        }
+        placeholder="Describe the background, constraints, prompt used, attempts, and next steps"
+        className={contextClassName}
+      />
     </label>
     <PromptToolField tool={tool} onChange={onToolChange} canEdit={canEdit} />
     <fieldset disabled={!canEdit} aria-labelledby={`${id}-outcome-label`} className="border-0 p-0">
@@ -188,7 +215,7 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
       <span className="sr-only">Outcome details</span>
       <textarea id={`${id}-note`} rows={4} maxLength={5000} placeholder="Describe the outcome" value={note} onChange={onNoteChange} readOnly={!canEdit} className={textareaClass} />
     </label>
-    {error && <p role="alert" className="text-[var(--kanban-bug)]">{error}</p>}
+    {error && <p id={`${id}-error`} role="alert" className="text-[var(--kanban-bug)]">{error}</p>}
     {taskId && canEdit && (
       <button type="button" onClick={create} disabled={pending === 'create'} className={buttonClass}>
         Save to Prompt Library
@@ -199,7 +226,16 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
     {result.status === 'success' && result.records.length > 0 && <div className="space-y-3"><h4 className="font-normal text-[var(--text-h)]">History</h4>
       {result.records.map((record) => <article key={record.id} className="kanban-record-card rounded-md border border-[var(--border)]">
         {editingId === record.id ? <div className="space-y-3">
-          <label className="block">Briefing<textarea rows={4} value={edit.briefing} onChange={(event) => setEdit((current) => ({ ...current, briefing: event.target.value }))} className={textareaClass} /></label>
+          <label className="block" htmlFor={`${id}-edit-briefing`}>Briefing<textarea
+            ref={editBriefingRef}
+            id={`${id}-edit-briefing`}
+            rows={4}
+            value={edit.briefing}
+            onChange={(event) => setEdit((current) => ({ ...current, briefing: event.target.value }))}
+            aria-invalid={error ? 'true' : undefined}
+            aria-describedby={error ? `${id}-error` : undefined}
+            className={textareaClass}
+          /></label>
           <PromptToolField tool={edit.tool} onChange={(value) => setEdit((current) => ({ ...current, tool: value }))} />
           <fieldset aria-labelledby={`${id}-${record.id}-outcome-label`} className="border-0 p-0"><div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span id={`${id}-${record.id}-outcome-label`}>Outcome (optional)</span><div className="flex gap-2">{OUTCOMES.map((item) => <button key={item.id} type="button" aria-label={item.label} aria-pressed={edit.outcome === item.id} onClick={() => setEdit((current) => ({ ...current, outcome: current.outcome === item.id ? '' : item.id }))} className="inline-flex shrink-0 items-center rounded-md border bg-[var(--bg)] p-1 font-mono text-xs/4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]" style={edit.outcome === item.id ? { color: item.colour, borderColor: item.colour, background: `color-mix(in srgb, ${item.colour} 12%, transparent)` } : undefined}>{item.label}</button>)}</div></div></fieldset>
           <label className="block"><span className="sr-only">Outcome details</span><textarea rows={4} maxLength={5000} placeholder="Describe the outcome" value={edit.note} onChange={(event) => setEdit((current) => ({ ...current, note: event.target.value }))} className={textareaClass} /></label>

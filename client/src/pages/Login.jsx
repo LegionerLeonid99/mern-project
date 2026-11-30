@@ -167,6 +167,8 @@ function Login() {
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
     const [sessionConflict, setSessionConflict] = useState(null);
+    const [fieldErrors, setFieldErrors] = useState({});
+    const [formError, setFormError] = useState("");
     const toastIdRef = useRef(1);
     // Initial toast: surface OAuth error or ?email= switch prompt if present; otherwise stay hidden.
     const [toast, setToast] = useState(() => {
@@ -268,24 +270,38 @@ function Login() {
      */
     const submitSignIn = async (e) => {
         e.preventDefault();
+        const trimmedEmail = email.trim();
+        const nextErrors = {};
+        if (!trimmedEmail) nextErrors.email = "Enter your email or username.";
+        if (!password) nextErrors.password = "Enter your password.";
+        setFieldErrors(nextErrors);
+        setFormError("");
+        if (Object.keys(nextErrors).length > 0) {
+            if (nextErrors.email) emailInputRef.current?.focus();
+            else if (nextErrors.password) passwordInputRef.current?.focus();
+            return;
+        }
         setBusy(true);
         setToast(null);
         setSessionConflict(null);
         try {
-            const { user, token } = await signIn({ email: email.trim(), password, remember });
+            const { user, token } = await signIn({ email: trimmedEmail, password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
             showToast(`Signed in as ${user.name}. Opening home…`, "success");
             window.location.assign("#home");
         } catch (error) {
+            const message = error.message || "Sign-in failed. Please try again.";
             if (error?.status === 409) {
                 setSessionConflict({
-                    identifier: email.trim(),
+                    identifier: trimmedEmail,
                     message:
                         error.message ||
                         "This account is already signed in on another browser. Please log out from that browser first.",
                 });
+            } else {
+                setFormError(message);
             }
-            showToast(error.message || "Sign-in failed. Please try again.", "error");
+            showToast(message, "error");
         } finally {
             setBusy(false);
         }
@@ -293,6 +309,8 @@ function Login() {
 
     const handleUseDifferentAccount = () => {
         setSessionConflict(null);
+        setFieldErrors({});
+        setFormError("");
         setEmail("");
         setPassword("");
         setToast(null);
@@ -619,7 +637,16 @@ function Login() {
                             </div>
                         </div>
                     )}
-                    <form onSubmit={submitSignIn} className="flex flex-col gap-3.5">
+                    {formError && (
+                        <p
+                            id="login-form-error"
+                            role="alert"
+                            className="mb-3 rounded-sm border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--danger)]"
+                        >
+                            {formError}
+                        </p>
+                    )}
+                    <form onSubmit={submitSignIn} noValidate className="flex flex-col gap-3.5">
                         <div>
                             <label
                                 htmlFor="login-email"
@@ -635,14 +662,27 @@ function Login() {
                                 onChange={(e) => {
                                     const next = e.target.value;
                                     setEmail(next);
+                                    if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: "" }));
+                                    if (formError) setFormError("");
                                     if (sessionConflict && next.trim() !== sessionConflict.identifier) {
                                         setSessionConflict(null);
                                     }
                                 }}
                                 autoComplete="username"
                                 required
+                                aria-invalid={fieldErrors.email || formError ? "true" : undefined}
+                                aria-describedby={
+                                    [fieldErrors.email && "login-email-error", formError && "login-form-error"]
+                                        .filter(Boolean)
+                                        .join(" ") || undefined
+                                }
                                 className={inputClass}
                             />
+                            {fieldErrors.email && (
+                                <p id="login-email-error" role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">
+                                    {fieldErrors.email}
+                                </p>
+                            )}
                         </div>
                         <div>
                             <label
@@ -657,9 +697,19 @@ function Login() {
                                     ref={passwordInputRef}
                                     type={showPassword ? "text" : "password"}
                                     value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
+                                    onChange={(e) => {
+                                        setPassword(e.target.value);
+                                        if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: "" }));
+                                        if (formError) setFormError("");
+                                    }}
                                     autoComplete="current-password"
                                     required
+                                    aria-invalid={fieldErrors.password || formError ? "true" : undefined}
+                                    aria-describedby={
+                                        [fieldErrors.password && "login-password-error", formError && "login-form-error"]
+                                            .filter(Boolean)
+                                            .join(" ") || undefined
+                                    }
                                     className={`${inputClass} pr-10`}
                                 />
                                 <button
@@ -684,6 +734,11 @@ function Login() {
                                     )}
                                 </button>
                             </div>
+                            {fieldErrors.password && (
+                                <p id="login-password-error" role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">
+                                    {fieldErrors.password}
+                                </p>
+                            )}
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             {/* Label wraps the input (implicit association, no htmlFor needed) so the

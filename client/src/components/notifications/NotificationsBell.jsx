@@ -163,7 +163,7 @@ export default function NotificationsBell() {
               <button
                 type="button"
                 onClick={handleMarkAllRead}
-                className={`text-xs text-[var(--accent)] hover:underline ${focusRing}`}
+                className={`inline-flex min-h-6 items-center rounded px-1.5 py-0.5 text-xs text-[var(--accent)] hover:underline ${focusRing}`}
               >
                 Mark all as read
               </button>
@@ -181,7 +181,7 @@ export default function NotificationsBell() {
               <button
                 type="button"
                 onClick={load}
-                className={`mt-2 text-xs text-[var(--accent)] hover:underline ${focusRing}`}
+                className={`mt-2 inline-flex min-h-6 items-center rounded px-1.5 py-0.5 text-xs text-[var(--accent)] hover:underline ${focusRing}`}
               >
                 Try again
               </button>
@@ -197,7 +197,7 @@ export default function NotificationsBell() {
               {items.map((item) => {
                 const Icon = TYPE_ICON[item.type] || BellIcon;
                 return (
-                  <li key={item.id} className={item.unread ? "" : "opacity-70"}>
+                  <li key={item.id}>
                     <button
                       type="button"
                       onClick={() => openItem(item)}
@@ -207,7 +207,7 @@ export default function NotificationsBell() {
                         <Icon size={15} color="var(--accent)" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px] leading-snug text-[var(--text-h)]">
+                        <span className={`block text-[13px] leading-snug text-[var(--text-h)] ${item.unread ? "font-semibold" : "font-normal"}`}>
                           {itemCopy(item)}
                         </span>
                         <span className="mt-0.5 block text-[11px] text-[var(--text)]">

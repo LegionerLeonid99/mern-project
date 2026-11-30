@@ -2,8 +2,8 @@
    Status accents use the same layout in light and dark themes. */
 .prototype-kanban,
 .prototype-dialog {
-  --kanban-green: light-dark(#287a50, #00ed64);
-  --kanban-yellow: light-dark(#8e6b2d, #fde047);
+  --kanban-green: light-dark(#1f6642, #00ed64);
+  --kanban-yellow: light-dark(#785820, #fde047);
   --kanban-red: light-dark(#a43b47, #ff5f57);
   --kanban-feature: var(--kanban-green);
   --kanban-bug: var(--kanban-red);
@@ -236,6 +236,7 @@
   line-height: 1.25rem;
   opacity: 1;
 }
+.prototype-kanban h2,
 .prototype-kanban h3,
 .prototype-kanban h4 {
   color: var(--text-h);

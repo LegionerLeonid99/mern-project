@@ -92,6 +92,10 @@ function ResetPassword() {
   const [busy, setBusy] = useState(false);
   // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [errorField, setErrorField] = useState("");
+  const tokenInputRef = useRef(null);
+  const confirmInputRef = useRef(null);
   // Light/dark toggle state — unified with workspace preferences.
   const [prefs, updatePrefs] = usePreferences();
   const theme = resolveEffectiveTheme(prefs.theme);
@@ -123,20 +127,36 @@ function ResetPassword() {
    */
   const submit = async (e) => {
     e.preventDefault();
+    setErrorMsg("");
+    setErrorField("");
+    if (!hashToken && !token.trim()) {
+      setErrorField("token");
+      setErrorMsg("Enter the one-time reset token.");
+      tokenInputRef.current?.focus();
+      return;
+    }
     if (password.length < 8) {
-      setStatus("Your password must be at least 8 characters.");
+      setErrorField("password");
+      setErrorMsg("Your password must be at least 8 characters.");
+      passwordInputRef.current?.focus();
       return;
     }
     if (!/[A-Z]/.test(password)) {
-      setStatus("Your password must include at least one capital letter (A-Z).");
+      setErrorField("password");
+      setErrorMsg("Your password must include at least one capital letter (A-Z).");
+      passwordInputRef.current?.focus();
       return;
     }
     if (!/[^A-Za-z0-9]/.test(password)) {
-      setStatus("Your password must include at least one symbol (such as ! ? or #).");
+      setErrorField("password");
+      setErrorMsg("Your password must include at least one symbol (such as ! ? or #).");
+      passwordInputRef.current?.focus();
       return;
     }
     if (password !== confirm) {
-      setStatus("The two passwords do not match.");
+      setErrorField("confirm");
+      setErrorMsg("The two passwords do not match.");
+      confirmInputRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -152,7 +172,9 @@ function ResetPassword() {
       // the password field for this ?email= route.
       window.location.hash = user?.email ? `#login?email=${encodeURIComponent(user.email)}` : "#login";
     } catch (error) {
-      setStatus(error.message || "The reset failed. Please try again.");
+      setStatus("");
+      setErrorField("form");
+      setErrorMsg(error.message || "The reset failed. Please try again.");
       setBusy(false);
     }
   };
@@ -216,13 +238,22 @@ function ResetPassword() {
                 </label>
                 <input
                   id="reset-token"
+                  ref={tokenInputRef}
                   type="text"
                   value={token}
-                  onChange={(e) => setToken(e.target.value)}
+                  onChange={(e) => {
+                    setToken(e.target.value);
+                    if (errorField === "token" || errorField === "form") {
+                      setErrorField("");
+                      setErrorMsg("");
+                    }
+                  }}
                   placeholder="One-time token from the reset screen"
                   autoComplete="off"
                   spellCheck={false}
                   required
+                  aria-invalid={errorField === "token" || errorField === "form" ? "true" : undefined}
+                  aria-describedby={errorMsg && (errorField === "token" || errorField === "form") ? "reset-error" : undefined}
                   className={inputClass}
                 />
               </div>
@@ -239,11 +270,19 @@ function ResetPassword() {
                   ref={passwordInputRef}
                   type={showPassword ? "text" : "password"}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errorField === "password" || errorField === "form") {
+                      setErrorField("");
+                      setErrorMsg("");
+                    }
+                  }}
                   placeholder="At least 8 characters, one capital letter, one symbol"
                   autoComplete="new-password"
                   minLength={8}
                   required
+                  aria-invalid={errorField === "password" ? "true" : undefined}
+                  aria-describedby={errorMsg && errorField === "password" ? "reset-error" : undefined}
                   className={`${inputClass} pr-10`}
                 />
                 <button
@@ -288,13 +327,22 @@ function ResetPassword() {
               </label>
               <input
                 id="reset-confirm"
+                ref={confirmInputRef}
                 type={showPassword ? "text" : "password"}
                 value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
+                onChange={(e) => {
+                  setConfirm(e.target.value);
+                  if (errorField === "confirm") {
+                    setErrorField("");
+                    setErrorMsg("");
+                  }
+                }}
                 placeholder="Repeat the new password"
                 autoComplete="new-password"
                 minLength={8}
                 required
+                aria-invalid={errorField === "confirm" ? "true" : undefined}
+                aria-describedby={errorMsg && errorField === "confirm" ? "reset-error" : undefined}
                 className={inputClass}
               />
             </div>
@@ -316,6 +364,15 @@ function ResetPassword() {
             </div>
           </form>
 
+          {errorMsg && (
+            <p
+              id="reset-error"
+              role="alert"
+              className="mt-4 rounded-sm border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--danger)]"
+            >
+              {errorMsg}
+            </p>
+          )}
           {/* Status line — role="status" + aria-live="polite" for screen readers */}
           <p
             role="status"

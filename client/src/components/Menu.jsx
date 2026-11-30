@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
 import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
 import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
+import { SIDEBAR_TOGGLE_EVENT } from "../utils/shortcuts";
 import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
 import { API_BASE, authHeaders, fetchMe, getSession, logout } from "../api/auth";
 import { api as projectsApi } from "../api/projects";
@@ -225,7 +226,7 @@ function Menu() {
         };
     }, []);
 
-    const toggleCollapsed = () => {
+    const toggleCollapsed = useCallback(() => {
         if (widthAnimTimerRef.current) window.clearTimeout(widthAnimTimerRef.current);
         setAnimateWidth(true);
         updatePrefs({ sidebarCollapsed: !collapsed });
@@ -233,7 +234,16 @@ function Menu() {
             setAnimateWidth(false);
             widthAnimTimerRef.current = null;
         }, 240);
-    };
+    }, [collapsed, updatePrefs]);
+
+    useEffect(() => {
+        const onSidebarToggle = () => {
+            if (!window.matchMedia(DESKTOP_BREAKPOINT_QUERY).matches) return;
+            toggleCollapsed();
+        };
+        window.addEventListener(SIDEBAR_TOGGLE_EVENT, onSidebarToggle);
+        return () => window.removeEventListener(SIDEBAR_TOGGLE_EVENT, onSidebarToggle);
+    }, [toggleCollapsed]);
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
 
@@ -691,7 +701,12 @@ function Menu() {
                             onClick={toggleCollapsed}
                             aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                             aria-expanded={!effectiveCollapsed}
-                            title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                            aria-keyshortcuts={prefs.allowShortcuts ? "[" : undefined}
+                            title={
+                                effectiveCollapsed
+                                    ? prefs.allowShortcuts ? "Expand sidebar ([)" : "Expand sidebar"
+                                    : prefs.allowShortcuts ? "Collapse sidebar ([)" : "Collapse sidebar"
+                            }
                             className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${effectiveCollapsed ? "w-full" : "w-9"
                                 }`}
                         >

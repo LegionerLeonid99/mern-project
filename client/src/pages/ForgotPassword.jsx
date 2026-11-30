@@ -67,6 +67,8 @@ function ForgotPassword() {
   const [busy, setBusy] = useState(false);
   // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const emailInputRef = useRef(null);
   // UI state machine: null = email form; { email, token } = "link ready" panel.
   // token is the raw single-use reset token returned by the server (only for known emails).
   const [sent, setSent] = useState(null);
@@ -95,20 +97,30 @@ function ForgotPassword() {
    */
   const submit = async (e) => {
     e.preventDefault();
+    const trimmed = email.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setStatus("");
+      setError("Please enter a valid email address.");
+      emailInputRef.current?.focus();
+      return;
+    }
     setBusy(true);
+    setError("");
     setStatus("Sending reset email…");
     try {
-      const data = await forgotPassword(email);
+      const data = await forgotPassword(trimmed);
       // Server returns { sent: true, emailSent, devFallback, resetToken? }.
       // Only show the on-screen fallback link in local dev when SMTP is not configured.
       setSent({
-        email: email.trim().toLowerCase(),
+        email: trimmed.toLowerCase(),
         token: data.devFallback && data.resetToken ? data.resetToken : null,
         emailSent: Boolean(data.emailSent),
       });
       setStatus("");
-    } catch (error) {
-      setStatus(error.message || "Could not start the reset. Please try again.");
+    } catch (err) {
+      setStatus("");
+      setError(err.message || "Could not start the reset. Please try again.");
+      emailInputRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -202,14 +214,25 @@ function ForgotPassword() {
                   </label>
                   <input
                     id="forgot-email"
+                    ref={emailInputRef}
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError("");
+                    }}
                     placeholder="you@example.com"
                     autoComplete="email"
                     required
+                    aria-invalid={error ? "true" : undefined}
+                    aria-describedby={error ? "forgot-email-error" : undefined}
                     className={inputClass}
                   />
+                  {error && (
+                    <p id="forgot-email-error" role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">
+                      {error}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col gap-2">
                   <button
@@ -267,7 +290,7 @@ function ForgotPassword() {
 
               <button
                 type="button"
-                onClick={() => { setSent(null); setCopied(false); setStatus(""); }}
+                onClick={() => { setSent(null); setCopied(false); setStatus(""); setError(""); }}
                 className="mt-4 inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
                 Use a different email
@@ -275,6 +298,14 @@ function ForgotPassword() {
             </>
           )}
 
+          {error && sent && (
+            <p
+              role="alert"
+              className="mt-4 text-sm font-medium text-[var(--danger)]"
+            >
+              {error}
+            </p>
+          )}
           {/* Status line — role="status" + aria-live="polite" for screen readers */}
           <p
             role="status"

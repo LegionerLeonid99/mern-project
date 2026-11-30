@@ -166,7 +166,7 @@ function CheatTerminal({ prefs, onUnlocked, onSelectTheme }) {
                                         disabled={submitting}
                                         aria-invalid={errorMsg ? "true" : undefined}
                                         aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
-                                        className="w-full bg-transparent py-2 font-mono text-sm font-bold tracking-[0.22em] uppercase text-cream caret-sunset-coral placeholder:tracking-normal placeholder:font-normal placeholder:text-cream/40 focus:outline-none"
+                                        className="w-full bg-transparent py-2 font-mono text-sm font-bold tracking-[0.22em] uppercase text-cream caret-sunset-coral placeholder:tracking-normal placeholder:font-normal placeholder:text-cream/65 focus:outline-none"
                                     />
                                 </div>
                             </div>

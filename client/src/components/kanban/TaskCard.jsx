@@ -367,7 +367,7 @@ export default function TaskCard({
                     target="_blank"
                     rel="noreferrer"
                     onClick={(event) => event.stopPropagation()}
-                    className="relative z-[1] rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    className="relative z-[1] inline-flex min-h-6 items-center rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                   >
                     GH #{task.githubIssue.number}
                   </a>
@@ -406,7 +406,7 @@ export default function TaskCard({
               </div>
             </div>
           </div>
-          <h4 className="m-0 text-sm font-semibold leading-snug">{task.title}</h4>
+          <h3 className="m-0 text-sm font-semibold leading-snug">{task.title}</h3>
           {task.description && <TaskDescription description={task.description} />}
         </div>
         {(assignmentOnly || readOnly) && (
@@ -431,6 +431,7 @@ export default function TaskCard({
         )}
         <button
           type="button"
+          data-task-card-id={task.id}
           disabled={busy}
           onClick={() => {
             if (!busy) onEdit(task);

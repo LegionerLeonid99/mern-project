@@ -237,7 +237,7 @@ export default function AIContextPanel({ onViewAllClick }) {
               // row rather than a blank gap, so the reserved space still
               // reads as "deliberately empty" instead of looking broken.
               return (
-                <div key={`recent-filler-${index}`} style={{ display: 'flex', alignItems: 'center', height: RECENT_ROW_HEIGHT, marginTop, opacity: 0.45 }}>
+                <div key={`recent-filler-${index}`} style={{ display: 'flex', alignItems: 'center', height: RECENT_ROW_HEIGHT, marginTop }}>
                   <p style={{ margin: 0, fontSize: 12, fontStyle: 'italic', color: 'var(--ai-ctx-text)' }}>Nothing else logged yet</p>
                 </div>
               );

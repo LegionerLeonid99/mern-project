@@ -35,7 +35,7 @@ import { getEmailPreferences, saveEmailPreferences, saveProfile, sendTestEmail }
 import { notify } from "../utils/toasts";
 import { formatDateTime } from "../utils/formatDate";
 import { initialsFor } from "../utils/assignees";
-import { isMac } from "../utils/platform";
+import { SHORTCUT_GROUPS, openShortcutsModal } from "../utils/shortcuts";
 import { usePreferences, useUserProfile } from "../utils/preferences";
 import CheatTerminal from "../components/CheatTerminal";
 
@@ -164,22 +164,6 @@ const DENSITY_OPTIONS = [
         label: "Compact",
         description: "Tighter card padding to fit more Kanban tasks inside each column.",
     },
-];
-
-/**
- * Static reference table of global keyboard shortcuts displayed in Section 2.
- * The first entry uses platform-aware key notation (⌘K on macOS, Ctrl+K elsewhere) via isMac().
- * Scope indicates where each shortcut is active; the table is visually dimmed when
- * `prefs.allowShortcuts` is false but the rows remain for reference.
- * All shortcuts are registered in App.jsx's useEffect with window.addEventListener('keydown', ...).
- */
-const SHORTCUTS_LIST = [
-    { keys: isMac ? "⌘K" : "Ctrl+K", action: "Open workspace quick search", scope: "Global" },
-    { keys: "N", action: "Create new Kanban task (or open Kanban board)", scope: "Global / Board" },
-    { keys: "1", action: "Navigate to Home Dashboard", scope: "Global" },
-    { keys: "2", action: "Navigate to Projects", scope: "Global" },
-    { keys: "3", action: "Navigate to Kanban Board", scope: "Global" },
-    { keys: "P", action: "Open Preferences", scope: "Global" },
 ];
 
 /**
@@ -600,7 +584,7 @@ function Preferences() {
                             <li>
                                 <a
                                     href="#home"
-                                    className={`rounded-sm hover:text-[var(--text-h)] hover:underline ${focusRing}`}
+                                    className={`inline-flex min-h-6 items-center rounded-sm px-1 hover:text-[var(--text-h)] hover:underline ${focusRing}`}
                                 >
                                     Workspace
                                 </a>
@@ -1074,20 +1058,36 @@ function Preferences() {
                 aria-labelledby="pref-behaviour-heading"
                 className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
             >
-                <div className="mb-5 border-b border-[var(--border)] pb-4">
-                    <h2 id="pref-behaviour-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
-                        Behaviour &amp; Keyboard Shortcuts
-                    </h2>
-                    <p className="mt-1 text-xs text-[var(--text)]">
-                        Configure keyboard navigation, task deletion safeguards, and your default starting view.
-                    </p>
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
+                    <div>
+                        <h2 id="pref-behaviour-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                            Behaviour &amp; Keyboard Shortcuts
+                        </h2>
+                        <p className="mt-1 text-xs text-[var(--text)]">
+                            Configure keyboard navigation for the workspace, Projects, and Kanban board, plus task deletion safeguards and your default starting view.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={openShortcutsModal}
+                        aria-haspopup="dialog"
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${focusRing}`}
+                    >
+                        <span>Open shortcuts overlay</span>
+                        <kbd
+                            aria-hidden="true"
+                            className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
+                        >
+                            ?
+                        </kbd>
+                    </button>
                 </div>
 
                 <div className="divide-y divide-[var(--border)]">
                     <SwitchRow
                         id="pref-allow-shortcuts"
                         label="Allow keyboard shortcuts"
-                        description="Enable global shortcuts for workspace search, quick route jumping, and creating Kanban tasks. Mobile (< 1024px) behaviour is configured separately in Mobile & Touch Layout below."
+                        description="Enable workspace, Projects, and Kanban board shortcuts (press ? anytime to view the full guide). Mobile (< 1024px) behaviour is configured separately in Mobile & Touch Layout below."
                         checked={prefs.allowShortcuts}
                         onToggle={(val) =>
                             applyUpdate(
@@ -1118,32 +1118,43 @@ function Preferences() {
                                         </th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-[var(--border)]">
-                                    {SHORTCUTS_LIST.map((row) => (
-                                        <tr key={row.keys} className={prefs.allowShortcuts ? "" : "opacity-60"}>
-                                            <td className="px-3.5 py-2.5">
-                                                <kbd className="rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-h)]">
-                                                    {row.keys}
-                                                </kbd>
-                                            </td>
-                                            <td className="px-3.5 py-2.5 font-medium text-[var(--text-h)]">
-                                                {row.action}
-                                            </td>
-                                            <td className="px-3.5 py-2.5 text-[var(--text)]">{row.scope}</td>
-                                            <td className="px-3.5 py-2.5 text-right">
-                                                <span
-                                                    className={`inline-block rounded-sm px-2 py-0.5 text-[11px] font-semibold ${
-                                                        prefs.allowShortcuts
-                                                            ? "bg-[var(--accent-bg)] text-[var(--accent)]"
-                                                            : "bg-[var(--social-bg)] text-[var(--text)]"
-                                                    }`}
-                                                >
-                                                    {prefs.allowShortcuts ? "Active" : "Disabled"}
-                                                </span>
-                                            </td>
+                                {SHORTCUT_GROUPS.map((group) => (
+                                    <tbody key={group.id} className="divide-y divide-[var(--border)]">
+                                        <tr className="border-t border-[var(--border)] bg-[var(--code-bg)]/70">
+                                            <th
+                                                colSpan={4}
+                                                scope="colgroup"
+                                                className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-h)]"
+                                            >
+                                                {group.title}
+                                            </th>
                                         </tr>
-                                    ))}
-                                </tbody>
+                                        {group.shortcuts.map((row) => (
+                                            <tr key={row.id} className={prefs.allowShortcuts ? "" : "opacity-60"}>
+                                                <td className="px-3.5 py-2.5">
+                                                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-h)]">
+                                                        {row.keys}
+                                                    </kbd>
+                                                </td>
+                                                <td className="px-3.5 py-2.5 font-medium text-[var(--text-h)]">
+                                                    {row.action}
+                                                </td>
+                                                <td className="px-3.5 py-2.5 text-[var(--text)]">{row.scope}</td>
+                                                <td className="px-3.5 py-2.5 text-right">
+                                                    <span
+                                                        className={`inline-block rounded-sm px-2 py-0.5 text-[11px] font-semibold ${
+                                                            prefs.allowShortcuts
+                                                                ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+                                                                : "bg-[var(--social-bg)] text-[var(--text)]"
+                                                        }`}
+                                                    >
+                                                        {prefs.allowShortcuts ? "Active" : "Disabled"}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                ))}
                             </table>
                         </div>
                     </div>

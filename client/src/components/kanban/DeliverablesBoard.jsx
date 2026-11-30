@@ -182,12 +182,12 @@ function DeliverableGroup({
         disabled={busy || pending}
         className="min-w-0 border-0 p-0"
       >
-        <h4
+        <h3
           id={`deliverable-${group.id}`}
           className="mb-1 text-[13px] font-semibold"
         >
           {group.label}
-        </h4>
+        </h3>
 
         {/* Existing extra links remain accessible; the UI only creates a link when empty. */}
 
@@ -399,9 +399,9 @@ export default function DeliverablesBoard({
       className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)]"
     >
       <div className="flex h-11 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 md:h-auto md:py-1.5">
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">
+        <h2 className="!m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
           Final Deliverables
-        </h3>
+        </h2>
 
         <ul className="hidden flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--text)] sm:flex">
           {anchors.map((group) => (

@@ -114,14 +114,14 @@ export default function ProjectProgressCard() {
   // as a deliberately-empty slot instead.
   function FillerBar() {
     return (
-      <div style={{ opacity: 0.4 }}>
+      <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>
-            <span style={{ width: 7, height: 7, borderRadius: '50%', border: '1px dashed rgba(255,255,255,0.6)', flex: 'none' }} />
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.85)' }}>
+            <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', border: '1px dashed rgba(255,255,255,0.6)', flex: 'none' }} />
             No project yet
           </span>
         </div>
-        <div style={{ height: 5, borderRadius: 3, border: '1px dashed rgba(255,255,255,0.3)' }} />
+        <div aria-hidden="true" style={{ height: 5, borderRadius: 3, border: '1px dashed rgba(255,255,255,0.45)' }} />
       </div>
     );
   }
@@ -145,9 +145,9 @@ export default function ProjectProgressCard() {
     <section aria-label="Project progress" style={{ display: 'flex', flexDirection: 'column', background: 'var(--hero-card-bg)', borderRadius: 10, padding: '18px 18px 16px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: '#fff' }}>Project progress</h2>
-        <a href="#projects" aria-label="See all project progress" style={{ color: 'rgba(255,255,255,0.6)', fontSize: 15 }}>›</a>
+        <a href="#projects" aria-label="See all project progress" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 28, minHeight: 28, color: 'rgba(255,255,255,0.9)', fontSize: 15 }}>›</a>
       </div>
-      <p style={{ margin: '0 0 14px', fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>Your active workspaces</p>
+      <p style={{ margin: '0 0 14px', fontSize: 12, color: 'rgba(255,255,255,0.88)' }}>Your active workspaces</p>
 
       {/* No flex: 1 here — this list is always exactly MAX_PROGRESS_PROJECTS
           bars' worth of height (real bars + invisible filler bars for any
@@ -164,7 +164,7 @@ export default function ProjectProgressCard() {
             ))}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
               <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#fff' }}>No projects yet</p>
-              <p style={{ margin: '4px 0 12px', fontSize: 12, color: 'rgba(255,255,255,0.65)' }}>
+              <p style={{ margin: '4px 0 12px', fontSize: 12, color: 'rgba(255,255,255,0.88)' }}>
                 Create your first project to start tracking progress here.
               </p>
               <a
@@ -203,7 +203,7 @@ export default function ProjectProgressCard() {
                     <span style={{ width: 7, height: 7, borderRadius: '50%', background: project.color, flex: 'none' }} />
                     {project.name}
                   </span>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.65)' }}>{project.percent}%</span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.88)' }}>{project.percent}%</span>
                 </div>
                 <div style={{ height: 5, borderRadius: 3, background: 'rgba(255,255,255,0.15)', overflow: 'hidden' }}>
                   <div style={{ height: '100%', width: `${project.percent}%`, borderRadius: 3, background: project.color }} />

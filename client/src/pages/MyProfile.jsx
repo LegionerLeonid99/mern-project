@@ -92,6 +92,7 @@ function MyProfile() {
 
   const [feedback, setFeedback] = useState('')
   const [feedbackType, setFeedbackType] = useState('info')
+  const [fieldErrors, setFieldErrors] = useState({})
   const canImportGithub = Boolean(getSession()?.user?.githubConnected)
 
   // Retrieve the saved profile when the page opens.
@@ -147,12 +148,14 @@ function MyProfile() {
       [field]: value,
     }))
 
+    setFieldErrors((previous) => (previous[field] ? { ...previous, [field]: '' } : previous))
     setFeedback('')
   }
 
   // Restore the original saved profile information.
   const handleCancel = () => {
     setDraft(createProfileDraft(profile))
+    setFieldErrors({})
     setFeedback('')
   }
 
@@ -191,13 +194,15 @@ function MyProfile() {
     const name = draft.name.trim()
     const handle = draft.handle.trim()
     const bio = draft.bio.trim()
+    setFieldErrors({})
 
     // Validate the user's full name.
     if (name.length < 2 || name.length > 60) {
+      const msg = 'Your name must be between 2 and 60 characters.'
+      setFieldErrors({ name: msg })
       setFeedbackType('error')
-      setFeedback(
-        'Your name must be between 2 and 60 characters.'
-      )
+      setFeedback(msg)
+      document.getElementById('myprofile-name')?.focus()
       return
     }
 
@@ -206,19 +211,22 @@ function MyProfile() {
     // A leading '@' is decoration and stripped before validating/storing.
     const cleanHandle = handle.replace(/^@+/, '')
     if (!/^[A-Za-z0-9._-]{3,20}$/.test(cleanHandle)) {
-      setFeedbackType('error')
-      setFeedback(
+      const msg =
         'Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.'
-      )
+      setFieldErrors({ handle: msg })
+      setFeedbackType('error')
+      setFeedback(msg)
+      document.getElementById('myprofile-handle')?.focus()
       return
     }
 
     // Validate the biography.
     if (bio.length > 250) {
+      const msg = 'Your biography must not exceed 250 characters.'
+      setFieldErrors({ bio: msg })
       setFeedbackType('error')
-      setFeedback(
-        'Your biography must not exceed 250 characters.'
-      )
+      setFeedback(msg)
+      document.getElementById('myprofile-bio')?.focus()
       return
     }
 
@@ -232,22 +240,29 @@ function MyProfile() {
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) ||
         newEmail.length > 254
       ) {
+        const msg = 'Please enter a valid new email address.'
+        setFieldErrors({ newEmail: msg })
         setFeedbackType('error')
-        setFeedback('Please enter a valid new email address.')
+        setFeedback(msg)
+        document.getElementById('myprofile-new-email')?.focus()
         return
       }
 
       if (newEmail === (profile.email || '').toLowerCase()) {
+        const msg = 'That is already your email address.'
+        setFieldErrors({ newEmail: msg })
         setFeedbackType('error')
-        setFeedback('That is already your email address.')
+        setFeedback(msg)
+        document.getElementById('myprofile-new-email')?.focus()
         return
       }
 
       if (!draft.currentPassword) {
+        const msg = 'Enter your current password to change your email address.'
+        setFieldErrors({ currentPassword: msg })
         setFeedbackType('error')
-        setFeedback(
-          'Enter your current password to change your email address.'
-        )
+        setFeedback(msg)
+        document.getElementById('myprofile-email-password')?.focus()
         return
       }
     }
@@ -370,6 +385,7 @@ function MyProfile() {
         <form
           className="myprofile-content"
           onSubmit={handleSave}
+          noValidate
           aria-busy={saving}
         >
           <ProfilePicture
@@ -386,12 +402,14 @@ function MyProfile() {
 
           <PersonalInformation
             profile={draft}
+            errors={fieldErrors}
             onChange={handleChange}
           />
 
           <ContactInformation
             email={profile.email}
             newEmail={draft.newEmail}
+            errors={fieldErrors}
             onEmailChange={(value) =>
               handleChange('newEmail', value)
             }
@@ -408,7 +426,7 @@ function MyProfile() {
           {feedback && (
             <div
               className={`myprofile-feedback myprofile-feedback-${feedbackType}`}
-              role="status"
+              role={feedbackType === 'error' ? 'alert' : 'status'}
             >
               {feedback}
             </div>

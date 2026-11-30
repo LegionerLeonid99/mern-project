@@ -17,6 +17,7 @@ import { notify } from "../utils/toasts";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import { formatDateTime } from "../utils/formatDate";
 import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
+import { openShortcutsModal } from "../utils/shortcuts";
 import { getSessionIdentity, saveUserProfile, usePreferences, useUserProfile } from "../utils/preferences";
 import { getProfile } from "../api/profile";
 import NotificationsBell from "./notifications/NotificationsBell";
@@ -912,8 +913,9 @@ function Header({ page, currentUserRole }) {
                         type="button"
                         onClick={toggleProfileMenu}
                         aria-label="User account menu"
-                        aria-haspopup="menu"
+                        aria-haspopup="dialog"
                         aria-expanded={profileOpen}
+                        aria-controls={profileOpen ? "header-account-dialog" : undefined}
                         title={`${profile.name} (@${profile.handle})`}
                         className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-[var(--accent)] transition-colors hover:border-[var(--accent)] ${focusRing}`}
                     >
@@ -955,6 +957,7 @@ function Header({ page, currentUserRole }) {
 
                     {profileOpen && (
                         <div
+                            id="header-account-dialog"
                             role="dialog"
                             aria-label="Account menu"
                             className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
@@ -1075,7 +1078,6 @@ function Header({ page, currentUserRole }) {
                                 {/* SPRINT 4 - Open the dedicated profile settings page. */}
                                 <button
                                     type="button"
-                                    role="menuitem"
                                     onClick={() => navigateFromMenu("#myprofile")}
                                     className={menuItemClass}
                                 >
@@ -1244,6 +1246,42 @@ function Header({ page, currentUserRole }) {
                                         </div>
                                     );
                                 })()}
+
+                                <button
+                                    type="button"
+                                    aria-haspopup="dialog"
+                                    onClick={() => {
+                                        setProfileOpen(false);
+                                        setActivePanel(null);
+                                        openShortcutsModal();
+                                    }}
+                                    className={menuItemClass}
+                                >
+                                    <svg
+                                        width={18}
+                                        height={18}
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth={1.7}
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        aria-hidden="true"
+                                        className="shrink-0 text-[var(--text)]"
+                                    >
+                                        <rect x="2" y="5" width="20" height="14" rx="2" />
+                                        <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6" />
+                                    </svg>
+                                    <span>Keyboard shortcuts</span>
+                                    {prefs.allowShortcuts && (
+                                        <kbd
+                                            aria-hidden="true"
+                                            className="ml-auto rounded border border-[var(--border-strong)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--text)]"
+                                        >
+                                            ?
+                                        </kbd>
+                                    )}
+                                </button>
 
                                 <button
                                     type="button"

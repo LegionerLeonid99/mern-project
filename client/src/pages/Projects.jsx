@@ -13,6 +13,12 @@ import { notify } from '../utils/toasts.js';
 import { formatDate, formatDateTime } from '../utils/formatDate';
 import { SORT_OPTIONS, SHOW_OPTIONS, INACTIVE_AFTER_DAYS, getVisibleProjects } from '../utils/projectView';
 import { recordProjectVisit } from '../utils/recentProjects';
+import { usePreferences } from '../utils/preferences';
+import {
+  canFireSingleKeyShortcut,
+  maybeShowShortcutsHint,
+  openShortcutsModal,
+} from '../utils/shortcuts';
 import ProjectBoard from './ProjectBoard';
 import './Projects.css';
 
@@ -82,6 +88,7 @@ function ArrowIcon({ direction }) {
 }
 
 export default function Projects() {
+  const [prefs] = usePreferences();
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false); // true while a save is running, so the buttons cannot be pressed twice
@@ -93,6 +100,7 @@ export default function Projects() {
   const [search, setSearch] = useState(''); // what is typed in the search box
   const [sort, setSort] = useState('order'); // 'Sort by' choice (only changes how the list is shown)
   const [show, setShow] = useState('all'); // 'Show' choice: all, active or inactive
+  const searchInputRef = useRef(null);
 
   const [showCreate, setShowCreate] = useState(false); // true while the create dialog is open
   const [showGithubImport, setShowGithubImport] = useState(false); // true while the GitHub import dialog is open
@@ -135,6 +143,94 @@ export default function Projects() {
 
   // Stops the highlight timer if the page is closed while it is running.
   useEffect(() => () => clearTimeout(movedTimer.current), []);
+
+  useEffect(() => {
+    if (boardId) return;
+    maybeShowShortcutsHint({
+      allowShortcuts: prefs.allowShortcuts,
+      mobileShortcuts: prefs.mobileShortcuts,
+      notifyFn: notify,
+    });
+  }, [boardId, prefs.allowShortcuts, prefs.mobileShortcuts]);
+
+  const toggleManaging = () => {
+    setManaging((prev) => !prev);
+    setEditingId(null);
+    setSelectedId(null);
+    setSearch(''); // manage mode always shows every project, so the search and filter are cleared
+    setShow('all');
+    setSort('order');
+  };
+
+  useEffect(() => {
+    if (boardId) return undefined;
+    const onKeyDown = (event) => {
+      if (
+        event.key === 'Escape' &&
+        managing &&
+        !editingId &&
+        !confirming &&
+        !selectedId &&
+        !showCreate &&
+        !showGithubImport &&
+        canFireSingleKeyShortcut(event, {
+          allowShortcuts: prefs.allowShortcuts,
+          mobileShortcuts: prefs.mobileShortcuts,
+        })
+      ) {
+        event.preventDefault();
+        setManaging(false);
+        setMessage('Exited manage projects mode.');
+        return;
+      }
+
+      if (
+        !canFireSingleKeyShortcut(event, {
+          allowShortcuts: prefs.allowShortcuts,
+          mobileShortcuts: prefs.mobileShortcuts,
+        })
+      ) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (key === 'c' && !managing) {
+        event.preventDefault();
+        setShowCreate(true);
+      } else if (key === '/' && !managing && projects.length > 0) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+      } else if (key === 'm') {
+        event.preventDefault();
+        setManaging((prev) => !prev);
+        setEditingId(null);
+        setSelectedId(null);
+        setSearch('');
+        setShow('all');
+        setSort('order');
+      } else if (key === 'g' && !managing) {
+        event.preventDefault();
+        setShowGithubImport(true);
+      } else if (key === 'a') {
+        event.preventDefault();
+        window.location.hash = '#archived';
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    boardId,
+    managing,
+    editingId,
+    confirming,
+    selectedId,
+    showCreate,
+    showGithubImport,
+    projects.length,
+    prefs.allowShortcuts,
+    prefs.mobileShortcuts,
+  ]);
 
   // Runs a server action. The action returns the success message (so it can use the project's name).
   // If it fails the error message is shown at the top of the page. busy blocks double clicks.
@@ -340,21 +436,18 @@ export default function Projects() {
           {/* A link, because it goes to another page. It looks like the button next to it. */}
           <a
             href="#archived"
+            aria-keyshortcuts={prefs.allowShortcuts ? 'a' : undefined}
+            title={prefs.allowShortcuts ? 'Archived Projects (A)' : undefined}
             className={`flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:flex-none ${focusRing}`}
           >
             Archived
           </a>
           <button
             type="button"
-            onClick={() => {
-              setManaging(!managing);
-              setEditingId(null);
-              setSelectedId(null);
-              setSearch(''); // manage mode always shows every project, so the search and filter are cleared
-              setShow('all');
-              setSort('order');
-            }}
+            onClick={toggleManaging}
             aria-pressed={managing}
+            aria-keyshortcuts={prefs.allowShortcuts ? 'm' : undefined}
+            title={prefs.allowShortcuts ? 'Manage Projects (M)' : undefined}
             className={`min-h-9 flex-1 whitespace-nowrap rounded-md border px-4 hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:flex-none ${
               managing
                 ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]' // lit up while manage mode is on
@@ -362,6 +455,14 @@ export default function Projects() {
             } ${focusRing}`}
           >
             {managing ? 'Done Managing' : 'Manage Projects'}
+            {prefs.allowShortcuts && (
+              <kbd
+                aria-hidden="true"
+                className="ml-1.5 hidden rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)] lg:inline-block"
+              >
+                M
+              </kbd>
+            )}
           </button>
 
           {/* The create & GitHub import buttons hide while managing */}
@@ -371,6 +472,8 @@ export default function Projects() {
                 type="button"
                 onClick={() => setShowGithubImport(true)}
                 aria-haspopup="dialog"
+                aria-keyshortcuts={prefs.allowShortcuts ? 'g' : undefined}
+                title={prefs.allowShortcuts ? 'Import GitHub Issues (G)' : undefined}
                 className={`flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:flex-none ${focusRing}`}
               >
                 Import GitHub Issues
@@ -379,9 +482,19 @@ export default function Projects() {
                 type="button"
                 onClick={() => setShowCreate(true)}
                 aria-haspopup="dialog"
+                aria-keyshortcuts={prefs.allowShortcuts ? 'c' : undefined}
+                title={prefs.allowShortcuts ? 'Create a New Project (C)' : undefined}
                 className={`order-first flex min-h-9 w-full items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-4 text-[var(--bg)] hover:opacity-90 sm:order-none sm:w-auto ${focusRing}`}
               >
                 Create a New Project
+                {prefs.allowShortcuts && (
+                  <kbd
+                    aria-hidden="true"
+                    className="hidden rounded border border-current/40 px-1 py-0.5 font-mono text-[10px] leading-none lg:inline-block"
+                  >
+                    C
+                  </kbd>
+                )}
                 <PlusIcon />
               </button>
             </>
@@ -395,22 +508,32 @@ export default function Projects() {
         {managing ? (
           <div className="text-xs text-[var(--text)]">
             <p>Drag the dots or use Up / Down to reorder.</p>
-            <p>Click a name or description to edit it.</p>
+            <p>Click a name or description to edit it. {prefs.allowShortcuts && 'Press Esc when done.'}</p>
           </div>
         ) : (
           /* Search, Show and Sort by (hidden while managing, because reordering needs the full list) */
           projects.length > 0 && (
             <>
-              <div className="sm:min-w-48 sm:flex-1">
+              <div className="relative sm:min-w-48 sm:flex-1">
                 <label htmlFor="project-search" className="sr-only">Search projects by name</label>
                 <input
+                  ref={searchInputRef}
                   id="project-search"
                   type="search"
+                  aria-keyshortcuts={prefs.allowShortcuts ? '/' : undefined}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search projects"
-                  className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
+                  className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${!search && prefs.allowShortcuts ? 'lg:pr-8' : ''} ${focusRing}`}
                 />
+                {!search && prefs.allowShortcuts && (
+                  <kbd
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--code-bg)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text)] lg:inline-block"
+                  >
+                    /
+                  </kbd>
+                )}
               </div>
               {/* sm:contents makes this wrapper disappear on bigger screens, so the two dropdowns sit in the row as before */}
               <div className="grid grid-cols-2 gap-3 sm:contents">
@@ -434,6 +557,22 @@ export default function Projects() {
             </>
           )
         )}
+        <button
+          type="button"
+          onClick={openShortcutsModal}
+          aria-haspopup="dialog"
+          aria-keyshortcuts={prefs.allowShortcuts ? '?' : undefined}
+          title={prefs.allowShortcuts ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
+          className={`hidden min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] sm:ml-auto sm:inline-flex ${focusRing}`}
+        >
+          <span>Shortcuts</span>
+          <kbd
+            aria-hidden="true"
+            className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
+          >
+            ?
+          </kbd>
+        </button>
       </div>
 
       {/* Explains the word "inactive" so the filter is not a mystery */}

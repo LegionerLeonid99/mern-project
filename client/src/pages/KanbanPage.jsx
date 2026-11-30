@@ -1,5 +1,5 @@
 import '../components/kanban/kanban.css';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import KanbanBoard, { KanbanColourKey } from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
 import { TaskDeadlineBadge, TaskPriority, TaskTypeBadge } from '../components/kanban/TaskCard.jsx';
@@ -15,11 +15,18 @@ import { recordProjectVisit } from '../utils/recentProjects.js';
 import { recordView } from '../utils/recentViews.js';
 import useDialog from '../utils/useKanbanDialog.js';
 import { notify } from '../utils/toasts.js';
+import {
+  KANBAN_NEW_TASK_EVENT,
+  KANBAN_TOGGLE_COLUMNS_EVENT,
+  canFireSingleKeyShortcut,
+  maybeShowShortcutsHint,
+  openShortcutsModal,
+} from '../utils/shortcuts.js';
 
 const VIEWS = [
-  { id: 'board', label: 'Kanban Board' },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'milestones', label: 'Milestones' },
+  { id: 'board', label: 'Kanban Board', shortcut: 'B' },
+  { id: 'calendar', label: 'Calendar', shortcut: 'C' },
+  { id: 'milestones', label: 'Milestones', shortcut: 'M' },
 ];
 const headerButtonClass = 'kanban-button kanban-button-bordered font-semibold';
 const filledButtonClass = 'kanban-primary kanban-filled-button';
@@ -494,7 +501,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
     <section aria-label="Project milestones">
       <div className={`${items.length > 0 ? 'mb-1.5' : 'mb-4'} flex items-center justify-between gap-3`}>
         <div>
-          <h3 className="text-base font-semibold">Milestones</h3>
+          <h2 className="!m-0 !text-base !font-semibold !tracking-normal">Milestones</h2>
           {result.status === 'success' && (
             <p className="text-sm tabular-nums text-[var(--text)]">
               {achievedCount} of {items.length} milestones achieved
@@ -590,7 +597,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                   }}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                    <h4 className="min-w-0 text-sm font-semibold leading-snug text-[var(--text-h)]">{title}</h4>
+                    <h3 className="min-w-0 !m-0 text-sm font-semibold leading-snug text-[var(--text-h)]">{title}</h3>
                     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                       <MilestoneBadge tone={achieved ? 'success' : done > 0 ? 'low' : 'neutral'}>
                         {achieved ? 'Achieved' : done > 0 ? 'In progress' : 'Not started'}
@@ -750,23 +757,31 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                       </div>
                       <div className="ml-auto flex flex-wrap items-start justify-end gap-x-3 gap-y-1">
                         {canEdit && (
-                          <button
-                            type="button"
-                            aria-disabled={!canReview}
-                            title={reviewHint}
-                            className="min-h-6 rounded-sm px-1 hover:text-[var(--text-h)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                            onClick={(event) => {
-                              if (!canReview) return;
-                              setNotice('');
-                              setReview({
-                                milestone,
-                                reopen: achieved,
-                                fallback: event.currentTarget.closest('li')?.querySelector('[data-milestone-details]'),
-                              });
-                            }}
-                          >
-                            {achieved ? 'Reopen' : 'Confirm achieved'}
-                          </button>
+                          <>
+                            {!canReview && reviewHint && (
+                              <span id={`${panelId}-review-hint`} className="sr-only">
+                                {reviewHint}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-disabled={!canReview}
+                              aria-describedby={!canReview && reviewHint ? `${panelId}-review-hint` : undefined}
+                              title={reviewHint}
+                              className="min-h-6 rounded-sm px-1 hover:text-[var(--text-h)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                              onClick={(event) => {
+                                if (!canReview) return;
+                                setNotice('');
+                                setReview({
+                                  milestone,
+                                  reopen: achieved,
+                                  fallback: event.currentTarget.closest('li')?.querySelector('[data-milestone-details]'),
+                                });
+                              }}
+                            >
+                              {achieved ? 'Reopen' : 'Confirm achieved'}
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -944,7 +959,7 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="w-full md:w-auto">
-          <h3 id={headingId} className="text-base font-semibold" aria-live="polite">{monthLabel}</h3>
+          <h2 id={headingId} className="!m-0 !text-base !font-semibold !tracking-normal" aria-live="polite">{monthLabel}</h2>
           <button
             type="button"
             aria-haspopup="dialog"
@@ -982,9 +997,9 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
               const date = new Date(`${dateKey}T00:00:00`);
               return (
                 <li key={dateKey} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
-                  <h4 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
+                  <h3 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
                     <time dateTime={dateKey}>{DATE_LABEL.format(date)}</time>
-                  </h4>
+                  </h3>
                   <ul className="mt-3 space-y-2">
                     {dayTasks.map((task) => (
                       <li key={task.id}>
@@ -1212,7 +1227,7 @@ function ViewIcon({ view }) {
   </svg>;
 }
 
-function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
+function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, allowShortcuts = false, children }) {
   const tabs = useRef([]);
   const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-2.5`;
 
@@ -1236,14 +1251,24 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
         type="button"
         disabled={busy || view === 'milestones'}
         onClick={onAddTask}
+        aria-keyshortcuts={allowShortcuts ? 'n' : undefined}
+        title={allowShortcuts ? 'Add Task (N)' : undefined}
         className={`${buttonClass} ${filledButtonClass} enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50`}
       >
         <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
         <span className="sr-only sm:not-sr-only">Add Task</span>
+        {allowShortcuts && (
+          <kbd
+            aria-hidden="true"
+            className="ml-1.5 hidden rounded border border-current/40 px-1 py-0.5 font-mono text-[10px] leading-none lg:inline-block"
+          >
+            N
+          </kbd>
+        )}
       </button>
       <span aria-hidden="true" className="h-6 border-l border-[var(--border-strong)]" />
       <div role="tablist" aria-label="Project views" className="flex flex-wrap items-center gap-2">
-        {VIEWS.map(({ id: key, label }, index) => (
+        {VIEWS.map(({ id: key, label, shortcut }, index) => (
           <button
             key={key}
             ref={(element) => { tabs.current[index] = element; }}
@@ -1252,6 +1277,8 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
             id={`${id}-tab-${key}`}
             aria-controls={`${id}-panel-${key}`}
             aria-selected={view === key}
+            aria-keyshortcuts={allowShortcuts ? shortcut.toLowerCase() : undefined}
+            title={allowShortcuts ? `${label} (${shortcut})` : undefined}
             tabIndex={view === key ? 0 : -1}
             onClick={() => onSelectView(key)}
             onKeyDown={(event) => navigateTabs(event, index)}
@@ -1259,6 +1286,14 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
           >
             <ViewIcon view={key} />
             <span className="sr-only sm:not-sr-only">{label}</span>
+            {allowShortcuts && (
+              <kbd
+                aria-hidden="true"
+                className="ml-1.5 hidden rounded border border-current/30 px-1 py-0.5 font-mono text-[10px] leading-none opacity-80 lg:inline-block"
+              >
+                {shortcut}
+              </kbd>
+            )}
           </button>
         ))}
       </div>
@@ -1324,7 +1359,7 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, gi
               href={githubRepo.htmlUrl || `https://github.com/${githubRepo.fullName}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              className="inline-flex min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               GitHub · {githubRepo.fullName}
             </a>
@@ -1350,7 +1385,7 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, gi
   );
 }
 
-function ProjectSwitcher({ projectId, projects, onSelectProject, onOpenGithubImport, compact = false }) {
+function ProjectSwitcher({ projectId, projects, onSelectProject, onOpenGithubImport, compact = false, triggerRef, allowShortcuts = false }) {
   const [open, setOpen] = useState(false);
   const optionsId = useId();
   const wrapperRef = useRef(null);
@@ -1380,13 +1415,17 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, onOpenGithubImp
       }}
     >
       <button
-        ref={buttonRef}
+        ref={(node) => {
+          buttonRef.current = node;
+          if (triggerRef) triggerRef.current = node;
+        }}
         type="button"
         aria-expanded={open}
         aria-controls={optionsId}
+        aria-keyshortcuts={allowShortcuts ? 's' : undefined}
         onClick={() => setOpen((value) => !value)}
         aria-label={compact ? 'Switch project' : undefined}
-        title={compact ? 'Switch project' : undefined}
+        title={compact ? 'Switch project' : allowShortcuts ? 'Switch Projects (S)' : undefined}
         className={compact
           ? 'kanban-button kanban-button-square rounded-full text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
           : `${headerButtonClass} ${filledButtonClass} items-stretch overflow-hidden shadow-2xs transition-opacity hover:opacity-90`}
@@ -1506,6 +1545,11 @@ function ProjectKanban({
   const [view, setView] = useState(readView);
   const viewId = useId();
   const panelRef = useRef(null);
+  const taskSearchRef = useRef(null);
+  const mobileTaskSearchRef = useRef(null);
+  const projectSwitcherBtnRef = useRef(null);
+  const mobileProjectSwitcherBtnRef = useRef(null);
+  const colourKeyBtnRef = useRef(null);
   const [editing, setEditing] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [now, setNow] = useState(() => new Date());
@@ -1587,14 +1631,14 @@ function ProjectKanban({
     return () => window.removeEventListener('hashchange', syncView);
   }, []);
 
-  function selectView(nextView) {
+  const selectView = useCallback((nextView) => {
     setView(nextView);
     const [route, query] = window.location.hash.slice(1).split('?');
     if (route.toLowerCase() !== 'kanban') return;
     const params = new URLSearchParams(query);
     params.set('view', nextView);
     window.location.hash = `kanban?${params}`;
-  }
+  }, []);
 
   function createTask(status = 'todo', dueDate = '') {
     if (lock.current || !canCreateTasks) return;
@@ -1653,8 +1697,25 @@ function ProjectKanban({
   }, [projectId, attempt, projectName, canCreateTasks]);
 
   useEffect(() => {
-    const onNewTaskShortcut = () => {
-      if (!board || view === 'milestones' || lock.current || !canCreateTasks) return;
+    maybeShowShortcutsHint({
+      allowShortcuts: prefs.allowShortcuts,
+      mobileShortcuts: prefs.mobileShortcuts,
+      notifyFn: notify,
+    });
+  }, [prefs.allowShortcuts, prefs.mobileShortcuts]);
+
+  useEffect(() => {
+    const onNewTaskShortcut = (event) => {
+      // Mark handled so App.jsx does not navigate away when ProjectBoard is mounted inline under #projects.
+      event.preventDefault();
+      if (!board || lock.current) return;
+      if (!canCreateTasks) {
+        notify('You have read-only access on this board.', 'info');
+        return;
+      }
+      if (view === 'milestones') {
+        selectView('board');
+      }
       setFeedback(null);
       setEditing({
         task: null,
@@ -1662,9 +1723,95 @@ function ProjectKanban({
       });
     };
 
-    window.addEventListener('kanban:new-task', onNewTaskShortcut);
-    return () => window.removeEventListener('kanban:new-task', onNewTaskShortcut);
-  }, [board, view, canCreateTasks]);
+    window.addEventListener(KANBAN_NEW_TASK_EVENT, onNewTaskShortcut);
+    return () => window.removeEventListener(KANBAN_NEW_TASK_EVENT, onNewTaskShortcut);
+  }, [board, view, canCreateTasks, selectView]);
+
+  useEffect(() => {
+    if (!board) return undefined;
+    const canSwitchProjects = projects.length > 0 && Boolean(onSelectProject);
+
+    const onKeyDown = (event) => {
+      if (
+        !canFireSingleKeyShortcut(event, {
+          allowShortcuts: prefs.allowShortcuts,
+          mobileShortcuts: prefs.mobileShortcuts,
+        })
+      ) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (key === '/' && view !== 'milestones') {
+        event.preventDefault();
+        const searchTarget =
+          taskSearchRef.current?.offsetParent !== null
+            ? taskSearchRef.current
+            : mobileTaskSearchRef.current;
+        searchTarget?.focus();
+        searchTarget?.select?.();
+      } else if (key === 'b') {
+        event.preventDefault();
+        selectView('board');
+      } else if (key === 'c') {
+        event.preventDefault();
+        selectView('calendar');
+      } else if (key === 'm') {
+        event.preventDefault();
+        selectView('milestones');
+      } else if (key === 'f' && view !== 'milestones') {
+        if (!currentUserEmail) return;
+        event.preventDefault();
+        const nextAssignee = filters.assignee === currentUserEmail ? '*' : currentUserEmail;
+        setFilters((current) => ({ ...current, assignee: nextAssignee }));
+        notify(
+          nextAssignee === '*' ? 'Showing all assignees.' : 'Filtered to tasks assigned to you.',
+          'info',
+        );
+      } else if (key === 'o' && view !== 'milestones') {
+        event.preventDefault();
+        const nextDue = filters.due === 'overdue' ? 'all' : 'overdue';
+        setFilters((current) => ({ ...current, due: nextDue }));
+        notify(
+          nextDue === 'overdue' ? 'Filtered to overdue tasks.' : 'Showing all due dates.',
+          'info',
+        );
+      } else if (key === 'x' && view !== 'milestones' && hasTaskFilters(filters)) {
+        event.preventDefault();
+        setFilters({ ...EMPTY_FILTERS });
+        notify('Board filters cleared.', 'info');
+      } else if (key === 's' && canSwitchProjects) {
+        event.preventDefault();
+        const switcherTarget =
+          projectSwitcherBtnRef.current?.offsetParent !== null
+            ? projectSwitcherBtnRef.current
+            : mobileProjectSwitcherBtnRef.current;
+        switcherTarget?.click();
+        switcherTarget?.focus();
+      } else if (key === 'k' && view === 'board') {
+        event.preventDefault();
+        colourKeyBtnRef.current?.click();
+        colourKeyBtnRef.current?.focus();
+      } else if (key === 'e' && view === 'board') {
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent(KANBAN_TOGGLE_COLUMNS_EVENT, { detail: { projectId } }));
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    board,
+    view,
+    filters,
+    currentUserEmail,
+    projects.length,
+    onSelectProject,
+    projectId,
+    prefs.allowShortcuts,
+    prefs.mobileShortcuts,
+    selectView,
+  ]);
   async function mutate(operation, confirm) {
     if (lock.current) {
       throw new Error(
@@ -2113,7 +2260,7 @@ function ProjectKanban({
         showBreadcrumb={showBreadcrumb}
         currentUserRole={currentUserRole}
         githubRepo={githubRepo}
-        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} onOpenGithubImport={onOpenGithubImport} /></div> : null}
+        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} onOpenGithubImport={onOpenGithubImport} triggerRef={mobileProjectSwitcherBtnRef} allowShortcuts={prefs.allowShortcuts} /></div> : null}
       />
 
       <KanbanViewControls
@@ -2122,25 +2269,40 @@ function ProjectKanban({
         onSelectView={selectView}
         onAddTask={() => createTask()}
         busy={saving || !canCreateTasks}
+        allowShortcuts={prefs.allowShortcuts}
       >
-        {(view === 'board' || canSwitchProjects || onOpenGithubImport) && (
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-            {view === 'board' && <div className="hidden sm:block"><KanbanColourKey buttonClass={headerButtonClass} /></div>}
-            {onOpenGithubImport && (
-              <button
-                type="button"
-                onClick={onOpenGithubImport}
-                aria-haspopup="dialog"
-                className={`${headerButtonClass} hidden px-3 sm:inline-flex`}
-              >
-                Import GitHub Issues
-              </button>
-            )}
-            {canSwitchProjects && (
-              <div className="hidden sm:block"><ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} onOpenGithubImport={onOpenGithubImport} /></div>
-            )}
-          </div>
-        )}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+          {view === 'board' && <div className="hidden sm:block"><KanbanColourKey buttonClass={headerButtonClass} buttonRef={colourKeyBtnRef} allowShortcuts={prefs.allowShortcuts} /></div>}
+          <button
+            type="button"
+            onClick={openShortcutsModal}
+            aria-haspopup="dialog"
+            aria-keyshortcuts={prefs.allowShortcuts ? '?' : undefined}
+            title={prefs.allowShortcuts ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
+            className={`${headerButtonClass} hidden items-center gap-1.5 bg-[var(--bg)] px-2.5 text-[var(--text-h)] hover:bg-[var(--code-bg)] sm:inline-flex`}
+          >
+            <span>Shortcuts</span>
+            <kbd
+              aria-hidden="true"
+              className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
+            >
+              ?
+            </kbd>
+          </button>
+          {onOpenGithubImport && (
+            <button
+              type="button"
+              onClick={onOpenGithubImport}
+              aria-haspopup="dialog"
+              className={`${headerButtonClass} hidden px-3 sm:inline-flex`}
+            >
+              Import GitHub Issues
+            </button>
+          )}
+          {canSwitchProjects && (
+            <div className="hidden sm:block"><ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} onOpenGithubImport={onOpenGithubImport} triggerRef={projectSwitcherBtnRef} allowShortcuts={prefs.allowShortcuts} /></div>
+          )}
+        </div>
       </KanbanViewControls>
 
       {/* SPRINT 3 - Read-only banner for Observers. */}
@@ -2172,7 +2334,15 @@ function ProjectKanban({
       )}
 
       {view !== 'milestones' && (
-        <TaskFilters filters={filters} members={members} onChange={setFilters} compactSpacing={view === 'board'} />
+        <TaskFilters
+          filters={filters}
+          members={members}
+          onChange={setFilters}
+          compactSpacing={view === 'board'}
+          searchInputRef={taskSearchRef}
+          mobileSearchInputRef={mobileTaskSearchRef}
+          allowShortcuts={prefs.allowShortcuts}
+        />
       )}
 
       <div role="status" aria-live="polite" className="sr-only">
@@ -2230,6 +2400,8 @@ function ProjectKanban({
               hasFilters={hasFilters}
               showWipLimits={prefs.showWipLimits}
               showDeadlineBadges={prefs.showDeadlineBadges}
+              allowShortcuts={prefs.allowShortcuts}
+              mobileShortcuts={prefs.mobileShortcuts}
               canCreateTasks={canCreateTasks}
               canEditTask={canEditTask}
               canMoveTask={canMoveTask}

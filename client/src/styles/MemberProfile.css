@@ -74,9 +74,11 @@
 
 /* Breadcrumb links (Projects, Members) — button styled as link for keyboard access */
 .member-profile-page .member-profile-breadcrumb-link {
-  display: inline;
+  display: inline-flex;
+  align-items: center;
   width: auto;
   min-width: 0;
+  min-height: 24px;
   height: auto;
   margin: 0;
   padding: 0;

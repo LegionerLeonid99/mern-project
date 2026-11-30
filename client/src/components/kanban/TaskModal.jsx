@@ -5,6 +5,8 @@ import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail,
 import { deleteTaskComment, loadMilestones, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
 import { notify } from '../../utils/toasts.js';
+import { isMac, saveShortcutAria, saveShortcutLabel } from '../../utils/platform.js';
+import { usePreferences } from '../../utils/preferences.js';
 
 function readableDate(value) {
   if (!value) return 'Not available';
@@ -457,9 +459,12 @@ export default function TaskModal({
 }) {
   const dialogRef = useDialog();
   const formId = useId();
+  const [prefs] = usePreferences();
   const submitting = useRef(false);
+  const briefingRef = useRef(null);
   const [pending, setPending] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [briefingInvalid, setBriefingInvalid] = useState(false);
   const [milestones, setMilestones] = useState(null);
   const [milestoneError, setMilestoneError] = useState('');
   const [milestoneAttempt, setMilestoneAttempt] = useState(0);
@@ -677,7 +682,20 @@ export default function TaskModal({
       }}
       className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 font-sans text-[var(--text-h)] shadow-xl backdrop:bg-black/50 sm:p-6"
     >
-      <form id={formId} noValidate onSubmit={submit} aria-busy={pending}>
+      <form
+        id={formId}
+        noValidate
+        onSubmit={submit}
+        onKeyDown={(event) => {
+          if (!prefs.allowShortcuts || !canSave || pending || action) return;
+          const hasModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+          if (hasModifier && !event.altKey && event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.requestSubmit();
+          }
+        }}
+        aria-busy={pending}
+      >
         <fieldset disabled={pending} className="min-w-0 border-0 p-0">
           {action && task ? (
             <div className="space-y-4">
@@ -912,7 +930,13 @@ export default function TaskModal({
                   outcome={draft.contextOutcome}
                   note={draft.contextNote}
                   canEdit={canEditContent}
-                  onBriefingChange={(event) => setDraft((current) => ({ ...current, context: event.target.value }))}
+                  briefingRef={briefingRef}
+                  briefingInvalid={briefingInvalid}
+                  briefingErrorId="task-save-error"
+                  onBriefingChange={(event) => {
+                    setBriefingInvalid(false);
+                    setDraft((current) => ({ ...current, context: event.target.value }));
+                  }}
                   onToolChange={(tool) => setDraft((current) => ({ ...current, contextTool: tool }))}
                   onOutcomeChange={(value) => setDraft((current) => ({ ...current, contextOutcome: value }))}
                   onNoteChange={(event) => setDraft((current) => ({ ...current, contextNote: event.target.value }))}
@@ -925,7 +949,7 @@ export default function TaskModal({
         </fieldset>
 
         {saveError && (
-          <p role="alert" className="mt-3 text-sm">
+          <p id="task-save-error" role="alert" className="mt-3 text-sm">
             {saveError}
           </p>
         )}
@@ -977,9 +1001,12 @@ export default function TaskModal({
                 className={`${createButtonClass} min-w-0`}
                 onClick={(event) => {
                   if (!hasRealBriefing(draft.context)) {
+                    setBriefingInvalid(true);
                     setSaveError('Enter briefing content, not only the template headings.');
+                    briefingRef.current?.focus();
                     return;
                   }
+                  setBriefingInvalid(false);
                   event.currentTarget.form?.requestSubmit();
                 }}
               >
@@ -989,6 +1016,8 @@ export default function TaskModal({
                 type="submit"
                 form={formId}
                 disabled={pending}
+                aria-keyshortcuts={prefs.allowShortcuts ? saveShortcutAria : undefined}
+                title={prefs.allowShortcuts ? `Create task (${saveShortcutLabel})` : undefined}
                 className={`${createButtonClass} shrink-0`}
               >
                 Create task
@@ -1004,6 +1033,8 @@ export default function TaskModal({
                 type="submit"
                 form={formId}
                 disabled={pending}
+                aria-keyshortcuts={prefs.allowShortcuts ? saveShortcutAria : undefined}
+                title={prefs.allowShortcuts ? `${assignmentOnly ? 'Save assignment' : 'Save'} (${saveShortcutLabel})` : undefined}
                 className={`${buttonClass} kanban-primary kanban-filled-button`}
               >
                 {assignmentOnly ? 'Save assignment' : 'Save'}
