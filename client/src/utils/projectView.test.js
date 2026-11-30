@@ -79,3 +79,15 @@ test('the original list is never changed by sorting', () => {
   getVisibleProjects(projects, { sort: 'name', now: NOW });
   assert.deepEqual(names(projects), before);
 });
+
+test('Show favourites only keeps the projects marked as favourite', () => {
+  const marked = projects.map((project) => (project.name === 'Alpha' || project.name === 'Delta' ? { ...project, favourite: true } : project));
+  assert.deepEqual(names(getVisibleProjects(marked, { show: 'favourites', now: NOW })), ['Alpha', 'Delta']);
+});
+
+test('favourites are shown first whatever the sort is, and keep that sort between themselves', () => {
+  const marked = projects.map((project) => (project.name === 'Alpha' || project.name === 'Charlie' ? { ...project, favourite: true } : project));
+  assert.deepEqual(names(getVisibleProjects(marked, { now: NOW })), ['Alpha', 'Charlie', 'Bravo', 'Delta']);
+  assert.deepEqual(names(getVisibleProjects(marked, { sort: 'name', now: NOW })), ['Alpha', 'Charlie', 'Bravo', 'Delta']);
+  assert.deepEqual(names(getVisibleProjects(marked, { sort: 'visited', now: NOW })), ['Charlie', 'Alpha', 'Bravo', 'Delta']);
+});

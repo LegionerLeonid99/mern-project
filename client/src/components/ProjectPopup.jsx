@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import RolePicker from './RolePicker';
 import useDialog from '../utils/useKanbanDialog.js'; // the team's hook: opens the dialog, locks the page scroll and gives the focus back
 import { roleLabel, rolesFor } from '../utils/projectRoles';
+import FavouriteButton from './FavouriteButton';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
@@ -20,7 +21,7 @@ function roleBoxStyle(role) {
   return 'border-[var(--border)] text-[var(--text)]';
 }
 
-export default function ProjectPopup({ project, onClose, onInvite, onDelete, onEnter }) {
+export default function ProjectPopup({ project, onClose, onInvite, onDelete, onEnter, onFavourite }) {
   const dialogRef = useDialog();
   const [visible, setVisible] = useState(false); // false -> true makes it fade in
   const [showInvite, setShowInvite] = useState(false);
@@ -83,13 +84,17 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
           <h2 id={`popup-title-${project.id}`} className="break-words">
             {project.name}
           </h2>
-          <button
-            type="button"
-            onClick={() => onClose()}
-            className={`min-h-9 shrink-0 rounded-md border border-[var(--border-strong)] px-3 hover:text-[var(--accent)] ${focusRing}`}
-          >
-            Close
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {/* The same star as on the list, with its word, so it is clear what it does */}
+            <FavouriteButton favourite={Boolean(project.favourite)} name={project.name} onToggle={onFavourite} showLabel />
+            <button
+              type="button"
+              onClick={() => onClose()}
+              className={`min-h-9 rounded-md border border-[var(--border-strong)] px-3 hover:text-[var(--accent)] ${focusRing}`}
+            >
+              Close
+            </button>
+          </div>
         </div>
 
         {/* Top part: members on the left, task numbers on the right */}
