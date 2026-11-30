@@ -159,13 +159,15 @@ export default function MainContent() {
               <AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();
-                  // Same mine=1 scoping StatCardsRow's "My tasks" card uses —
-                  // without it this showed every task in the user's
-                  // projects, not just theirs. TaskWorkspace.jsx now shows
-                  // an "AI context" / "No AI context" badge on every row
-                  // (see mapDbTask's hasContext field), so this list doubles
-                  // as the coverage view this link is meant to be.
-                  window.location.hash = '#tasksitems?mine=1';
+                  // mine=1: same scoping StatCardsRow's "My tasks" card uses,
+                  // so this only shows the signed-in user's own tasks.
+                  // hasContext=1: pre-applies TaskWorkspace.jsx's "AI
+                  // context" = "Logged" filter token, so this link lands on
+                  // only the tasks that actually have a prompt logged,
+                  // matching what this panel's own stat line counts —
+                  // rather than every one of the user's open tasks with a
+                  // badge showing which ones qualify.
+                  window.location.hash = '#tasksitems?mine=1&hasContext=1';
                 }}
               />
               <ProjectProgressCard />
