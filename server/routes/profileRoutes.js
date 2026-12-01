@@ -425,4 +425,174 @@ router.patch('/email', async (req, res) => {
   }
 });
 
+
+// SPRINT 5 - Password management and account security.
+// Allows authenticated users to change their password
+// without requiring email verification.
+//
+// - Verify the user's current password.
+// - Validate the new password and confirmation.
+// - Securely hash the new password using the existing User model.
+// - Invalidate existing password reset tokens.
+// - Invalidate existing account sessions.
+// - Preserve existing personal profile and email functionality.
+
+router.patch('/password', async (req, res) => {
+  try {
+    const {
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    } = req.body || {};
+
+    // SPRINT 5 - Ensure all required password fields are provided.
+    if (
+      typeof currentPassword !== 'string' ||
+      typeof newPassword !== 'string' ||
+      typeof confirmPassword !== 'string' ||
+      !currentPassword ||
+      !newPassword ||
+      !confirmPassword
+    ) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Please complete all password fields.',
+      });
+    }
+
+    // Maintain the existing minimum password requirements.
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Your new password must be at least 8 characters.',
+      });
+    }
+
+    // bcrypt supports a maximum of 72 password bytes.
+    if (Buffer.byteLength(newPassword, 'utf8') > 72) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Your new password must not exceed 72 bytes.',
+      });
+    }
+
+    // Ensure both new password fields match.
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Your new passwords do not match.',
+      });
+    }
+
+    // Retrieve only the authenticated user's account.
+    // Explicitly select the protected password hash.
+    const user = await User.findById(
+      req.user._id
+    ).select('+passwordHash');
+
+    if (!user) {
+      return res.status(404).json({
+        ok: false,
+        error: 'User account not found.',
+      });
+    }
+
+    // OAuth-only accounts do not have a local password.
+    if (!user.passwordHash) {
+      return res.status(400).json({
+        ok: false,
+        error:
+          'This account signs in through GitHub or GitLab and does not have a local password.',
+      });
+    }
+
+    // SPRINT 5 - Verify the current password before
+    // allowing any changes to the account.
+    const passwordMatches = await user.checkPassword(
+      currentPassword
+    );
+
+    if (!passwordMatches) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Your current password is incorrect.',
+      });
+    }
+
+    // Prevent users from reusing their current password.
+    const samePassword = await user.checkPassword(
+      newPassword
+    );
+
+    if (samePassword) {
+      return res.status(400).json({
+        ok: false,
+        error:
+          'Your new password must be different from your current password.',
+      });
+    }
+
+    // Preserve the verified hash for the atomic update.
+    const previousPasswordHash = user.passwordHash;
+
+    // SPRINT 5 - Reuse the existing bcrypt password hashing
+    // method rather than storing passwords as plain text.
+    await user.setPassword(newPassword);
+
+    // Update the password only if it has not changed
+    // since the current password was verified.
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        passwordHash: previousPasswordHash,
+      },
+      {
+        $set: {
+          passwordHash: user.passwordHash,
+
+          // Invalidate any previously issued reset tokens.
+          resetPasswordToken: null,
+          resetPasswordExpires: null,
+
+          // Invalidate existing account sessions.
+          activeSessionId: null,
+          activeSessionBrowserHash: null,
+          activeSessionExpiresAt: null,
+          activeSessionBootId: null,
+          activeSessionRemembered: false,
+        },
+      },
+      {
+        returnDocument: 'after',
+        runValidators: true,
+      }
+    );
+
+    if (!updatedUser) {
+      return res.status(409).json({
+        ok: false,
+        error:
+          'Your account password has changed. Please sign in again.',
+      });
+    }
+
+    // Return a confirmation without exposing sensitive data.
+    return res.json({
+      ok: true,
+      data: {
+        message: 'Your password has been changed successfully.',
+        requiresSignIn: true,
+      },
+    });
+  } catch (error) {
+    // Never log passwords or password hashes.
+    console.error('Password change failed:', error.name);
+
+    return res.status(500).json({
+      ok: false,
+      error: 'Unable to change your password. Please try again.',
+    });
+  }
+});
+
 module.exports = router;

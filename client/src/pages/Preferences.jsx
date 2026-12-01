@@ -29,9 +29,11 @@ import {
     verifyAndSwitchAccount,
 } from "../api/auth";
 import { formatDateTime } from "../utils/formatDate";
-import { initialsFor } from "../utils/assignees";
 import { isMac } from "../utils/platform";
 import { usePreferences, useUserProfile } from "../utils/preferences";
+
+// SPRINT 4 - Shared profile picture component.
+import UserAvatar from "../components/UserAvatar";
 
 /**
  * Shared focus ring style for interactive elements — uses the accent CSS variable so
@@ -326,15 +328,19 @@ function Preferences() {
                 !event.key ||
                 event.key === "g10.session" ||
                 event.key === "g10.savedAccounts" ||
-                event.key === "g10.recentLogins"
+                event.key === "g10.recentLogins" ||
+                event.key.startsWith("cm6311_user_profile:")
             ) {
                 syncSaved();
             }
         };
         window.addEventListener("sessionchange", syncSaved);
+        // SPRINT 4 - Refresh account pictures when profile information changes.
+        window.addEventListener("profilechange", syncSaved);
         window.addEventListener("storage", onStorage);
         return () => {
             window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("profilechange", syncSaved);
             window.removeEventListener("storage", onStorage);
         };
     }, []);
@@ -467,12 +473,12 @@ function Preferences() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-4">
-                    <span
-                        aria-hidden="true"
+                    {/* SPRINT 4 - Display the active account profile picture. */}
+                    <UserAvatar
+                        name={profile.name || profile.email}
+                        picture={profile.picture}
                         className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-sm font-bold text-[var(--accent)]"
-                    >
-                        {initialsFor(profile.name, "U", profile.email)}
-                    </span>
+                    />
                     <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                             <p className="truncate text-sm font-semibold text-[var(--text-h)]">{profile.name}</p>
@@ -538,12 +544,12 @@ function Preferences() {
                                             className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
                                         >
                                             <div className="flex min-w-0 items-center gap-2.5">
-                                                <span
-                                                    aria-hidden="true"
+                                                {/* SPRINT 4 - Display the saved account’s own profile picture. */}
+                                                <UserAvatar
+                                                    name={acct.user.name || acctEmail}
+                                                    picture={recentUsers.find((user) => user.email?.trim().toLowerCase() === acctEmail.trim().toLowerCase())?.picture ?? acct.user.picture}
                                                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-xs font-bold text-[var(--accent)]"
-                                                >
-                                                    {initialsFor(acct.user.name, "U", acctEmail)}
-                                                </span>
+                                                />
                                                 <div className="min-w-0">
                                                     <p className="truncate text-xs font-semibold text-[var(--text-h)]">
                                                         {acct.user.name}
@@ -592,12 +598,12 @@ function Preferences() {
                                         className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5"
                                     >
                                         <div className="flex min-w-0 items-center gap-2.5">
-                                            <span
-                                                aria-hidden="true"
+                                            {/* SPRINT 4 - Display the recent account’s own profile picture. */}
+                                            <UserAvatar
+                                                name={u.name || u.email}
+                                                picture={u.picture}
                                                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-xs font-semibold text-[var(--text-h)]"
-                                            >
-                                                {initialsFor(u.name, "U", u.email)}
-                                            </span>
+                                            />
                                             <div className="min-w-0">
                                                 <p className="truncate text-xs font-semibold text-[var(--text-h)]">
                                                     {u.name}
