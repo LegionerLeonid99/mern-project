@@ -16,7 +16,8 @@ export function filterTasks(
     type = 'all',
     priority = 'all',
     overdue = false,
-    due = overdue ? 'overdue' : 'all' },
+    due = overdue ? 'overdue' : 'all',
+  },
   now,
   members = [],
 ) {

@@ -232,7 +232,8 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 
 #### Kanban client
 
-- `client/src/components/kanban/.prettierrc.json` — Kanban-only Prettier settings. Pass this config explicitly when formatting Kanban pages, API code, or utilities in shared directories.
+- `client/src/components/kanban/.prettierrc.json` — Shared Kanban Prettier settings. `client/src/.prettierrc.cjs` applies them to Kanban pages, API code, and utilities in shared directories.
+- After changing Kanban files, run Prettier on them.
 - `client/src/pages/KanbanDemo.jsx` — Entry point for `#kanban`. Loads the user's projects, restores the selected project, and passes its members and permissions to `KanbanPage`. Shows `NewUserSetupCard` if the user has no projects.
 - `client/src/pages/KanbanPage.jsx` mounts `ProjectCalendar` and `ProjectMilestones`, and re-exports `PersonalCalendar` for the workspace calendar. It coordinates per-task assignment permissions and confirmation before saving.
 - `client/src/components/kanban/ProjectCalendar.jsx` — Monthly calendar reused by Project and Personal Calendar, including calendar task cards and the undated tasks dialog. `undatedActionLabel` defaults to `Edit`; the action uses the same task-opening callback as calendar cards.

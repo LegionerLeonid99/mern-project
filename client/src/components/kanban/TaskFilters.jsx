@@ -10,16 +10,20 @@ const filterControl = `${control} kanban-form-control w-full min-w-0`;
 
 function FilterFields({ filters, members, projects, onChange, includeSearch = true }) {
   const scope = projects ? 'project' : 'assignee';
-  return <>
-      {includeSearch && <label className={filterLabel}>Search task titles
-      <input
+  return (
+    <>
+      {includeSearch && (
+        <label className={filterLabel}>
+          Search task titles
+          <input
             type="search"
             placeholder="Search titles…"
             value={filters.search}
             onChange={(event) => onChange({ ...filters, search: event.target.value })}
             className={filterControl}
           />
-        </label>}
+        </label>
+      )}
       <label className={filterLabel}>
         {projects ? 'Project' : 'Assignee'}
         <select
@@ -29,17 +33,19 @@ function FilterFields({ filters, members, projects, onChange, includeSearch = tr
         >
           <option value="*">{projects ? 'All projects' : 'All members'}</option>
           {!projects && <option value="">Unassigned</option>}
-          {(projects ?? members).map((item) => <option
+          {(projects ?? members).map((item) => (
+            <option
               key={projects ? item.id : memberEmail(item)}
               value={projects ? item.id : memberEmail(item)}
             >
               {item.name}
             </option>
-          )}
+          ))}
         </select>
       </label>
-      <label className={filterLabel}>Task type
-      <select
+      <label className={filterLabel}>
+        Task type
+        <select
           value={filters.type}
           onChange={(event) => onChange({ ...filters, type: event.target.value })}
           className={filterControl}
@@ -49,21 +55,24 @@ function FilterFields({ filters, members, projects, onChange, includeSearch = tr
           <option value="feature">Feature</option>
         </select>
       </label>
-      <label className={filterLabel}>Priority
-      <select
+      <label className={filterLabel}>
+        Priority
+        <select
           value={filters.priority}
           onChange={(event) => onChange({ ...filters, priority: event.target.value })}
           className={filterControl}
         >
           <option value="all">All priorities</option>
-          {TASK_PRIORITIES.map(({ id, label }) => <option key={id} value={id}>
+          {TASK_PRIORITIES.map(({ id, label }) => (
+            <option key={id} value={id}>
               {label}
             </option>
-          )}
+          ))}
         </select>
       </label>
-      <label className={filterLabel}>Due date
-      <select
+      <label className={filterLabel}>
+        Due date
+        <select
           value={filters.due}
           onChange={(event) => onChange({ ...filters, due: event.target.value })}
           className={filterControl}
@@ -75,7 +84,8 @@ function FilterFields({ filters, members, projects, onChange, includeSearch = tr
           <option value="undated">No due date</option>
         </select>
       </label>
-    </>;
+    </>
+  );
 }
 
 function activeChips(filters, members, projects) {
@@ -84,17 +94,20 @@ function activeChips(filters, members, projects) {
   return [
     filters.assignee !== '*' && {
       key: 'assignee',
-      label: filters.assignee === '' ? 'Unassigned' : member?.name || 'Assignee' },
+      label: filters.assignee === '' ? 'Unassigned' : member?.name || 'Assignee',
+    },
     filters.project !== '*' && { key: 'project', label: project?.name || 'Project' },
     filters.type !== 'all' && { key: 'type', label: filters.type === 'bug' ? 'Bug' : 'Feature' },
     filters.priority !== 'all' && {
       key: 'priority',
-      label: TASK_PRIORITIES.find(({ id }) => id === filters.priority)?.label || 'Priority' },
+      label: TASK_PRIORITIES.find(({ id }) => id === filters.priority)?.label || 'Priority',
+    },
     filters.due !== 'all' && {
       key: 'due',
       label: { overdue: 'Overdue', today: 'Due today', soon: 'Due soon', undated: 'No due date' }[
         filters.due
-      ] },
+      ],
+    },
   ].filter(Boolean);
 }
 
@@ -103,12 +116,14 @@ export default function TaskFilters({
   members = [],
   projects,
   onChange,
-  compactSpacing = false }) {
+  compactSpacing = false,
+}) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   const chips = activeChips(filters, members, projects);
   const bottomSpacing = compactSpacing ? 'mb-3 sm:mb-2' : 'mb-4';
-  return <div className="task-filters-container">
+  return (
+    <div className="task-filters-container">
       <section
         aria-label="Find tasks"
         className={`task-filters-compact ${bottomSpacing} space-y-3`}
@@ -141,8 +156,10 @@ export default function TaskFilters({
             />
           </div>
         </div>
-        {chips.length > 0 && <div className="flex flex-wrap items-center gap-2">
-            {chips.map((chip) => <button
+        {chips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {chips.map((chip) => (
+              <button
                 key={chip.key}
                 type="button"
                 aria-label={`Remove ${chip.label} filter`}
@@ -152,13 +169,16 @@ export default function TaskFilters({
                 {chip.label}
                 <span aria-hidden="true">×</span>
               </button>
-            )}
+            ))}
             <button
               type="button"
               onClick={() => onChange({ ...EMPTY_FILTERS, search: filters.search })}
               className="min-h-8 px-2 text-xs font-medium text-[var(--accent)]"
-            >Clear filters</button>
-          </div>}
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
         <input
           aria-label="Search task titles"
           type="search"
@@ -179,7 +199,10 @@ export default function TaskFilters({
           disabled={!hasTaskFilters(filters)}
           onClick={() => onChange(EMPTY_FILTERS)}
           className={`${control} whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--code-bg)] disabled:opacity-40`}
-        >Clear filters</button>
+        >
+          Clear filters
+        </button>
       </fieldset>
-    </div>;
+    </div>
+  );
 }

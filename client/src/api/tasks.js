@@ -11,8 +11,6 @@ async function request(projectId, path, { signal, method = 'GET', body } = {}) {
     response = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(projectId)}${path}`, {
       method,
       signal,
-      // SPRINT 3 - Send authentication headers with every request so the backend
-      // can enforce project membership and RBAC.
       headers: authHeaders(baseHeaders),
       ...(body !== undefined && {
         body: JSON.stringify(body),
@@ -190,7 +188,8 @@ export function deleteTaskComment(projectId, taskId, commentId) {
     `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
     {
       method: 'DELETE',
-    });
+    },
+  );
 }
 
 export function loadTaskPromptRecords(projectId, taskId, signal) {

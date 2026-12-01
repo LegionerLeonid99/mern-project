@@ -12,7 +12,8 @@ export default function KanbanDialog({
   onEscape,
   stopEscapePropagation = false,
   className = '',
-  children }) {
+  children,
+}) {
   const dialogRef = useDialog();
   useImperativeHandle(ref, () => dialogRef.current, [dialogRef]);
 

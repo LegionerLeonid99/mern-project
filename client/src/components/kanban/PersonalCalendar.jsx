@@ -40,10 +40,14 @@ export function PersonalCalendar() {
         <nav aria-label="Personal Calendar breadcrumb">
           <ol className="m-0 flex list-none items-center gap-1.5 p-0 text-xs text-[var(--text)]">
             <li>
-              <a href="#home" className="rounded-sm hover:text-[var(--text-h)] hover:underline">Home</a>
+              <a href="#home" className="rounded-sm hover:text-[var(--text-h)] hover:underline">
+                Home
+              </a>
             </li>
             <li aria-hidden="true">/</li>
-            <li aria-current="page" className="font-semibold text-[var(--text-h)]">Calendar</li>
+            <li aria-current="page" className="font-semibold text-[var(--text-h)]">
+              Calendar
+            </li>
           </ol>
         </nav>
         <div>
@@ -53,16 +57,24 @@ export function PersonalCalendar() {
           >
             Personal Calendar
           </h1>
-          <p className="mt-1 text-xs text-[var(--text)]">See what’s due across your projects and plan your work in one place.</p>
+          <p className="mt-1 text-xs text-[var(--text)]">
+            See what’s due across your projects and plan your work in one place.
+          </p>
         </div>
       </header>
-      {status === 'loading' && <p role="status" className="text-sm">Loading assigned tasks…</p>}
+      {status === 'loading' && (
+        <p role="status" className="text-sm">
+          Loading assigned tasks…
+        </p>
+      )}
       {status === 'error' && (
         <div className="space-y-2">
           <p role="alert" className="text-sm">
             {message}
           </p>
-          <button type="button" className={retryButtonClass} onClick={() => retry()}>Retry</button>
+          <button type="button" className={retryButtonClass} onClick={() => retry()}>
+            Retry
+          </button>
         </div>
       )}
       {status === 'success' && (

@@ -25,7 +25,9 @@ export default function ReassignTaskDialog({ assigneeName, onDecision }) {
             : 'You will no longer be able to edit or move this task. You can still assign it while it is unassigned.'}
         </p>
         <KanbanDialogActions>
-          <button autoFocus type="button" onClick={() => onDecision(false)} className={actionClass}>Cancel</button>
+          <button autoFocus type="button" onClick={() => onDecision(false)} className={actionClass}>
+            Cancel
+          </button>
           <button
             type="button"
             onClick={() => onDecision(true)}

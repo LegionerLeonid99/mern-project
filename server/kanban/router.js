@@ -14,7 +14,6 @@ const { libraryRecordsOnly } = require('./promptRecordFilters');
 const { canReassignTask } = require('./taskAssignment');
 const { issueInitialBriefingGrant, allowsInitialBriefing } = require('./initialBriefingGrant');
 
-// SPRINT 3 - Authentication and Role-Based Access Control.
 const { requireAuth } = require('../middleware/auth');
 const {
   hasPermission,
@@ -172,8 +171,7 @@ function createKanbanRouter({
 
   function membershipQuery(user) {
     return {
-      $or: [{ 'members.userId': String(user._id) }, { 'members.email': user.email },
-      ],
+      $or: [{ 'members.userId': String(user._id) }, { 'members.email': user.email }],
     };
   }
 
@@ -190,8 +188,7 @@ function createKanbanRouter({
       const member = findProjectMember(project, req.user);
       if (!member) return false;
       return member.role ? hasPermission(member.role, 'view_tasks') : true;
-    },
-    );
+    });
     const scopes = projects.map((project) => ({
       projectId: String(project._id),
       assigneeUserId: { $in: assignmentKeys(project, req.user) },
@@ -380,8 +377,7 @@ function createKanbanRouter({
       res.status(204).end();
     });
 
-  // SPRINT 3 - Protect every single-project Kanban endpoint below.
-  // Uses the injected Project model so unit tests and production share one path.
+  // Require authentication and project membership for the routes below.
   router.use(requireAuth);
   router.use(async (req, res, next) => {
     try {
@@ -425,10 +421,12 @@ function createKanbanRouter({
 
   function canEditCurrentBriefing(req, task = req.promptRecordTask) {
     const assignee = task.assigneeUserId;
-    return canPerform(req, 'edit_all_tasks') ||
+    return (
+      canPerform(req, 'edit_all_tasks') ||
       (canPerform(req, 'edit_own_tasks') &&
         assignee != null &&
-        assignmentKeys(req.project, req.user).includes(String(assignee)));
+        assignmentKeys(req.project, req.user).includes(String(assignee)))
+    );
   }
 
   function isProjectOwner(req) {
@@ -481,13 +479,16 @@ function createKanbanRouter({
   }
 
   function samePromptRecord(record, fields) {
-    return Boolean(record) &&
+    return (
+      Boolean(record) &&
       record.briefing === fields.briefing &&
       (record.tool || null) === (fields.tool || null) &&
       (record.outcome || null) === (fields.outcome || null) &&
-      (record.note || '') === (fields.note || '');
+      (record.note || '') === (fields.note || '')
+    );
   }
 
+  // The dashboard mirror tracks the latest Library record, so saving a current briefing leaves it alone.
   async function syncTaskPromptMirror(scope) {
     const [latest] = await promptRecordsNewestFirst(scope);
     await Task.findOneAndUpdate(
@@ -496,8 +497,9 @@ function createKanbanRouter({
         $set: {
           context: latest?.briefing || '',
           contextTool: latest?.tool || null,
-          contextUpdatedAt: latest ? (latest.updatedAt || latest.createdAt || new Date()) : null,
-        } },
+          contextUpdatedAt: latest ? latest.updatedAt || latest.createdAt || new Date() : null,
+        },
+      },
       { new: false, runValidators: true },
     );
     return latest;
@@ -550,7 +552,8 @@ function createKanbanRouter({
         await TaskPromptRecord.findOneAndDelete({
           ...currentQuery,
           _id: current._id,
-          updatedAt: current.updatedAt });
+          updatedAt: current.updatedAt,
+        });
       }
       res.status(duplicate ? 200 : 201).json(promptRecordResponse(record, req));
     });
@@ -591,7 +594,8 @@ function createKanbanRouter({
         const record = await TaskPromptRecord.findOneAndUpdate(
           query,
           canEdit ? { $set: update } : { $setOnInsert: update },
-          { upsert: true, new: true, runValidators: true });
+          { upsert: true, new: true, runValidators: true },
+        );
         if (!canEdit && !samePromptRecord(record, fields)) {
           return res
             .status(409)
@@ -599,7 +603,8 @@ function createKanbanRouter({
         }
       }
       res.status(204).end();
-    });
+    },
+  );
 
   router
     .route('/tasks/:taskId/prompt-records/:promptRecordId')
@@ -622,7 +627,6 @@ function createKanbanRouter({
       res.status(204).end();
     });
 
-  // SPRINT 3 - All authorised project roles can view non-archived tasks.
   router.get('/tasks', requirePermission('view_tasks'), async (req, res) => {
     // $ne keeps older tasks visible when they have no archived field.
     const query = { projectId: req.params.projectId, archived: { $ne: true } };
@@ -630,7 +634,6 @@ function createKanbanRouter({
     res.json(await Task.find(query).sort({ createdAt: 1 }).lean());
   });
 
-  // SPRINT 3 - Observers cannot create tasks.
   router.post('/tasks', requirePermission('create_tasks'), async (req, res) => {
     const fields = taskFields(req.body);
     const initialBriefing =
@@ -662,18 +665,16 @@ function createKanbanRouter({
     if (initialBriefing && !canEditCurrentBriefing(req, task)) {
       const scope = { projectId: req.params.projectId, taskId: String(task._id) };
       const response = typeof task.toJSON === 'function' ? task.toJSON() : task;
-      res
-        .status(201)
-        .json({
-          ...response,
-          initialBriefingGrant: issueInitialBriefingGrant(req.user._id, scope, initialBriefing) });
+      res.status(201).json({
+        ...response,
+        initialBriefingGrant: issueInitialBriefingGrant(req.user._id, scope, initialBriefing),
+      });
     } else {
       res.status(201).json(task);
     }
     logTaskActivity(req, 'created', task);
   });
 
-  // SPRINT 3 - Enforce task editing permissions alongside archive and priority fields.
   router.patch('/tasks/:taskId', async (req, res) => {
     const canEditAll = canPerform(req, 'edit_all_tasks');
     const canEditOwn = canPerform(req, 'edit_own_tasks');
@@ -757,6 +758,7 @@ function createKanbanRouter({
       updateQuery.archived = wasArchived ? true : { $ne: true };
     }
 
+    // Check the original assignee again at write time in case another request reassigned the task.
     if (!canEditAll && contentChanged) {
       updateQuery.assigneeUserId = previous.assigneeUserId;
     } else if (assignmentChanged) {
@@ -796,7 +798,7 @@ function createKanbanRouter({
     }
   });
 
-  // SPRINT 3 - Owners and Project Managers can delete any task; Contributors only their own.
+  // Owners and project managers can delete any task. Contributors can only delete their own.
   router.delete('/tasks/:taskId', async (req, res) => {
     const canDeleteAll = canPerform(req, 'delete_tasks');
     const canDeleteOwn = canPerform(req, 'delete_own_tasks');
@@ -829,7 +831,6 @@ function createKanbanRouter({
     res.status(204).end();
   });
 
-  // SPRINT 3 - Authorised project members can view deliverables.
   router.get('/deliverables', requirePermission('view_project'), async (req, res) => {
     const saved = await Deliverable.find({ projectId: req.params.projectId }).lean();
     res.json(
@@ -844,7 +845,6 @@ function createKanbanRouter({
     );
   });
 
-  // SPRINT 3 - Contributors, Project Managers, and Owners can edit deliverable links; Observers are read-only.
   router.put('/deliverables/:type', requirePermission('edit_deliverables'), async (req, res) => {
     if (!DELIVERABLES.includes(req.params.type)) {
       return res.status(400).json({ error: 'Invalid deliverable type.' });
@@ -885,7 +885,8 @@ function createKanbanRouter({
     const allowed = Boolean(
       actor &&
       canPerform(req, 'create_tasks') &&
-      (reviewer ? reviewer.id === actor : !milestone.requiresReview));
+      (reviewer ? reviewer.id === actor : !milestone.requiresReview),
+    );
     return { actor, reviewer, allowed };
   }
 
@@ -909,7 +910,8 @@ function createKanbanRouter({
           status,
           archived: archived === true,
           dueDate: dueDate ?? null,
-          assigneeUserId: assigneeUserId ?? null },
+          assigneeUserId: assigneeUserId ?? null,
+        },
       ]),
     );
   }
@@ -986,19 +988,22 @@ function createKanbanRouter({
         .status(400)
         .json({ error: 'Choose a reviewer with milestone editing permission in this project.' });
 
-    const tasks = await validateMilestoneLinks(query.projectId, fields) ??
-      await milestoneTasks(query.projectId, previous.taskIds ?? []);
+    const tasks =
+      (await validateMilestoneLinks(query.projectId, fields)) ??
+      (await milestoneTasks(query.projectId, previous.taskIds ?? []));
     if (fields.status) {
       const { actor, reviewer, allowed } = milestoneReview(
         req,
         milestoneDefaults(previous),
-        reviewers);
+        reviewers,
+      );
       if (!allowed) {
         return forbidden(
           res,
           reviewer
             ? 'Only the assigned reviewer can confirm or withdraw this milestone.'
-            : 'Assign an eligible reviewer before confirming or withdrawing this milestone.');
+            : 'Assign an eligible reviewer before confirming or withdrawing this milestone.',
+        );
       }
       if (fields.status === previous.status)
         return res
@@ -1006,11 +1011,9 @@ function createKanbanRouter({
           .json({ error: 'The milestone already has this confirmation status.' });
       const confirming = fields.status === 'complete';
       if (confirming && tasks.size !== (previous.taskIds?.length ?? 0)) {
-        return res
-          .status(400)
-          .json({
-            error:
-              'Save the current linked task list before confirming. A linked task was removed.' });
+        return res.status(400).json({
+          error: 'Save the current linked task list before confirming. A linked task was removed.',
+        });
       }
       if (confirming && [...tasks.values()].some(({ status }) => status !== 'done')) {
         return res
@@ -1020,7 +1023,7 @@ function createKanbanRouter({
       Object.assign(fields, {
         completedAt: confirming ? new Date() : null,
         completedBy: confirming ? actor : null,
-        achievedTaskIds: confirming ? previous.taskIds ?? [] : [],
+        achievedTaskIds: confirming ? (previous.taskIds ?? []) : [],
         reviewerNotes: confirming ? fields.reviewerNotes : '',
       });
     }
@@ -1055,7 +1058,8 @@ function createKanbanRouter({
       if (!milestone)
         return res.status(404).json({ error: 'Milestone not found in this project.' });
       res.status(204).end();
-    });
+    },
+  );
 
   router.delete('/milestones/:milestoneId', requirePermission('create_tasks'), async (req, res) => {
     const milestone = await Milestone.findOneAndDelete({
@@ -1064,8 +1068,7 @@ function createKanbanRouter({
     });
     if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
     res.status(204).end();
-  },
-  );
+  });
 
   router.use((error, req, res, next) => {
     if (res.headersSent) return next(error);

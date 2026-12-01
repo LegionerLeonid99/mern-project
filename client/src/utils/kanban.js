@@ -4,11 +4,13 @@ import { initialsFor as baseInitialsFor } from './assignees.js';
 export const TASK_TITLE_MAX_LENGTH = 200;
 
 export function canReassignTask(permissions, task, isOwnTask) {
-  return Array.isArray(permissions) &&
+  return (
+    Array.isArray(permissions) &&
     permissions.includes('assign_tasks') &&
     (!String(task?.assigneeUserId ?? '').trim() ||
       permissions.includes('edit_all_tasks') ||
-      isOwnTask(task));
+      isOwnTask(task))
+  );
 }
 
 export const STAGES = [
@@ -22,7 +24,7 @@ export function stageLabel(id) {
 }
 
 export function assigneeDisplayName(member, fallback = 'Unassigned', { nameOnly = false } = {}) {
-  return nameOnly ? (member?.name ?? fallback) : (member?.name || member?.email || fallback);
+  return nameOnly ? (member?.name ?? fallback) : member?.name || member?.email || fallback;
 }
 
 export const CONTEXT_TEMPLATE =
@@ -49,7 +51,8 @@ export const EMPTY_FILTERS = {
   project: '*',
   type: 'all',
   due: 'all',
-  priority: 'all' };
+  priority: 'all',
+};
 export function memberEmail(member) {
   return typeof member?.email === 'string' ? member.email.trim().toLowerCase() : '';
 }
@@ -97,7 +100,8 @@ function briefingMarkdown(record) {
 
 export function taskContextMarkdown(
   task,
-  { comments = [], records = [], members = [], currentBriefing = null } = {}) {
+  { comments = [], records = [], members = [], currentBriefing = null } = {},
+) {
   const assignee = findMemberByAssignee(members, task.assigneeUserId);
   const status = stageLabel(task.status);
   const priority = TASK_PRIORITIES.find(({ id }) => id === task.priority)?.label;
@@ -134,7 +138,8 @@ export function taskContextMarkdown(
     `## AI Briefing\n\n${briefingMarkdown(latestLibraryBriefing)}`,
     ...(currentBriefing
       ? [
-          `## Current task briefing (not in the Prompt Library)\n\n${briefingMarkdown(currentBriefing)}`]
+          `## Current task briefing (not in the Prompt Library)\n\n${briefingMarkdown(currentBriefing)}`,
+        ]
       : []),
     `## Prompt Library history\n\n${history || 'No saved prompt records.'}`,
     `## Comments\n\n${discussion || 'No comments.'}`,

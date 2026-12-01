@@ -69,7 +69,8 @@ function UndatedTasksDialog({ tasks, memberNames, onClose, onOpenTask, actionLab
             {tasks.map((task) => {
               const details = [
                 memberNames.get(task.assigneeUserId),
-                task.description?.trim()].filter(Boolean);
+                task.description?.trim(),
+              ].filter(Boolean);
               return (
                 <li key={task.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
                   <span
@@ -77,7 +78,9 @@ function UndatedTasksDialog({ tasks, memberNames, onClose, onOpenTask, actionLab
                     className="min-w-0 truncate text-sm"
                   >
                     <strong className="font-bold">{task.title}</strong>
-                    {details.length > 0 && <span className="font-normal text-[var(--text)]">{` · ${details.join(' · ')}`}</span>}
+                    {details.length > 0 && (
+                      <span className="font-normal text-[var(--text)]">{` · ${details.join(' · ')}`}</span>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -93,7 +96,9 @@ function UndatedTasksDialog({ tasks, memberNames, onClose, onOpenTask, actionLab
             })}
           </ul>
         ) : (
-          <p className="text-sm text-[var(--text)]">No matching incomplete tasks without a due date.</p>
+          <p className="text-sm text-[var(--text)]">
+            No matching incomplete tasks without a due date.
+          </p>
         )}
       </KanbanDialogLayout>
     </KanbanDialog>
@@ -109,7 +114,8 @@ function ProjectCalendar({
   onOpenTask = onEdit,
   undatedActionLabel = 'Edit',
   onAddTask,
-  busy }) {
+  busy,
+}) {
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const [showUndated, setShowUndated] = useState(false);
   const headingId = useId();
@@ -141,7 +147,8 @@ function ProjectCalendar({
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
   const weekCount = Math.ceil((firstWeekday + lastDay) / 7);
   const mobileDateGroups = [...tasksByDate.entries()].sort(([first], [second]) =>
-    first.localeCompare(second));
+    first.localeCompare(second),
+  );
   function moveMonth(offset) {
     setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
   }
@@ -162,7 +169,8 @@ function ProjectCalendar({
             onClick={() => setShowUndated(true)}
             className="mt-1 text-left text-xs text-[var(--text)] underline underline-offset-2 hover:text-[var(--text-h)]"
           >
-            {undatedTasks.length} matching {projectNames ? 'assigned' : 'incomplete'} {undatedTasks.length === 1 ? 'task has' : 'tasks have'} no due date.
+            {undatedTasks.length} matching {projectNames ? 'assigned' : 'incomplete'}{' '}
+            {undatedTasks.length === 1 ? 'task has' : 'tasks have'} no due date.
           </button>
         </div>
         <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-start">
@@ -191,7 +199,9 @@ function ProjectCalendar({
               type="button"
               className={`${controlClass} px-2.5`}
               onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}
-            >Current month</button>
+            >
+              Current month
+            </button>
             <button
               type="button"
               className={arrowClass}
@@ -302,13 +312,15 @@ function ProjectCalendar({
                   const dayTasks = tasksByDate.get(dateKey);
                   return (
                     <td key={weekday} className={`relative ${cellClass}`}>
-                      {onAddTask && <button
+                      {onAddTask && (
+                        <button
                           type="button"
                           disabled={busy}
                           aria-label={`Add task due ${DATE_LABEL.format(date)}`}
                           onClick={() => onAddTask(dateKey)}
                           className="absolute inset-0 w-full enabled:hover:bg-[var(--accent-bg)]"
-                        />}
+                        />
+                      )}
                       <time
                         dateTime={dateKey}
                         aria-current={dateKey === today ? 'date' : undefined}

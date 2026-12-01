@@ -4,7 +4,8 @@ const {
   PRIORITIES,
   DELIVERABLES,
   MAX_TOOL_NAME_LENGTH,
-  PROMPT_OUTCOMES } = require('./validation');
+  PROMPT_OUTCOMES,
+} = require('./validation');
 
 const taskSchema = new mongoose.Schema(
   {
@@ -37,7 +38,8 @@ const taskCounterSchema = new mongoose.Schema(
   {
     _id: String,
     lastNumber: Number,
-    backfill: { type: [mongoose.Schema.Types.ObjectId], default: undefined } },
+    backfill: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
+  },
   { collection: 'kanbanTaskCounters' },
 );
 const TaskCounter =
@@ -56,7 +58,8 @@ taskSchema.statics.ensureTaskNumbers = async function ensureTaskNumbers(projectI
             update: { $set: { taskNumber: firstNumber + index } },
             timestamps: false,
           },
-        })));
+        })),
+      );
       await TaskCounter.updateOne(
         { _id: projectId, lastNumber: counter.lastNumber },
         { $unset: { backfill: 1 } },
@@ -160,7 +163,8 @@ const taskCommentSchema = new mongoose.Schema(
         name: { type: String, required: true },
         start: { type: Number, required: true },
         end: { type: Number, required: true },
-      }],
+      },
+    ],
     editedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'taskComments' },
@@ -188,7 +192,8 @@ taskPromptRecordSchema.index(
   {
     unique: true,
     partialFilterExpression: { inLibrary: false },
-  });
+  },
+);
 
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),

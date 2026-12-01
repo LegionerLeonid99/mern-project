@@ -32,10 +32,7 @@ function ActionIcon({ kind }) {
   );
 }
 
-// SPRINT 3 - Receive permission to edit deliverables.
-// Missing permissions default to read-only access.
-function DeliverableGroup({ group, onSave, busy, canEdit = false,
-}) {
+function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -46,8 +43,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
   const editRefs = useRef({});
   const inputId = useId();
 
-  // SPRINT 3 - Only authorised users can access
-  // the link creation and editing form.
   const showEditor = canEdit && (editingId !== null || group.links.length === 0);
 
   useEffect(() => {
@@ -57,7 +52,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
   }, [editingId, canEdit]);
 
   function start(link) {
-    // SPRINT 3 - Prevent unauthorised editing.
     if (!canEdit || busy || lock.current) return;
 
     setEditingId(link.id);
@@ -79,8 +73,7 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
   async function save(event) {
     event.preventDefault();
 
-    // SPRINT 3 - Guard link creation and updates,
-    // including submission through the Enter key.
+    // Check permissions again on form submission, including keyboard submission.
     if (!canEdit || lock.current || busy) return;
 
     lock.current = true;
@@ -121,8 +114,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
   }
 
   async function remove(link) {
-    // SPRINT 3 - Only authorised users can remove
-    // project deliverable links.
     if (!canEdit || lock.current || busy) return;
 
     if (
@@ -164,8 +155,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
 
         {/* Existing extra links remain accessible; the UI only creates a link when empty. */}
 
-        {/* SPRINT 3 - Existing links remain accessible
-            to all authorised project members. */}
         {group.links.map(
           (link) =>
             (!canEdit || editingId !== link.id) && (
@@ -181,8 +170,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
                   {link.url}
                 </a>
 
-                {/* SPRINT 3 - Hide edit and remove
-                    buttons for read-only users. */}
                 {canEdit && (
                   <>
                     <button
@@ -213,16 +200,10 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
             ),
         )}
 
-        {/* SPRINT 3 - Display an empty state instead
-            of a link input for read-only users. */}
         {!canEdit && group.links.length === 0 && (
-          <p className="py-1 text-[13px] text-[var(--text)]">
-            No link has been added yet.
-          </p>
+          <p className="py-1 text-[13px] text-[var(--text)]">No link has been added yet.</p>
         )}
 
-        {/* SPRINT 3 - The editor is only rendered
-            when the current user can edit deliverables. */}
         {showEditor && (
           <form onSubmit={save} noValidate className="flex min-w-0 items-center gap-1">
             <label htmlFor={inputId} className="sr-only">
@@ -328,13 +309,8 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false,
   );
 }
 
-// SPRINT 3 - Receive the edit_project permission
-// from KanbanPage through the canEdit prop.
-//
-// Owners and Project Managers can edit deliverables.
-// Other authorised project members have read-only access.
-export default function DeliverablesBoard({ anchors, onSave, busy = false, canEdit = false,
-}) {
+// Deliverable editing has its own permission, separate from project settings.
+export default function DeliverablesBoard({ anchors, onSave, busy = false, canEdit = false }) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
 
@@ -344,9 +320,7 @@ export default function DeliverablesBoard({ anchors, onSave, busy = false, canEd
       className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)]"
     >
       <div className="flex h-11 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 md:h-auto md:py-1.5">
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">
-          Final Deliverables
-        </h3>
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">Final Deliverables</h3>
 
         <ul className="hidden flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--text)] sm:flex">
           {anchors.map((group) => (
@@ -360,14 +334,11 @@ export default function DeliverablesBoard({ anchors, onSave, busy = false, canEd
 
               {group.label}
 
-              <span className="sr-only">
-                : {group.links.length ? 'Linked' : 'Empty'}</span>
+              <span className="sr-only">: {group.links.length ? 'Linked' : 'Empty'}</span>
             </li>
           ))}
         </ul>
 
-        {/* SPRINT 3 - Change the panel action label
-            according to the user's permissions. */}
         <button
           type="button"
           aria-expanded={expanded}
@@ -382,20 +353,15 @@ export default function DeliverablesBoard({ anchors, onSave, busy = false, canEd
       </div>
 
       <div id={panelId} hidden={!expanded} className="border-t border-[var(--border)] px-2 py-2">
-        {/* SPRINT 3 - Explain read-only access
-            without preventing users from opening links. */}
         {!canEdit && (
           <div
             role="status"
             className="mb-4 rounded-lg border border-[var(--border)] px-4 py-3 text-sm text-[var(--text)]"
           >
-            <p className="font-semibold">
-              Read-only deliverables
-            </p>
+            <p className="font-semibold">Read-only deliverables</p>
 
             <p className="mt-1">
-              You can view and open project deliverable
-              links. Only the project Owner or Project
+              You can view and open project deliverable links. Only the project Owner or Project
               Manager can add, edit or remove links.
             </p>
           </div>

@@ -58,7 +58,8 @@ function TaskComments({ projectId, taskId }) {
   const composeDraft = useRef(EMPTY_COMMENT);
   const load = useCallback(
     (signal) => loadTaskComments(projectId, taskId, signal),
-    [projectId, taskId]);
+    [projectId, taskId],
+  );
   const { data, message: loadError, updateData, retry } = useKanbanLoad(load);
   const [draft, setDraft] = useState(EMPTY_COMMENT);
   const [cursor, setCursor] = useState(null);
@@ -81,7 +82,8 @@ function TaskComments({ projectId, taskId }) {
   const suggestions = mentionQuery
     ? data.members
         .filter(({ name }) =>
-          name.toLocaleLowerCase().includes(mentionQuery[1].toLocaleLowerCase()))
+          name.toLocaleLowerCase().includes(mentionQuery[1].toLocaleLowerCase()),
+        )
         .slice(0, 8)
     : [];
 
@@ -320,7 +322,8 @@ function TaskComments({ projectId, taskId }) {
                                 updateData((current) => ({
                                   ...current,
                                   comments: current.comments.filter(
-                                    (item) => item.id !== comment.id),
+                                    (item) => item.id !== comment.id,
+                                  ),
                                 }));
                                 setDeleting(null);
                                 requestAnimationFrame(() => editor.current?.focus());
@@ -345,9 +348,11 @@ function TaskComments({ projectId, taskId }) {
                           Cancel
                         </button>
                       </div>
-                      {error && <p role="alert" className="mt-1 text-xs">
+                      {error && (
+                        <p role="alert" className="mt-1 text-xs">
                           {error}
-                        </p>}
+                        </p>
+                      )}
                     </div>
                   )}
                 </li>

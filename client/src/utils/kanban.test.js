@@ -26,8 +26,10 @@ test('card Markdown labels the current briefing separately from Library history'
         briefing: 'Current task briefing.',
         tool: 'Cursor',
         outcome: 'worked',
-        note: 'Useful result.' },
-    });
+        note: 'Useful result.',
+      },
+    },
+  );
   assert.match(markdown, /Current task briefing \(not in the Prompt Library\)/);
   assert.match(markdown, /Current task briefing\./);
   assert.match(markdown, /Useful result\./);
@@ -65,14 +67,17 @@ test('card Markdown exports task details, latest briefing, saved history, and co
         {
           authorName: 'Alex',
           createdAt: '2026-11-27T10:00:00.000Z',
-          text: 'First line\nSecond line' },
+          text: 'First line\nSecond line',
+        },
         { authorName: 'Sam', text: 'Ready' },
       ],
-    });
+    },
+  );
   const [, sections] = markdown.split('## Task details\n\n');
   const [details, briefingAndHistory] = sections.split('\n\n## AI Briefing\n\n');
   const [briefing, historyAndComments] = briefingAndHistory.split(
-    '\n\n## Prompt Library history\n\n');
+    '\n\n## Prompt Library history\n\n',
+  );
   const [history, comments] = historyAndComments.split('\n\n## Comments\n\n');
   assert.ok(markdown.startsWith('# Review\n\n## Description\n\nRun the demo'));
   assert.equal(
@@ -84,17 +89,21 @@ test('card Markdown exports task details, latest briefing, saved history, and co
       '- **Priority:** High',
       '- **Due date:** 2026-11-28',
       '- **Created:** 2026-11-25T12:30:00.000Z',
-    ].join('\n'));
+    ].join('\n'),
+  );
   assert.equal(
     briefing,
-    '- **AI tool:** Claude\n- **Outcome:** Worked\n\n> ## Background\n> \n> Latest plan\n\n**Outcome details**\n\n> Passed\n> Ready');
+    '- **AI tool:** Claude\n- **Outcome:** Worked\n\n> ## Background\n> \n> Latest plan\n\n**Outcome details**\n\n> Passed\n> Ready',
+  );
   assert.ok(history.startsWith(`### Record 3\n\nSam · 2026-11-27T09:30:00.000Z\n\n${briefing}`));
   assert.match(
     history,
-    /### Record 2[\s\S]+Outcome:\*\* Partly[\s\S]+> Legacy record[\s\S]+### Record 1[\s\S]+Outcome:\*\* Didn't work[\s\S]+> Initial attempt/);
+    /### Record 2[\s\S]+Outcome:\*\* Partly[\s\S]+> Legacy record[\s\S]+### Record 1[\s\S]+Outcome:\*\* Didn't work[\s\S]+> Initial attempt/,
+  );
   assert.equal(
     comments,
-    'Alex · 2026-11-27T10:00:00.000Z\n\n> First line\n> Second line\n\nSam\n\n> Ready');
+    'Alex · 2026-11-27T10:00:00.000Z\n\n> First line\n> Second line\n\nSam\n\n> Ready',
+  );
   assert.doesNotMatch(markdown, /Older task context/);
 });
 
@@ -109,10 +118,12 @@ test('card Markdown falls back to task briefing, tool, and creation date without
   assert.match(markdown, /Assignee:\*\* Unassigned/);
   assert.match(
     markdown,
-    /AI tool:\*\* ChatGPT\n- \*\*Outcome:\*\* Not recorded\n\n> Original briefing/);
+    /AI tool:\*\* ChatGPT\n- \*\*Outcome:\*\* Not recorded\n\n> Original briefing/,
+  );
   assert.match(
     markdown,
-    /## Prompt Library history\n\nNo saved prompt records\.\n\n## Comments\n\nNo comments\.$/);
+    /## Prompt Library history\n\nNo saved prompt records\.\n\n## Comments\n\nNo comments\.$/,
+  );
 });
 
 test('deadline states compare calendar dates and exclude completed tasks from overdue', () => {
@@ -136,10 +147,12 @@ test('priority filtering combines with the date filter and retains older tasks w
   ];
   assert.deepEqual(
     filterTasks(tasks, { priority: 'high', due: 'today' }, now).map(({ id }) => id),
-    ['today']);
+    ['today'],
+  );
   assert.deepEqual(
     filterTasks(tasks, { priority: 'all' }, now).map(({ id }) => id),
-    ['legacy', 'today', 'later']);
+    ['legacy', 'today', 'later'],
+  );
 });
 
 test('filters combine without changing the source array', () => {
@@ -212,30 +225,37 @@ test('calendar project, priority, and date filters combine and retain undated co
       projectId: 'a',
       status: 'todo',
       priority: 'high',
-      dueDate: '2026-11-27' },
+      dueDate: '2026-11-27',
+    },
     {
       id: '3',
       title: 'Other project',
       projectId: 'b',
       status: 'todo',
       priority: 'high',
-      dueDate: '2026-11-27' },
+      dueDate: '2026-11-27',
+    },
     { id: '4', title: 'Undated', projectId: 'a', status: 'done', dueDate: null },
   ];
   assert.deepEqual(
     filterTasks(tasks, { project: 'a', due: 'today' }, now).map(({ id }) => id),
-    ['1']);
+    ['1'],
+  );
   assert.deepEqual(
     filterTasks(tasks, { project: 'a', due: 'soon' }, now).map(({ id }) => id),
-    ['2']);
+    ['2'],
+  );
   assert.deepEqual(
     filterTasks(tasks, { due: 'soon' }, now).map(({ id }) => id),
-    ['2', '3']);
+    ['2', '3'],
+  );
   assert.deepEqual(
     filterTasks(tasks, { project: 'a', due: 'soon', priority: 'high' }, now).map(({ id }) => id),
-    ['2']);
+    ['2'],
+  );
   assert.deepEqual(filterTasks(tasks, { project: 'a', due: 'soon', priority: 'low' }, now), []);
   assert.deepEqual(
     filterTasks(tasks, { due: 'undated' }, now).map(({ id }) => id),
-    ['4']);
+    ['4'],
+  );
 });

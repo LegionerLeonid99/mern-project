@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from 'react';
 import {
   deleteTaskPromptRecord,
   loadTaskPromptRecords,
-  saveTaskPromptRecord } from '../../api/tasks.js';
+  saveTaskPromptRecord,
+} from '../../api/tasks.js';
 import { hasRealBriefing } from '../../utils/kanban.js';
 import { formatPromptRecordDate } from './kanbanDates.js';
 import { retryButtonClass } from './kanbanViewConstants.js';
@@ -85,8 +86,9 @@ function PromptToolField({ tool, onChange, canEdit = true }) {
           className={fieldClass}
         >
           <option value="">None</option>
-          {TOOLS.map((item) => <option key={item}>{item}</option>
-          )}
+          {TOOLS.map((item) => (
+            <option key={item}>{item}</option>
+          ))}
         </select>
       </label>
       {selectValue === 'Other' && (
@@ -126,7 +128,8 @@ export default function TaskPromptRecords({
   onNoteChange,
   onCurrentBriefing,
   onPublish,
-  contextClassName }) {
+  contextClassName,
+}) {
   const id = useId();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState({ status: taskId ? 'loading' : 'success', records: [] });
@@ -166,7 +169,8 @@ export default function TaskPromptRecords({
       const saved = await onPublish();
       setResult((current) => ({
         ...current,
-        records: [saved, ...current.records.filter(({ id: recordId }) => recordId !== saved.id)] }));
+        records: [saved, ...current.records.filter(({ id: recordId }) => recordId !== saved.id)],
+      }));
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) {
       setError(issue.message);
@@ -181,7 +185,8 @@ export default function TaskPromptRecords({
       briefing: recordBriefing(record),
       tool: record.tool || '',
       outcome: record.outcome || '',
-      note: record.note || '' });
+      note: record.note || '',
+    });
     setDeletingId(null);
     setError('');
   }
@@ -195,9 +200,10 @@ export default function TaskPromptRecords({
       const saved = await saveTaskPromptRecord(projectId, taskId, recordId, {
         ...edit,
         tool: edit.tool || null,
-        outcome: edit.outcome || null });
+        outcome: edit.outcome || null,
+      });
       setResult((current) => {
-        const records = current.records.map((record) => record.id === saved.id ? saved : record);
+        const records = current.records.map((record) => (record.id === saved.id ? saved : record));
         return { ...current, records };
       });
       setEditingId(null);
@@ -231,7 +237,8 @@ export default function TaskPromptRecords({
   const canEditBriefing =
     canEdit && (!taskId || result.status === 'success') && pending !== 'create';
 
-  return <section
+  return (
+    <section
       aria-labelledby={`${id}-title`}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
@@ -241,8 +248,11 @@ export default function TaskPromptRecords({
       }}
       className="kanban-dialog-fields text-sm"
     >
-      <h3 id={`${id}-title`} className="text-base font-semibold text-[var(--text-h)]">AI Context / Briefing</h3>
-      <label className="block" htmlFor={`${id}-briefing`}>Briefing {canEdit && '(required to save a record)'}
+      <h3 id={`${id}-title`} className="text-base font-semibold text-[var(--text-h)]">
+        AI Context / Briefing
+      </h3>
+      <label className="block" htmlFor={`${id}-briefing`}>
+        Briefing {canEdit && '(required to save a record)'}
         <textarea
           id={`${id}-briefing`}
           rows={4}
@@ -276,33 +286,47 @@ export default function TaskPromptRecords({
           />
         </label>
         {canEdit && (!taskId || result.canCreate) && (
-          <p className="text-xs text-[var(--text)]">Save keeps it here. Save to Prompt Library publishes it.</p>
+          <p className="text-xs text-[var(--text)]">
+            Save keeps it here. Save to Prompt Library publishes it.
+          </p>
         )}
       </div>
-      {error && <p role="alert" className="text-[var(--kanban-bug)]">
+      {error && (
+        <p role="alert" className="text-[var(--kanban-bug)]">
           {error}
-        </p>}
+        </p>
+      )}
       {taskId && canEdit && result.canCreate && (
         <button type="button" onClick={create} disabled={!canEditBriefing} className={buttonClass}>
-        Save to Prompt Library
-      </button>
+          Save to Prompt Library
+        </button>
       )}
       {result.status === 'loading' && <p role="status">Loading briefing history…</p>}
-      {result.status === 'error' && <p role="alert">
-          {result.message} <button
+      {result.status === 'error' && (
+        <p role="alert">
+          {result.message}{' '}
+          <button
             type="button"
             className={retryButtonClass}
             onClick={() => setAttempt((value) => value + 1)}
-          >Retry</button>
-        </p>}
-      {result.status === 'success' && result.records.length > 0 && <div className="space-y-3">
+          >
+            Retry
+          </button>
+        </p>
+      )}
+      {result.status === 'success' && result.records.length > 0 && (
+        <div className="space-y-3">
           <h4 className="font-normal text-[var(--text-h)]">History</h4>
-          {result.records.map((record) => <article
+          {result.records.map((record) => (
+            <article
               key={record.id}
               className="kanban-record-card rounded-md border border-[var(--border)]"
             >
-              {editingId === record.id ? <div className="space-y-3">
-                  <label className="block">Briefing<textarea
+              {editingId === record.id ? (
+                <div className="space-y-3">
+                  <label className="block">
+                    Briefing
+                    <textarea
                       rows={4}
                       value={edit.briefing}
                       onChange={(event) =>
@@ -339,7 +363,9 @@ export default function TaskPromptRecords({
                       className={textActionClass}
                       onClick={() => saveEdit(record.id)}
                       disabled={pending === `edit-${record.id}`}
-                    >Save</button>
+                    >
+                      Save
+                    </button>
                     <button
                       type="button"
                       className={textActionClass}
@@ -347,9 +373,12 @@ export default function TaskPromptRecords({
                         setEditingId(null);
                         setEdit(null);
                       }}
-                    >Cancel</button>
+                    >
+                      Cancel
+                    </button>
                   </div>
-                </div> : (
+                </div>
+              ) : (
                 <details>
                   <summary className="cursor-pointer text-[var(--text-h)]">
                     <span className="font-medium">
@@ -381,34 +410,48 @@ export default function TaskPromptRecords({
                   </div>
                 </details>
               )}
-              {record.canEdit && editingId !== record.id && <div className="flex gap-3">
+              {record.canEdit && editingId !== record.id && (
+                <div className="flex gap-3">
                   <button
                     type="button"
                     className={textActionClass}
                     onClick={() => startEdit(record)}
-                  >Edit</button>
+                  >
+                    Edit
+                  </button>
                   <button
                     type="button"
                     className={textActionClass}
                     onClick={() => setDeletingId(record.id)}
-                  >Delete</button>
-                </div>}
-              {deletingId === record.id && <div className="flex flex-wrap items-center gap-3">
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
+              {deletingId === record.id && (
+                <div className="flex flex-wrap items-center gap-3">
                   <span>Delete this record?</span>
                   <button
                     type="button"
                     className={textActionClass}
                     onClick={() => remove(record.id)}
                     disabled={pending === `delete-${record.id}`}
-                  >Delete</button>
+                  >
+                    Delete
+                  </button>
                   <button
                     type="button"
                     className={textActionClass}
                     onClick={() => setDeletingId(null)}
-                  >Cancel</button>
-                </div>}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </article>
-          )}
-        </div>}
-    </section>;
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }

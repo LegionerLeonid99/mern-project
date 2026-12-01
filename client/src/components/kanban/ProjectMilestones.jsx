@@ -9,7 +9,8 @@ import {
   assigneeDisplayName,
   findMemberByAssignee,
   localDate,
-  stageLabel } from '../../utils/kanban.js';
+  stageLabel,
+} from '../../utils/kanban.js';
 import { dateParts } from '../../utils/deadline.js';
 import * as api from '../../api/tasks.js';
 import useKanbanLoad from '../../utils/useKanbanLoad.js';
@@ -17,7 +18,8 @@ import useKanbanSave from '../../utils/useKanbanSave.js';
 import KanbanDialog, {
   KanbanDialogActions,
   KanbanDialogClose,
-  KanbanDialogLayout } from './KanbanDialog.jsx';
+  KanbanDialogLayout,
+} from './KanbanDialog.jsx';
 
 function MilestoneDialog({
   milestone,
@@ -26,7 +28,8 @@ function MilestoneDialog({
   onSave,
   onDelete,
   onClose,
-  canEdit = false }) {
+  canEdit = false,
+}) {
   const id = useId();
   const { lock: pending, busy, error, setError, run } = useKanbanSave();
   const cancelRef = useRef(null);
@@ -87,13 +90,12 @@ function MilestoneDialog({
                 {confirming
                   ? 'Delete milestone'
                   : milestone
-                    ? (canEdit
+                    ? canEdit
                       ? 'Edit milestone'
-                      : 'View milestone') : 'Add milestone'}
+                      : 'View milestone'
+                    : 'Add milestone'}
               </h2>
-              {!confirming && (
-                <KanbanDialogClose label="Close milestone dialog" onClick={cancel} />
-              )}
+              {!confirming && <KanbanDialogClose label="Close milestone dialog" onClick={cancel} />}
             </header>
             <div className="kanban-dialog-fields">
               {confirming ? (
@@ -120,9 +122,11 @@ function MilestoneDialog({
                       className={fieldClass}
                     />
                   </label>
-                  {titleError && <p id={`${id}-title-error`} role="alert" className="text-sm">
+                  {titleError && (
+                    <p id={`${id}-title-error`} role="alert" className="text-sm">
                       {titleError}
-                    </p>}
+                    </p>
+                  )}
                   <label className="block space-y-1 text-sm">
                     <span>Description (optional)</span>
                     <textarea
@@ -197,21 +201,28 @@ function MilestoneDialog({
                         }
                         className={fieldClass}
                       >
-                        <option value="" disabled>Select a reviewer</option>
-                        {reviewers.map(({ id, name }) => <option key={id} value={id}>
+                        <option value="" disabled>
+                          Select a reviewer
+                        </option>
+                        {reviewers.map(({ id, name }) => (
+                          <option key={id} value={id}>
                             {name || id}
                           </option>
-                        )}
+                        ))}
                       </select>
                     </div>
                   </div>
                   <fieldset className="min-w-0">
                     <legend className="mb-1 text-sm font-semibold">Related tasks</legend>
                     {canEdit && milestone?.missingTaskCount > 0 && (
-                      <p className="mb-2 text-sm">Some linked tasks were deleted. Saving removes those links.</p>
+                      <p className="mb-2 text-sm">
+                        Some linked tasks were deleted. Saving removes those links.
+                      </p>
                     )}
                     {taskOptions.size === 0 ? (
-                      <p className="text-sm text-[var(--text)]">No tasks available in this project.</p>
+                      <p className="text-sm text-[var(--text)]">
+                        No tasks available in this project.
+                      </p>
                     ) : (
                       <ul className="kanban-large-field overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] px-2">
                         {Array.from(taskOptions, ([taskId, task]) => (
@@ -244,9 +255,11 @@ function MilestoneDialog({
                   </fieldset>
                 </>
               )}
-              {error && <p role="alert" className="text-sm">
+              {error && (
+                <p role="alert" className="text-sm">
                   {error}
-                </p>}
+                </p>
+              )}
             </div>
             <KanbanDialogActions>
               {canEdit && milestone && !confirming && (
@@ -267,9 +280,10 @@ function MilestoneDialog({
               {canEdit && (
                 <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
                   {busy
-                    ? (confirming
+                    ? confirming
                       ? 'Deleting…'
-                      : 'Saving…') : confirming
+                      : 'Saving…'
+                    : confirming
                       ? 'Delete milestone'
                       : 'Save'}
                 </button>
@@ -300,7 +314,8 @@ function MilestoneReviewDialog({ milestone, reopen, onSubmit, onClose }) {
     try {
       await onSubmit(
         milestone._id,
-        reopen ? { status: 'incomplete' } : { status: 'complete', reviewerNotes: notes });
+        reopen ? { status: 'incomplete' } : { status: 'complete', reviewerNotes: notes },
+      );
       onClose();
     } catch (failure) {
       setError(failure.message);
@@ -325,7 +340,9 @@ function MilestoneReviewDialog({ milestone, reopen, onSubmit, onClose }) {
             <div className="kanban-dialog-fields">
               <p className="break-words text-sm">{milestone.title}</p>
               {reopen ? (
-                <p className="text-sm">Reopening this milestone clears its achievement record and reviewer notes.</p>
+                <p className="text-sm">
+                  Reopening this milestone clears its achievement record and reviewer notes.
+                </p>
               ) : (
                 <label className="block space-y-1 text-sm">
                   <span>Reviewer notes (optional)</span>
@@ -339,12 +356,16 @@ function MilestoneReviewDialog({ milestone, reopen, onSubmit, onClose }) {
                   />
                 </label>
               )}
-              {error && <p role="alert" className="text-sm">
+              {error && (
+                <p role="alert" className="text-sm">
                   {error}
-                </p>}
+                </p>
+              )}
             </div>
             <KanbanDialogActions>
-              <button autoFocus={reopen} type="button" onClick={onClose} className={actionClass}>Cancel</button>
+              <button autoFocus={reopen} type="button" onClick={onClose} className={actionClass}>
+                Cancel
+              </button>
               <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
                 {busy ? 'Saving…' : action}
               </button>
@@ -403,12 +424,20 @@ function MilestoneConclusion({ achieved, achievedOn, completedAt, target, target
     const daysLate = achievedOn && target ? milestoneDayDifference(achievedOn, target.date) : 0;
     return (
       <p title={target && `Target date: ${DATE_LABEL.format(target.date)}`}>
-        Achieved{achievedOn && <> <time dateTime={completedAt}>
+        Achieved
+        {achievedOn && (
+          <>
+            {' '}
+            <time dateTime={completedAt}>
               {milestoneShortDate(achievedOn, now, { includeYear: true })}
             </time>
-          </>}
+          </>
+        )}
         {daysLate > 0 && (
-          <span className="text-[var(--kanban-due-warning)]"> · {milestoneDayCount(daysLate)} late</span>
+          <span className="text-[var(--kanban-due-warning)]">
+            {' '}
+            · {milestoneDayCount(daysLate)} late
+          </span>
         )}
       </p>
     );
@@ -420,12 +449,17 @@ function MilestoneConclusion({ achieved, achievedOn, completedAt, target, target
     <p title={DATE_LABEL.format(target.date)}>
       {daysLeft < 0 ? (
         <span className="text-[var(--kanban-due-overdue)]">
-          {milestoneDayCount(-daysLeft)} overdue</span>
+          {milestoneDayCount(-daysLeft)} overdue
+        </span>
       ) : daysLeft === 0 ? (
-        <>Due <time dateTime={targetDate}>today</time>
+        <>
+          Due <time dateTime={targetDate}>today</time>
         </>
       ) : (
-        <>Due <time dateTime={targetDate}>{milestoneShortDate(target.date, now)}</time> · {milestoneDayCount(daysLeft)} left</>
+        <>
+          Due <time dateTime={targetDate}>{milestoneShortDate(target.date, now)}</time> ·{' '}
+          {milestoneDayCount(daysLeft)} left
+        </>
       )}
     </p>
   );
@@ -453,7 +487,8 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
     updateData((current) => ({
       ...current,
       items: id
-        ? current.items.map((item) => item._id === id ? saved : item) : [...current.items, saved],
+        ? current.items.map((item) => (item._id === id ? saved : item))
+        : [...current.items, saved],
     }));
     refresh();
     setNotice(
@@ -463,14 +498,16 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
           ? 'Milestone reopened.'
           : id
             ? 'Milestone updated.'
-            : 'Milestone created.');
+            : 'Milestone created.',
+    );
   }
 
   async function deleteMilestone(id) {
     await api.deleteMilestone(projectId, id);
     updateData((current) => ({
       ...current,
-      items: current.items.filter((item) => item._id !== id) }));
+      items: current.items.filter((item) => item._id !== id),
+    }));
     refresh();
     setNotice('Milestone deleted.');
   }
@@ -481,10 +518,12 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
       (first.createdAt ?? '').localeCompare(second.createdAt ?? ''),
   );
   const projectTasks = new Map(
-    items.flatMap(({ linkedTasks }) => linkedTasks.map((task) => [task._id, task])));
+    items.flatMap(({ linkedTasks }) => linkedTasks.map((task) => [task._id, task])),
+  );
   const achievedCount = items.filter(({ status }) => status === 'complete').length;
   const completedTaskCount = [...projectTasks.values()].filter(
-    ({ status }) => status === 'done').length;
+    ({ status }) => status === 'done',
+  ).length;
   const now = new Date();
 
   return (
@@ -533,7 +572,11 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
       <p role="status" className="sr-only">
         {notice}
       </p>
-      {status === 'loading' && <p role="status" className="text-sm">Loading milestones…</p>}
+      {status === 'loading' && (
+        <p role="status" className="text-sm">
+          Loading milestones…
+        </p>
+      )}
       {status === 'error' && (
         <div className="space-y-2">
           <p role="alert" className="text-sm">
@@ -572,9 +615,11 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                   Boolean(
                     completedAt &&
                     (achievedTaskIds.length !== linkedTasks.length ||
-                      linkedTasks.some((task) => !achievedTaskIds.includes(task._id)))));
+                      linkedTasks.some((task) => !achievedTaskIds.includes(task._id))),
+                  ));
               const orderedTasks = [...linkedTasks].sort(
-                (a, b) => Number(a.status === 'done') - Number(b.status === 'done'));
+                (a, b) => Number(a.status === 'done') - Number(b.status === 'done'),
+              );
               const canReview = achieved ? milestone.canWithdraw : milestone.canConfirm;
               const missingReviewer = requiresReview && !effectiveReviewer;
               const noTasks = linkedTasks.length === 0;
@@ -599,7 +644,8 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                   className={`cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3 [overflow-wrap:anywhere]${canEdit ? ' hover:bg-[var(--accent-bg)]' : ''}`}
                   style={{
                     '--milestone-track':
-                      'light-dark(color-mix(in srgb, var(--border-strong) 35%, var(--border)), var(--border))' }}
+                      'light-dark(color-mix(in srgb, var(--border-strong) 35%, var(--border)), var(--border))',
+                  }}
                   onClick={(event) => {
                     if (event.target.closest('button, summary, [data-milestone-task-scroll]'))
                       return;
@@ -619,9 +665,13 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                       <MilestoneBadge tone={achieved ? 'success' : done > 0 ? 'low' : 'neutral'}>
                         {achieved ? 'Achieved' : done > 0 ? 'In progress' : 'Not started'}
                       </MilestoneBadge>
-                      {readyForReview && <MilestoneBadge tone="success">Ready for Review</MilestoneBadge>}
+                      {readyForReview && (
+                        <MilestoneBadge tone="success">Ready for Review</MilestoneBadge>
+                      )}
                       {overdue && <MilestoneBadge tone="danger">Overdue</MilestoneBadge>}
-                      {missingReviewer && <MilestoneBadge tone="danger">Missing reviewer</MilestoneBadge>}
+                      {missingReviewer && (
+                        <MilestoneBadge tone="danger">Missing reviewer</MilestoneBadge>
+                      )}
                       {noTasks && <MilestoneBadge tone="danger">No tasks</MilestoneBadge>}
                       {changed && (
                         <MilestoneBadge tone="warning">Task changed after achieved</MilestoneBadge>
@@ -667,7 +717,9 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                   </div>
 
                   {description && <MilestoneCardText label="Description" text={description} />}
-                  {definitionOfDone && <MilestoneCardText label="Done when" text={definitionOfDone} />}
+                  {definitionOfDone && (
+                    <MilestoneCardText label="Done when" text={definitionOfDone} />
+                  )}
 
                   <div className="mt-1 text-xs text-[var(--text-h)]">
                     <div className="flex items-center gap-3">
@@ -689,7 +741,8 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                         <ChevronIcon size={16} className={showTasks ? 'rotate-180' : undefined} />
                       </button>
                       <span className="shrink-0 tabular-nums text-[var(--text)]">
-                        {done}/{linkedTasks.length} tasks</span>
+                        {done}/{linkedTasks.length} tasks
+                      </span>
                       <progress
                         aria-label={`Linked task progress for ${title}`}
                         aria-valuetext={noTasks ? 'No linked tasks' : undefined}
@@ -728,7 +781,8 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                                   assignee,
                                   task.assigneeUserId?.includes('@')
                                     ? task.assigneeUserId
-                                    : undefined);
+                                    : undefined,
+                                );
                                 const due = dateParts(task.dueDate);
                                 return (
                                   <tr key={task._id} className="align-top">
@@ -744,15 +798,21 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                                     <td className="py-1 pr-2 sm:pr-3">{assigneeLabel}</td>
                                     <td className="py-1">
                                       {due ? (
-                                        <>Due <time
+                                        <>
+                                          Due{' '}
+                                          <time
                                             dateTime={task.dueDate}
                                             title={DATE_LABEL.format(due.date)}
                                           >
                                             {milestoneShortDate(due.date, now, {
-                                              includeYear: true })}
-                                          </time> · {milestoneDaysRemaining(due, now)}
+                                              includeYear: true,
+                                            })}
+                                          </time>{' '}
+                                          · {milestoneDaysRemaining(due, now)}
                                         </>
-                                      ) : 'No due date'}
+                                      ) : (
+                                        'No due date'
+                                      )}
                                     </td>
                                   </tr>
                                 );
@@ -760,7 +820,9 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                             </tbody>
                           </table>
                         </div>
-                      ) : <p className="pb-2">No linked tasks</p>}
+                      ) : (
+                        <p className="pb-2">No linked tasks</p>
+                      )}
                     </div>
                   </div>
 
@@ -865,7 +927,9 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
             })}
           </ul>
         ) : (
-          <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-sm text-[var(--text)]">No milestones in this project yet.</p>
+          <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-sm text-[var(--text)]">
+            No milestones in this project yet.
+          </p>
         ))}
       {editing && (
         <MilestoneDialog

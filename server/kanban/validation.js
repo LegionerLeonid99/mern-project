@@ -83,7 +83,7 @@ function validDate(value) {
  *   - assigneeUserId: string max 200 or null.
  *   - dueDate: YYYY-MM-DD string or null/empty (validated via validDate).
  *   - contextTool: optional AI tool name or null.
- * Client-controlled fields (projectId, createdDate, contextUpdatedAt, $set, etc.) are EXCLUDED.
+ * Excludes server-owned fields and update operators from the client payload.
  */
 function taskFields(body, partial = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('Expected a task object.');
@@ -188,7 +188,9 @@ function milestoneFields(body, updating = false) {
           reviewerNotes: text(
             'reviewerNotes' in body ? body.reviewerNotes : '',
             'Reviewer notes',
-            2000) }
+            2000,
+          ),
+        }
       : { status: body.status };
   }
   if ('reviewerNotes' in body) invalid('Reviewer notes can only be set when confirming.');

@@ -19,10 +19,13 @@ function allowsInitialBriefing(token, userId, scope, fields) {
     const claims = jwt.verify(token, getJwtSecret(), {
       audience,
       subject: String(userId),
-      algorithms: ['HS256'] });
-    return claims.projectId === scope.projectId &&
+      algorithms: ['HS256'],
+    });
+    return (
+      claims.projectId === scope.projectId &&
       claims.taskId === scope.taskId &&
-      claims.briefingHash === fingerprint(fields);
+      claims.briefingHash === fingerprint(fields)
+    );
   } catch {
     return false;
   }

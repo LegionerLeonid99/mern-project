@@ -219,11 +219,11 @@
     padding: 1rem;
   }
 }
-:root[data-layout-width="fixed"] .prototype-kanban {
+:root[data-layout-width='fixed'] .prototype-kanban {
   max-width: 72rem;
   margin-inline: auto;
 }
-:root[data-layout-width="fluid"] .prototype-kanban {
+:root[data-layout-width='fluid'] .prototype-kanban {
   max-width: 100%;
 }
 .prototype-kanban *,

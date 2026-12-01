@@ -24,8 +24,7 @@ export default function MilestoneCardText({ label, text }) {
         ref={textRef}
         className={`pe-6 [overflow-wrap:anywhere] ${expanded ? '' : 'line-clamp-2'}`}
       >
-        <span className="font-medium">{label}</span>{' '}
-        {text}
+        <span className="font-medium">{label}</span> {text}
       </p>
       {(overflows || expanded) && (
         <button

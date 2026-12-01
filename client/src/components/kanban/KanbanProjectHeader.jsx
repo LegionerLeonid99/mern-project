@@ -4,7 +4,8 @@ import { ChevronIcon, PlusIcon } from './kanbanIcons.jsx';
 import { filledButtonClass, headerButtonClass, VIEWS } from './kanbanViewConstants.js';
 
 function ViewIcon({ view }) {
-  return <svg
+  return (
+    <svg
       aria-hidden="true"
       className="size-4 sm:hidden"
       viewBox="0 0 24 24"
@@ -14,17 +15,24 @@ function ViewIcon({ view }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {view === 'board' ? <>
+      {view === 'board' ? (
+        <>
           <rect x="3" y="4" width="5" height="16" rx="1" />
           <rect x="10" y="4" width="5" height="10" rx="1" />
           <rect x="17" y="4" width="4" height="13" rx="1" />
-        </> : view === 'calendar' ? <>
+        </>
+      ) : view === 'calendar' ? (
+        <>
           <rect x="3" y="5" width="18" height="16" rx="2" />
           <path d="M16 3v4M8 3v4M3 10h18" />
-        </> : <>
+        </>
+      ) : (
+        <>
           <path d="M5 21V4m0 1h11l-2 4 2 4H5" />
-        </>}
-    </svg>;
+        </>
+      )}
+    </svg>
+  );
 }
 
 function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
@@ -129,7 +137,8 @@ export function KanbanHeading({
   projectName,
   showBreadcrumb,
   currentUserRole,
-  mobileProjectSwitcher }) {
+  mobileProjectSwitcher,
+}) {
   return (
     <header className="mb-6 space-y-3">
       {(showBreadcrumb || currentUserRole) && (
@@ -272,6 +281,5 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false
 }
 
 // Project identity and members belong to the parent project page.
-// SPRINT 3 - Receive project-specific RBAC permissions.
 
 export { KanbanViewControls, ProjectSwitcher };

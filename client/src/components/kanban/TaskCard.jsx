@@ -25,7 +25,8 @@ import {
   assigneeDisplayName,
   canonicalAssigneeEmail,
   findMemberByAssignee,
-  memberEmail } from '../../utils/kanban.js';
+  memberEmail,
+} from '../../utils/kanban.js';
 import { initials, TASK_PRIORITIES, taskContextMarkdown } from '../../utils/kanban.js';
 
 // Lucide Bug and Sparkles icons (ISC license), rendered locally without a runtime dependency.
@@ -91,11 +92,13 @@ export function TaskTypeBadge({ type }) {
 }
 
 export function TaskDeadlineBadge({ state, label }) {
-  return <span
+  return (
+    <span
       className={`kanban-badge kanban-deadline-label kanban-deadline-${state} w-fit max-w-full`}
     >
       {label}
-    </span>;
+    </span>
+  );
 }
 
 function findAssignee(members, assigneeUserId) {
@@ -112,7 +115,8 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   const name = assigneeDisplayName(
     assignee,
     task.assigneeUserId ? 'Unavailable assignee' : undefined,
-    { nameOnly: true });
+    { nameOnly: true },
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -121,7 +125,8 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
       const panel = popover.current;
       const left = Math.max(
         8,
-        Math.min(anchor.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
+        Math.min(anchor.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8),
+      );
       const top =
         anchor.bottom + panel.offsetHeight + 12 <= window.innerHeight
           ? anchor.bottom + 4
@@ -221,7 +226,6 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   );
 }
 
-// SPRINT 3 - Receive task-specific RBAC permissions from KanbanBoard.
 export default function TaskCard({
   task,
   members,
@@ -242,7 +246,8 @@ export default function TaskCard({
   const [copyStatus, setCopyStatus] = useState(null);
   const copied = Boolean(copyStatus && !copyStatus.pending && !copyStatus.error);
   const [desktopDrag, setDesktopDrag] = useState(
-    () => window.matchMedia('(min-width: 768px)').matches);
+    () => window.matchMedia('(min-width: 768px)').matches,
+  );
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
   const dateLabel = deadline.label;
@@ -284,7 +289,8 @@ export default function TaskCard({
       event.dataTransfer.setDragImage(
         card,
         event.clientX - bounds.left,
-        event.clientY - bounds.top);
+        event.clientY - bounds.top,
+      );
     }
   }
 
@@ -380,13 +386,15 @@ export default function TaskCard({
             text={task.title}
             className="m-0 text-sm font-semibold leading-snug"
           />
-          {task.description && <ExpandableTaskText
+          {task.description && (
+            <ExpandableTaskText
               as="p"
               label="task description"
               lines={3}
               text={task.description}
               className="text-[13px] leading-relaxed text-[var(--text)] sm:leading-normal"
-            />}
+            />
+          )}
         </div>
         {(assignmentOnly || readOnly) && (
           <div className="flex flex-wrap items-center gap-2">
@@ -430,7 +438,9 @@ export default function TaskCard({
           title="Copy Markdown"
           className="kanban-button kanban-button-square kanban-task-copy rounded-none rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
         >
-          {copied ? <CheckIcon size={16} /> : (
+          {copied ? (
+            <CheckIcon size={16} />
+          ) : (
             <svg
               aria-hidden="true"
               width="16"

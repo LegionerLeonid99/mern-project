@@ -10,11 +10,13 @@ import ProjectMilestones from '../components/kanban/ProjectMilestones.jsx';
 import {
   KanbanHeading,
   KanbanViewControls,
-  ProjectSwitcher } from '../components/kanban/KanbanProjectHeader.jsx';
+  ProjectSwitcher,
+} from '../components/kanban/KanbanProjectHeader.jsx';
 import {
   headerButtonClass,
   retryButtonClass,
-  VIEWS } from '../components/kanban/kanbanViewConstants.js';
+  VIEWS,
+} from '../components/kanban/kanbanViewConstants.js';
 import ReassignTaskDialog from '../components/kanban/ReassignTaskDialog.jsx';
 import {
   canReassignTask,
@@ -22,7 +24,8 @@ import {
   EMPTY_FILTERS,
   findMemberByAssignee,
   stageLabel,
-  STAGES } from '../utils/kanban.js';
+  STAGES,
+} from '../utils/kanban.js';
 import * as api from '../api/tasks.js';
 import { getSession } from '../api/auth.js';
 import { filterTasks, hasTaskFilters } from '../utils/taskFilters.js';
@@ -95,7 +98,7 @@ function ProjectKanban({
   const reassignmentDecision = useRef(null);
   const [now, setNow] = useState(() => new Date());
 
-  // SPRINT 4 - New assignments use email; legacy userId values remain readable until migration.
+  // Store new assignments as email and match legacy assignments by user ID.
   const session = getSession();
 
   const currentUserId = String(session?.user?.id || session?.user?._id || '');
@@ -103,7 +106,6 @@ function ProjectKanban({
     .trim()
     .toLowerCase();
 
-  // SPRINT 3 - Permissions come from the project backend.
   const hasPermission = (permission) =>
     Array.isArray(permissions) && permissions.includes(permission);
 
@@ -111,12 +113,9 @@ function ProjectKanban({
   const canEditAllTasks = hasPermission('edit_all_tasks');
   const canEditOwnTasks = hasPermission('edit_own_tasks');
 
-  // SPRINT 3 - Separate deleting any task from deleting own tasks.
   const canDeleteTasks = hasPermission('delete_tasks');
   const canDeleteOwnTasks = hasPermission('delete_own_tasks');
 
-  // SPRINT 3 - Contributors can edit deliverables without
-  // permission to change project settings.
   const canEditDeliverables = hasPermission('edit_deliverables');
 
   function isOwnTask(task) {
@@ -138,7 +137,8 @@ function ProjectKanban({
       reassignmentDecision.current?.(false);
       reassignmentDecision.current = null;
     },
-    []);
+    [],
+  );
 
   function confirmReassignment(task, assigneeUserId) {
     if (canEditAllTasks || !isOwnTask(task) || isOwnTask({ assigneeUserId })) return true;
@@ -147,7 +147,7 @@ function ProjectKanban({
     const recipient = findMemberByAssignee(members, assigneeUserId);
     return new Promise((resolve) => {
       reassignmentDecision.current = resolve;
-      setReassignment({ assigneeName: assigneeUserId ? (recipient?.name || assigneeUserId) : null });
+      setReassignment({ assigneeName: assigneeUserId ? recipient?.name || assigneeUserId : null });
     });
   }
 
@@ -158,13 +158,10 @@ function ProjectKanban({
     resolve?.(confirmed);
   }
 
-  // SPRINT 3 - Managers can edit any task.
-  // Contributors can edit only their assigned tasks.
   function canEditTask(task) {
     return Boolean(task && (canEditAllTasks || (canEditOwnTasks && isOwnTask(task))));
   }
 
-  // SPRINT 3 - Check deletion permission for each task.
   function canDeleteTask(task) {
     return Boolean(task && (canDeleteTasks || (canDeleteOwnTasks && isOwnTask(task))));
   }
@@ -310,14 +307,14 @@ function ProjectKanban({
     fields,
     saveBriefing = null,
     milestoneChanges = [],
-    currentBriefingChange) {
+    currentBriefingChange,
+  ) {
     if (!editing) {
       throw new Error('No task is currently selected.');
     }
 
     const previous = editing.task;
 
-    // SPRINT 3 - Observers cannot create tasks.
     if (!previous && !canCreateTasks) {
       throw new Error('You do not have permission to create tasks.');
     }
@@ -334,8 +331,6 @@ function ProjectKanban({
         'dueDate',
       ];
 
-      // SPRINT 3 - Only submit content changes when
-      // this user can edit the selected task.
       if (canEditTask(previous)) {
         for (const key of editableContentFields) {
           if (!Object.hasOwn(fields, key)) {
@@ -351,8 +346,7 @@ function ProjectKanban({
         }
       }
 
-      // SPRINT 3 - Assignment is independent of
-      // permission to edit task content.
+      // Unassigned tasks can accept a new assignee even when their content is read-only.
       const canAssignPrevious = canAssignTask(previous);
       if (canAssignPrevious && Object.hasOwn(fields, 'assigneeUserId')) {
         const oldAssignee = String(previous.assigneeUserId || '');
@@ -386,7 +380,7 @@ function ProjectKanban({
       setBoard((current) => ({
         ...current,
         tasks: current.tasks.some(({ id }) => id === boardTask.id)
-          ? current.tasks.map((item) => item.id === boardTask.id ? boardTask : item)
+          ? current.tasks.map((item) => (item.id === boardTask.id ? boardTask : item))
           : [...current.tasks, boardTask],
       }));
     }
@@ -398,7 +392,8 @@ function ProjectKanban({
         ...current,
         task: {
           ...task,
-          initialBriefingGrant: task.initialBriefingGrant ?? current.task?.initialBriefingGrant },
+          initialBriefingGrant: task.initialBriefingGrant ?? current.task?.initialBriefingGrant,
+        },
       }));
       window.dispatchEvent(new Event('taskschange'));
     }
@@ -434,7 +429,8 @@ function ProjectKanban({
           } catch (issue) {
             preserveSavedTask(task);
             throw new Error(`Task saved. Could not save the briefing. ${issue.message}`, {
-              cause: issue });
+              cause: issue,
+            });
           }
         }
         if (milestoneChanges.length) {
@@ -446,7 +442,8 @@ function ProjectKanban({
             // Preserve the saved task ID so retrying the link cannot create another task.
             preserveSavedTask(task);
             throw new Error(`Task saved. Could not update all milestone links. ${issue.message}`, {
-              cause: issue });
+              cause: issue,
+            });
           }
         }
         return task;
@@ -461,7 +458,7 @@ function ProjectKanban({
 
         setEditing(null);
         window.dispatchEvent(new Event('taskschange'));
-      }
+      },
     );
   }
 
@@ -477,7 +474,6 @@ function ProjectKanban({
       return;
     }
 
-    // SPRINT 3 - Only authorised users can move tasks.
     if (!canMoveTask(previous)) {
       setFeedback({
         taskId: id,
@@ -494,8 +490,7 @@ function ProjectKanban({
         (task) => {
           setBoard((current) => ({
             ...current,
-            tasks: current.tasks.map((item) =>
-              item.id === id ? task : item),
+            tasks: current.tasks.map((item) => (item.id === id ? task : item)),
           }));
 
           setFeedback({
@@ -504,7 +499,7 @@ function ProjectKanban({
           });
 
           window.dispatchEvent(new Event('taskschange'));
-        }
+        },
       );
 
       setFeedback({
@@ -535,7 +530,7 @@ function ProjectKanban({
       return;
     }
     try {
-      if (!await confirmReassignment(currentTask, assigneeUserId)) return;
+      if (!(await confirmReassignment(currentTask, assigneeUserId))) return;
       await mutate(
         () => api.updateTask(projectId, id, { assigneeUserId }),
         (task) => {
@@ -600,8 +595,6 @@ function ProjectKanban({
     window.dispatchEvent(new Event('taskschange'));
   }
   function saveDeliverable(group) {
-    // SPRINT 3 - All contributors can edit deliverables.
-    // Observers cannot.
     if (!canEditDeliverables) {
       return Promise.reject(new Error('You do not have permission to edit deliverables.'));
     }
@@ -611,17 +604,15 @@ function ProjectKanban({
       (saved) => {
         setBoard((current) => ({
           ...current,
-          anchors: current.anchors.map((anchor) =>
-            anchor.type === saved.type ? saved : anchor),
+          anchors: current.anchors.map((anchor) => (anchor.type === saved.type ? saved : anchor)),
         }));
-      }
+      },
     );
   }
 
   function edit(task) {
     if (lock.current) return;
 
-    // SPRINT 3 - Observers may open tasks in view mode.
     if (!hasPermission('view_tasks')) return;
 
     setFeedback(null);
@@ -687,14 +678,16 @@ function ProjectKanban({
         showBreadcrumb={showBreadcrumb}
         currentUserRole={currentUserRole}
         mobileProjectSwitcher={
-          canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden">
+          canSwitchProjects ? (
+            <div className="ml-auto shrink-0 sm:hidden">
               <ProjectSwitcher
                 compact
                 projectId={projectId}
                 projects={projects}
                 onSelectProject={onSelectProject}
               />
-            </div> : null
+            </div>
+          ) : null
         }
       />
 
@@ -707,9 +700,11 @@ function ProjectKanban({
       >
         {(view === 'board' || canSwitchProjects) && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-            {view === 'board' && <div className="hidden sm:block">
+            {view === 'board' && (
+              <div className="hidden sm:block">
                 <KanbanColourKey buttonClass={headerButtonClass} />
-              </div>}
+              </div>
+            )}
             {canSwitchProjects && (
               <div className="hidden sm:block">
                 <ProjectSwitcher
@@ -723,7 +718,6 @@ function ProjectKanban({
         )}
       </KanbanViewControls>
 
-      {/* SPRINT 3 - Read-only banner for Observers. */}
       {!canCreateTasks &&
         !canEditAllTasks &&
         !canEditOwnTasks &&
@@ -737,7 +731,8 @@ function ProjectKanban({
           >
             <p className="font-semibold">Read-only access</p>
             <p className="mt-1">
-              You can view this project and its tasks, but you do not have permission to make changes.
+              You can view this project and its tasks, but you do not have permission to make
+              changes.
             </p>
           </div>
         )}
@@ -869,10 +864,12 @@ function ProjectKanban({
           canSave={canEditModalContent || Boolean(editing.task && canAssignModalTask)}
         />
       )}
-      {reassignment && <ReassignTaskDialog
+      {reassignment && (
+        <ReassignTaskDialog
           assigneeName={reassignment.assigneeName}
           onDecision={finishReassignment}
-        />}
+        />
+      )}
     </section>
   );
 }

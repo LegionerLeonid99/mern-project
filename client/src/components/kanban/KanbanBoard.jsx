@@ -3,21 +3,21 @@ import { ChevronIcon, CloseIcon, PlusIcon } from './kanbanIcons.jsx';
 import TaskCard from './TaskCard.jsx';
 import { STAGES } from '../../utils/kanban.js';
 
-// SPRINT 3 - Receive permissions from KanbanPage to control
-// task creation, editing, assignment, deletion and drag-and-drop.
 const columnButtonClass =
   'kanban-button kanban-button-square text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
 
 const COLOUR_KEY = [
   {
     swatch: 'bg-[var(--kanban-green)]',
-    label: 'Feature, a future due date, or a stripe with no deadline warning' },
+    label: 'Feature, a future due date, or a stripe with no deadline warning',
+  },
   { swatch: 'bg-[var(--kanban-yellow)]', label: 'Due today or due soon' },
   { swatch: 'bg-[var(--kanban-red)]', label: 'Bug or overdue' },
   { swatch: 'bg-[var(--text-h)]', label: 'Completed or no due date' },
   {
     swatch: 'bg-[var(--accent)]',
-    label: 'Focus, valid drop targets, and other interactive highlights' },
+    label: 'Focus, valid drop targets, and other interactive highlights',
+  },
   { swatch: 'kanban-priority-low bg-[var(--kanban-priority-ink)]', label: 'Low priority' },
   { swatch: 'kanban-priority-medium bg-[var(--kanban-priority-ink)]', label: 'Medium priority' },
   { swatch: 'kanban-priority-high bg-[var(--kanban-priority-ink)]', label: 'High priority' },
@@ -159,7 +159,6 @@ export default function KanbanBoard({
   }
 
   function startDrag(event, task) {
-    // SPRINT 3 - Prevent unauthorised users from dragging tasks they cannot move.
     if (busy || !canMoveTask(task)) {
       event.preventDefault();
       return;

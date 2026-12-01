@@ -3,14 +3,16 @@ import { TaskType } from './TaskCard.jsx';
 import KanbanDialog, {
   KanbanDialogActions,
   KanbanDialogClose,
-  KanbanDialogLayout } from './KanbanDialog.jsx';
+  KanbanDialogLayout,
+} from './KanbanDialog.jsx';
 import {
   canonicalAssigneeEmail,
   CONTEXT_TEMPLATE,
   hasRealBriefing,
   memberEmail,
   TASK_PRIORITIES,
-  TASK_TITLE_MAX_LENGTH } from '../../utils/kanban.js';
+  TASK_TITLE_MAX_LENGTH,
+} from '../../utils/kanban.js';
 
 const taskTitleValidationMessage = `Title must be non-empty text of at most ${TASK_TITLE_MAX_LENGTH} characters.`;
 import { loadMilestones, saveCurrentBriefing, saveTaskPromptRecord } from '../../api/tasks.js';
@@ -92,7 +94,6 @@ function TaskBadgeChoices({ label, options, value, onChange, disabled, renderBad
   );
 }
 
-// SPRINT 3 - Receive role-based permissions from KanbanPage.
 export default function TaskModal({
   task,
   stages,
@@ -146,7 +147,7 @@ export default function TaskModal({
     status: task?.status ?? initialStatus ?? stages[0].id,
     assigneeUserId: task?.assigneeUserId ?? '',
     priority: task?.priority ?? '',
-    dueDate: task ? task.dueDate ?? '' : initialDueDate,
+    dueDate: task ? (task.dueDate ?? '') : initialDueDate,
   }));
   const [briefing, setBriefing] = useState(emptyBriefing);
   const [creating] = useState(() => !task);
@@ -308,7 +309,7 @@ export default function TaskModal({
     try {
       if (!action && task && canAssign && confirmReassignment) {
         const assignee = draft.assigneeUserId || null;
-        if (!await confirmReassignment(task, assignee)) {
+        if (!(await confirmReassignment(task, assignee))) {
           setDraft((current) => ({ ...current, assigneeUserId: task.assigneeUserId ?? '' }));
           return;
         }
@@ -349,7 +350,8 @@ export default function TaskModal({
                   savedTask.projectId,
                   savedTask.id,
                   currentBriefing,
-                  initialGrant);
+                  initialGrant,
+                );
                 persistedBriefing.current = currentBriefing;
                 return null;
               }
@@ -366,7 +368,8 @@ export default function TaskModal({
           permittedFields,
           saveBriefing,
           milestoneChanges,
-          !publish && briefingChanged ? currentBriefing : undefined);
+          !publish && briefingChanged ? currentBriefing : undefined,
+        );
       }
     } catch (issue) {
       if (!action && canEditContent && issue.message === taskTitleValidationMessage) {
@@ -411,7 +414,9 @@ export default function TaskModal({
           <h2 id="task-modal-title" className={action ? undefined : 'text-lg font-semibold'}>
             {action ? actionLabel : modalTitle}
           </h2>
-          {!action && <KanbanDialogClose label="Close task dialog" onClick={onClose} disabled={pending} />}
+          {!action && (
+            <KanbanDialogClose label="Close task dialog" onClick={onClose} disabled={pending} />
+          )}
         </header>
         <div className="kanban-dialog-fields">
           <form
@@ -459,8 +464,8 @@ export default function TaskModal({
                     >
                       <p className="font-semibold">Assignment-only access</p>
                       <p className="mt-1">
-                        You can change this task's assignee, but you cannot edit its other details. You
-                        can edit task content when the task is assigned to you.
+                        You can change this task's assignee, but you cannot edit its other details.
+                        You can edit task content when the task is assigned to you.
                       </p>
                     </div>
                   )}
@@ -472,7 +477,8 @@ export default function TaskModal({
                     >
                       <p className="font-semibold">Read-only access</p>
                       <p className="mt-1">
-                        You can view this task, but you do not have permission to modify its details.
+                        You can view this task, but you do not have permission to modify its
+                        details.
                       </p>
                     </div>
                   )}
@@ -605,7 +611,8 @@ export default function TaskModal({
                                     const checked = event.target.checked;
                                     setMilestoneSelections((current) => ({
                                       ...current,
-                                      [_id]: checked }));
+                                      [_id]: checked,
+                                    }));
                                   }}
                                   className="shrink-0 appearance-auto"
                                 />
