@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import TaskRow from './TaskRow';
 import { CheckListIcon, MessageIcon, ClockIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
 import { authHeaders, getSession } from '../../api/auth';
 import { getRecentViews } from '../../utils/recentViews';
 import { fetchMentions } from '../../api/dashboard';
+import { getSeenAssignedTaskIds, markAssignedTasksSeen } from '../../utils/assignedTaskAlerts';
 
 // Same base URL rules as StatCardsRow.jsx / api/tasks.js.
 const API_BASE = (
@@ -25,6 +26,14 @@ const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 // across tabs and load states.
 const MAX_ASSIGNED_ROWS = 4;
 const MAX_ROWS = 4;
+
+// Same reasoning as RecentActivity.jsx's own POLL_INTERVAL_MS: this app
+// has no websocket/push layer, so a task assigned (or a comment posted)
+// from a different browser session never reaches an already-open
+// dashboard via taskschange/commentschange — those only fire in the tab
+// that made the change. This timer is what notices it without a manual
+// reload.
+const POLL_INTERVAL_MS = 20000;
 
 // Height of one real TaskRow (34px icon + 14px padding top/bottom) — used
 // to size the empty-state block below so it fills the same space as
@@ -86,8 +95,11 @@ function initialsFor(name) {
  *
  * "Assigned to me" is real data: GET /api/tasks (same endpoint
  * StatCardsRow.jsx uses) filtered to tasks whose assigneeUserId matches
- * the signed-in user's email and that aren't done yet, sorted so overdue
- * and due-soon tasks surface first. "Recently viewed" is also real now
+ * the signed-in user's email and that aren't done yet, across every
+ * project, showing the 4 most recently assigned (sorted by
+ * updatedAt/createdAt descending — there's no dedicated "assigned at"
+ * field — not by due-date urgency, which only drives each row's icon
+ * colour). "Recently viewed" is also real now
  * (see loadRecentViews below). "Mentions" is real too: GET
  * /api/dashboard/mentions (see loadMentions below) returns every task
  * comment, across the signed-in user's own projects, whose @-mention
@@ -166,24 +178,83 @@ export default function ForYouSection() {
   const [mentionRows, setMentionRows] = useState([]);
   const [recentViews, setRecentViews] = useState(() => buildRecentViewRows());
 
+  // "New task assigned" indicator (see utils/assignedTaskAlerts.js).
+  //
+  // The "seen" baseline is read fresh on every loadAssigned() call (not
+  // seeded once and frozen for the whole mount — an earlier version did
+  // that, and it meant a task flagged "new" on first load stayed flagged
+  // "new" for the rest of the session no matter how many times the 20s
+  // poll refetched, since the comparison never updated) and then
+  // immediately re-written with this load's own ids right after isNew is
+  // computed. So a task reads "new" only until the *next* load — the next
+  // poll tick, taskschange event, or page visit — not until the tab
+  // closes. undefined just means "nothing loaded yet in this mount".
+  const seenIdsRef = useRef(undefined);
+  // Which account seenIdsRef.current actually belongs to. Needed because
+  // switching accounts via the Header's "Switch user" feature doesn't
+  // remount this component or reset its refs — without this check, the
+  // in-memory cache from whichever account loaded last would get reused
+  // for a DIFFERENT account's tasks the moment you switch back, even
+  // though the on-disk localStorage baseline is correctly scoped per
+  // account (see assignedTaskAlerts.js). Switching accounts and switching
+  // straight back inside the same page session reproduced exactly this:
+  // the cache never invalidated, so the returning account's tasks got
+  // compared against the OTHER account's id set and all read as "new".
+  const seenIdsEmailRef = useRef(undefined);
+  // Guards against two loadAssigned() calls overlapping in flight — e.g.
+  // StrictMode's dev-only mount→unmount→remount double-invoke starts two
+  // fetches back to back, or a taskschange event fires right next to a
+  // POLL_INTERVAL_MS tick. Without this, whichever call resolves FIRST
+  // still runs its "mark seen" write (seenIdsRef.current = ...;
+  // markAssignedTasksSeen(ids)) immediately, including for a task that
+  // was genuinely brand new in that response — so by the time the other,
+  // more current call resolves and computes its own isNew, that task
+  // already reads as "seen" and its badge never gets to show at all.
+  // Each call stamps its own sequence number and only the call matching
+  // the latest one issued is allowed to update state or persist anything.
+  const requestSeqRef = useRef(0);
+
   const loadAssigned = useCallback(() => {
+    const seq = ++requestSeqRef.current;
     fetch(`${API_BASE}/api/tasks`, { headers: authHeaders() })
       .then((res) => res.json())
       .then((json) => {
+        if (seq !== requestSeqRef.current) return; // superseded by a newer call
         if (!json.ok) throw new Error(json.error || 'Failed to load tasks');
         const email = getSession()?.user?.email || 'demo@example.com';
         const avatarInitials = initialsFor(getSession()?.user?.name);
-        const mine = (json.data?.tasks || [])
+        const filteredSorted = (json.data?.tasks || [])
           .filter((t) => t.assigneeUserId === email && t.status !== 'done')
           .map((t) => ({ ...t, due: dueStatusFor(t.dueDate) }))
+          // Latest-assigned first, across every project — not ranked by
+          // urgency. There's no dedicated "assigned at" timestamp on a
+          // task, so updatedAt (falling back to createdAt) stands in for
+          // it; due-urgency still drives each row's own icon colour, just
+          // not the ordering.
           .sort((a, b) => {
-            if (a.due.urgent !== b.due.urgent) return a.due.urgent ? -1 : 1;
-            if (!a.dueDate) return b.dueDate ? 1 : 0;
-            if (!b.dueDate) return -1;
-            return a.dueDate.localeCompare(b.dueDate);
-          })
-          .slice(0, MAX_ASSIGNED_ROWS)
-          .map((t) => ({
+            const aTime = new Date(a.updatedAt || a.createdAt || 0).getTime();
+            const bTime = new Date(b.updatedAt || b.createdAt || 0).getTime();
+            return bTime - aTime;
+          });
+        const ids = filteredSorted.map((t) => t.id);
+        // The in-memory cache only counts if it was built for THIS same
+        // account — see seenIdsEmailRef's comment above. A different
+        // (or not-yet-known) account falls through to this account's own
+        // localStorage baseline instead of the stale cached one.
+        const cachedBaseline = seenIdsEmailRef.current === email ? seenIdsRef.current : undefined;
+        // Baseline to compare against: this mount's own last load for
+        // this same account if there's been one already, otherwise
+        // whatever this browser has stored from an earlier visit *for
+        // this same account* (scoped by email — see
+        // assignedTaskAlerts.js — so switching accounts in this browser
+        // can't clobber another account's baseline), otherwise (a true
+        // first-ever visit, nothing stored) this very fetch's own ids —
+        // so nothing gets flagged "new" before there's been any chance
+        // to see it.
+        const baseline = cachedBaseline ?? getSeenAssignedTaskIds(email) ?? new Set(ids);
+        const mine = filteredSorted.slice(0, MAX_ASSIGNED_ROWS).map((t) => {
+          const isNew = !baseline.has(t.id);
+          return {
             icon: CheckListIcon,
             iconBg: t.due.urgent ? GREEN_BG : NEUTRAL_BG,
             iconColor: t.due.urgent ? DASHBOARD_COLORS.accentGreen : DASHBOARD_COLORS.textMuted,
@@ -194,25 +265,40 @@ export default function ForYouSection() {
             dueStatusColor: t.due.color,
             timestamp: timeAgo(t.updatedAt || t.createdAt),
             avatarInitials,
+            isNew,
             // taskId + projectId let TaskRow link straight to this task on
             // the Kanban board instead of the generic #tasksitems page.
             taskId: t.id,
             projectId: t.projectId,
-            ariaLabel: `${t.title}, Task in ${t.projectName}, ${t.due.label}, opens that task on the Kanban board`,
-          }));
+            ariaLabel: `${isNew ? 'New: ' : ''}${t.title}, Task in ${t.projectName}, ${t.due.label}, opens that task on the Kanban board`,
+          };
+        });
         setAssignedTasks(mine);
         setAssignedStatus('ready');
+        // Having now shown these (flagged "new" or not), count the *full*
+        // current list — not just the MAX_ASSIGNED_ROWS slice actually
+        // rendered, so a task merely scrolled out of the top rows doesn't
+        // come back flagged "new" once it resurfaces — as seen, both for
+        // the rest of this mount and for a future visit to this browser.
+        seenIdsRef.current = new Set(ids);
+        seenIdsEmailRef.current = email;
+        markAssignedTasksSeen(ids, email);
       })
-      .catch(() => setAssignedStatus('error'));
+      .catch(() => {
+        if (seq !== requestSeqRef.current) return; // superseded by a newer call
+        setAssignedStatus('error');
+      });
   }, []);
 
   useEffect(() => {
     loadAssigned();
     window.addEventListener('taskschange', loadAssigned);
     window.addEventListener('projectschange', loadAssigned);
+    const pollId = window.setInterval(loadAssigned, POLL_INTERVAL_MS);
     return () => {
       window.removeEventListener('taskschange', loadAssigned);
       window.removeEventListener('projectschange', loadAssigned);
+      window.clearInterval(pollId);
     };
   }, [loadAssigned]);
 
@@ -248,9 +334,15 @@ export default function ForYouSection() {
     loadMentions();
     // 'commentschange' fires whenever a comment is posted or edited
     // anywhere (see TaskModal.jsx's TaskComments) — a new @-mention
-    // should show up here without waiting on a page reload.
+    // should show up here without waiting on a page reload, as long as
+    // the comment was posted in this same tab; the poll below catches
+    // one posted from a different session.
     window.addEventListener('commentschange', loadMentions);
-    return () => window.removeEventListener('commentschange', loadMentions);
+    const pollId = window.setInterval(loadMentions, POLL_INTERVAL_MS);
+    return () => {
+      window.removeEventListener('commentschange', loadMentions);
+      window.clearInterval(pollId);
+    };
   }, [loadMentions]);
 
   useEffect(() => {

@@ -31,8 +31,17 @@ import { openTaskOnBoard } from '../../utils/taskLinks';
  * #tasksitems/#projects page link. A mention row also carries a
  * commentId, which scrolls to and highlights that exact comment once the
  * task's modal opens, rather than just landing on the task in general.
+ *
+ * isNew (only ever set on "Assigned to me" rows — see ForYouSection.jsx's
+ * utils/assignedTaskAlerts.js use) renders a small "New" pill stacked
+ * above the timestamp/avatar column: a labeled badge, not a bare colour
+ * dot, so it still reads without relying on colour alone. Deliberately
+ * its own stacked column rather than sitting inline next to the title —
+ * putting it in the title row (which has its own `flex: '1 1 auto'`)
+ * pushed the pill to the title line's top edge while the timestamp/avatar
+ * stayed vertically centered in the whole row, visibly higher than them.
  */
-export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId, commentId }) {
+export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId, commentId, isNew = false }) {
   const isTaskLink = metaLabel !== 'Project' && !!taskId && !!projectId;
   const targetHash = isTaskLink ? '#kanban' : metaLabel === 'Project' ? '#projects' : '#tasksitems';
 
@@ -71,18 +80,36 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
             )}
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
-          <span style={{ fontSize: 12, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap' }}>{timestamp}</span>
-          {/* Two-letter initials stand in for a real avatar image, which
-              doesn't exist yet — there's no user/profile-photo data to
-              pull from at this stage. Only rendered when provided: the
-              "Recently viewed" visit-log rows have no actor, so they
-              show just the timestamp. */}
-          {avatarInitials && (
-            <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: '#0B1F1A', color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-              {avatarInitials}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flex: 'none' }}>
+          {isNew && (
+            <span
+              style={{
+                fontSize: 10,
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: 0.3,
+                color: DASHBOARD_COLORS.accentGreen,
+                background: 'var(--accent-bg)',
+                borderRadius: 999,
+                padding: '1px 6px',
+              }}
+            >
+              New
             </span>
           )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 12, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap' }}>{timestamp}</span>
+            {/* Two-letter initials stand in for a real avatar image, which
+                doesn't exist yet — there's no user/profile-photo data to
+                pull from at this stage. Only rendered when provided: the
+                "Recently viewed" visit-log rows have no actor, so they
+                show just the timestamp. */}
+            {avatarInitials && (
+              <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: '#0B1F1A', color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                {avatarInitials}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </a>
