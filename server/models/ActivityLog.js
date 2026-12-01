@@ -2,8 +2,9 @@
 // Backs the dashboard's "Recent activity" card and the #activity page —
 // both were hardcoded demo data until now (see RecentActivity.jsx and
 // Activity.jsx's own comments). One row per logged event: a task created,
-// moved, marked done, or had its description edited, or a project
-// invitation accepted. Written by server/utils/activityLog.js from the
+// moved, marked done, had its description edited, or was handed off to a
+// new assignee, or a project invitation accepted. Written by
+// server/utils/activityLog.js from the
 // task mutation routes (server/kanban/router.js, server/index.js's
 // /api/tasks) and from the invitation-accept route
 // (server/routes/dashboardRoutes.js).
@@ -16,10 +17,20 @@ const activityLogSchema = new mongoose.Schema(
     // project rename doesn't rewrite history, and so the feed never needs
     // an extra join per row.
     projectName: { type: String, default: '' },
+    // 'assigned': verb 'assigned', detail = the assignee's email (the user
+    // the task was assigned to), actor = who assigned it.
     verb: {
       type: String,
       required: true,
-      enum: ['created', 'moved', 'marked_done', 'updated_description', 'joined_project'],
+      enum: [
+        'created',
+        'moved',
+        'marked_done',
+        'updated_description',
+        'joined_project',
+        'handed_off',
+        'assigned',
+      ],
     },
     targetType: { type: String, enum: ['task', 'project'], required: true },
     targetId: { type: String, default: null },

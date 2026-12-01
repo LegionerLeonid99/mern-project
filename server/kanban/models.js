@@ -1,5 +1,11 @@
 const mongoose = require('mongoose');
-const { STAGES, PRIORITIES, DELIVERABLES, MAX_TOOL_NAME_LENGTH, PROMPT_OUTCOMES } = require('./validation');
+const {
+  STAGES,
+  PRIORITIES,
+  DELIVERABLES,
+  MAX_TOOL_NAME_LENGTH,
+  PROMPT_OUTCOMES,
+} = require('./validation');
 
 const taskSchema = new mongoose.Schema(
   {
@@ -16,9 +22,20 @@ const taskSchema = new mongoose.Schema(
     priority: { type: String, enum: PRIORITIES, default: null },
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },
+    lastDueReminderSentAt: { type: Date, default: null },
+    lastDueReminderDateKey: { type: String, default: null },
     context: { type: String, default: '' },
     contextTool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     contextUpdatedAt: { type: Date, default: null },
+    githubIssue: {
+      type: {
+        _id: false,
+        repo: { type: String, trim: true, default: '' },
+        number: { type: Number, default: null },
+        url: { type: String, trim: true, default: '' },
+      },
+      default: null,
+    },
   },
   { timestamps: true, collection: 'tasks' },
 );
@@ -29,11 +46,15 @@ taskSchema.index(
 );
 
 const taskCounterSchema = new mongoose.Schema(
-  { _id: String, lastNumber: Number, backfill: { type: [mongoose.Schema.Types.ObjectId], default: undefined } },
+  {
+    _id: String,
+    lastNumber: Number,
+    backfill: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
+  },
   { collection: 'kanbanTaskCounters' },
 );
-const TaskCounter = mongoose.models.KanbanTaskCounter ||
-  mongoose.model('KanbanTaskCounter', taskCounterSchema);
+const TaskCounter =
+  mongoose.models.KanbanTaskCounter || mongoose.model('KanbanTaskCounter', taskCounterSchema);
 
 taskSchema.statics.ensureTaskNumbers = async function ensureTaskNumbers(projectId) {
   // Reserve the positions before writing them so concurrent readers assign the same numbers.
@@ -41,13 +62,15 @@ taskSchema.statics.ensureTaskNumbers = async function ensureTaskNumbers(projectI
     const counter = await TaskCounter.findById(projectId).lean();
     if (counter?.backfill) {
       const firstNumber = counter.lastNumber - counter.backfill.length + 1;
-      await this.bulkWrite(counter.backfill.map((_id, index) => ({
-        updateOne: {
-          filter: { _id, projectId, taskNumber: null },
-          update: { $set: { taskNumber: firstNumber + index } },
-          timestamps: false,
-        },
-      })));
+      await this.bulkWrite(
+        counter.backfill.map((_id, index) => ({
+          updateOne: {
+            filter: { _id, projectId, taskNumber: null },
+            update: { $set: { taskNumber: firstNumber + index } },
+            timestamps: false,
+          },
+        })),
+      );
       await TaskCounter.updateOne(
         { _id: projectId, lastNumber: counter.lastNumber },
         { $unset: { backfill: 1 } },
@@ -55,7 +78,9 @@ taskSchema.statics.ensureTaskNumbers = async function ensureTaskNumbers(projectI
       continue;
     }
     const legacy = await this.find({ projectId, taskNumber: null })
-      .sort({ createdAt: 1, _id: 1 }).select('_id').lean();
+      .sort({ createdAt: 1, _id: 1 })
+      .select('_id')
+      .lean();
     if (counter && !legacy.length) return;
     const backfill = legacy.map(({ _id }) => _id);
     if (counter) {
@@ -65,7 +90,9 @@ taskSchema.statics.ensureTaskNumbers = async function ensureTaskNumbers(projectI
       );
     } else {
       const latest = await this.findOne({ projectId, taskNumber: { $type: 'number' } })
-        .sort({ taskNumber: -1 }).select('taskNumber').lean();
+        .sort({ taskNumber: -1 })
+        .select('taskNumber')
+        .lean();
       try {
         await TaskCounter.create({
           _id: projectId,
@@ -86,7 +113,7 @@ taskSchema.pre('save', async function assignTaskNumber() {
     const counter = await TaskCounter.findOneAndUpdate(
       { _id: this.projectId, backfill: { $exists: false } },
       { $inc: { lastNumber: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (counter) {
       this.taskNumber = counter.lastNumber;
@@ -140,13 +167,15 @@ const taskCommentSchema = new mongoose.Schema(
     authorId: { type: String, required: true },
     authorName: { type: String, required: true },
     text: { type: String, required: true, maxlength: 5000 },
-    mentions: [{
-      _id: false,
-      memberId: { type: String, required: true },
-      name: { type: String, required: true },
-      start: { type: Number, required: true },
-      end: { type: Number, required: true },
-    }],
+    mentions: [
+      {
+        _id: false,
+        memberId: { type: String, required: true },
+        name: { type: String, required: true },
+        start: { type: Number, required: true },
+        end: { type: Number, required: true },
+      },
+    ],
     editedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'taskComments' },
@@ -160,6 +189,7 @@ const taskPromptRecordSchema = new mongoose.Schema(
     authorId: { type: String, default: null },
     authorName: { type: String, required: true },
     briefing: { type: String, required: true, maxlength: 50000 },
+    inLibrary: { type: Boolean, default: true },
     tool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     outcome: { type: String, enum: PROMPT_OUTCOMES, default: null },
     note: { type: String, default: '', maxlength: 5000 },
@@ -168,10 +198,19 @@ const taskPromptRecordSchema = new mongoose.Schema(
   { timestamps: true, collection: 'taskPromptRecords' },
 );
 taskPromptRecordSchema.index({ projectId: 1, taskId: 1, createdAt: -1, _id: -1 });
+taskPromptRecordSchema.index(
+  { projectId: 1, taskId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { inLibrary: false },
+  },
+);
 
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),
-  TaskComment: mongoose.models.KanbanTaskComment || mongoose.model('KanbanTaskComment', taskCommentSchema),
+  TaskCounter,
+  TaskComment:
+    mongoose.models.KanbanTaskComment || mongoose.model('KanbanTaskComment', taskCommentSchema),
   TaskPromptRecord:
     mongoose.models.KanbanTaskPromptRecord ||
     mongoose.model('KanbanTaskPromptRecord', taskPromptRecordSchema),

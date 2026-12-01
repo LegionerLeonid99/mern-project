@@ -17,10 +17,11 @@
 // There is no email transport in this project, so the server returns the
 // single-use reset token and we render the reset link right on the card.
 // Forgot password page — created by c24059454 on 2026-11-18 (branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { forgotPassword, getSession } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Shared Tailwind class string for form inputs.
@@ -66,21 +67,14 @@ function ForgotPassword() {
   const [busy, setBusy] = useState(false);
   // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const emailInputRef = useRef(null);
   // UI state machine: null = email form; { email, token } = "link ready" panel.
   // token is the raw single-use reset token returned by the server (only for known emails).
   const [sent, setSent] = useState(null);
-  // Copied toast state for the "Copy link" button — shows "Copied ✓" for 2.5s.
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef(null);
   // Light/dark toggle state — unified with workspace preferences.
   const [prefs, updatePrefs] = usePreferences();
   const theme = resolveEffectiveTheme(prefs.theme);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-    };
-  }, []);
 
   /**
    * Submit handler for the "Create reset link" form.
@@ -94,47 +88,26 @@ function ForgotPassword() {
    */
   const submit = async (e) => {
     e.preventDefault();
-    setBusy(true);
-    setStatus("Preparing your reset link…");
-    try {
-      const data = await forgotPassword(email);
-      // Server returns { sent: true, resetToken?: string }.
-      // resetToken is only present when the email matches an existing account.
-      setSent({ email: email.trim().toLowerCase(), token: data.resetToken || null });
+    const trimmed = email.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setStatus("");
-    } catch (error) {
-      setStatus(error.message || "Could not start the reset. Please try again.");
+      setError("Please enter a valid email address.");
+      emailInputRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setStatus("Sending reset email…");
+    try {
+      await forgotPassword(trimmed);
+      setSent({ email: trimmed.toLowerCase() });
+      setStatus("");
+    } catch (err) {
+      setStatus("");
+      setError(err.message || "Could not start the reset. Please try again.");
+      emailInputRef.current?.focus();
     } finally {
       setBusy(false);
-    }
-  };
-
-  /**
-   * Builds the full client-side reset link from the token returned by the server.
-   * Format: <origin>/<pathname>#resetpassword?token=<token>
-   * The ResetPassword page reads the token from the hash query via readTokenFromHash().
-   * Using window.location.origin + pathname ensures the link works regardless of base path.
-   */
-  const resetLink = sent?.token
-    ? `${window.location.origin}${window.location.pathname}#resetpassword?token=${sent.token}`
-    : "";
-
-  /**
-   * Copies the full reset link to the system clipboard.
-   * Shows a 2.5s "Copied ✓" toast on the button via the copied state.
-   * Falls back to a status message if the browser blocks clipboard access (e.g., insecure context).
-   */
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(resetLink);
-      setCopied(true);
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 2500);
-    } catch {
-      setStatus("Your browser blocked clipboard access — select the token and copy it manually.");
     }
   };
 
@@ -151,16 +124,20 @@ function ForgotPassword() {
           href={getSession()?.token ? "#home" : "#login"}
           className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-          <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+          <img
+            src={theme === "vice" ? kardexViceLogo : kardexLogo}
+            alt=""
+            className="h-6 w-6 shrink-0 rounded-sm object-cover"
+          />
+          <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
         </a>
         <button
           type="button"
-          onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+          aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          {theme === "dark" ? (
+          {isDarkLikeTheme(theme) ? (
             <svg {...iconProps} aria-hidden="true">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -176,16 +153,15 @@ function ForgotPassword() {
       {/* Card container using theme tokens for light/dark support */}
       <div className="w-full rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]">
           <h1 className="text-2xl font-semibold text-[var(--text-h)]">
-            {sent ? "Reset link ready" : "Forgot your password?"}
+            {sent ? "Check your inbox" : "Forgot your password?"}
           </h1>
 
           {/* --- EMAIL FORM (sent === null) --- */}
           {!sent ? (
             <>
               <p className="mt-2 text-sm text-[var(--text)]">
-                Enter the email your account was created with. Because this project
-                has no email service yet, the reset link is generated on screen —
-                it stays valid for one hour and works once.
+                Enter the email your account was created with and we will send
+                a single-use password reset link valid for one hour.
               </p>
               <form className="mt-5 flex flex-col gap-4" onSubmit={submit} noValidate>
                 <div>
@@ -194,14 +170,25 @@ function ForgotPassword() {
                   </label>
                   <input
                     id="forgot-email"
+                    ref={emailInputRef}
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError("");
+                    }}
                     placeholder="you@example.com"
                     autoComplete="email"
                     required
+                    aria-invalid={error ? "true" : undefined}
+                    aria-describedby={error ? "forgot-email-error" : undefined}
                     className={inputClass}
                   />
+                  {error && (
+                    <p id="forgot-email-error" role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">
+                      {error}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col gap-2">
                   <button
@@ -209,7 +196,7 @@ function ForgotPassword() {
                     disabled={busy}
                     className="min-h-10 rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-wait disabled:opacity-60"
                   >
-                    {busy ? "Preparing…" : "Create reset link"}
+                    {busy ? "Sending…" : "Send reset email"}
                   </button>
                   <a
                     href="#login"
@@ -224,42 +211,12 @@ function ForgotPassword() {
             // --- LINK READY PANEL (sent !== null) ---
             <>
               <p className="mt-2 text-sm text-[var(--text)]">
-                {sent.token
-                  ? `A new reset link was generated for ${sent.email}. The old link no longer works.`
-                  : `If ${sent.email} has an account, its reset link is ready. If nothing appeared, double-check the address.`}
+                If {sent.email} has an account, we sent a password reset link. Check your inbox (and spam folder).
               </p>
-
-              {sent.token && (
-                <div className="mt-4 flex flex-col gap-3">
-                  {/* Direct anchor to the reset page — same token in hash query */}
-                  <a
-                    href={`#resetpassword?token=${sent.token}`}
-                    className="inline-flex min-h-10 items-center justify-center rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                  >
-                    Open reset link
-                  </a>
-                  <p className="text-xs text-[var(--text)]">
-                    Or paste this one-time token into the reset form later:
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <code className="min-w-0 flex-1 truncate rounded-sm border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--text-h)]">
-                      {sent.token}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={copyLink}
-                      aria-label="Copy the full reset link"
-                      className="min-h-9 shrink-0 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    >
-                      {copied ? "Copied ✓" : "Copy link"}
-                    </button>
-                  </div>
-                </div>
-              )}
 
               <button
                 type="button"
-                onClick={() => { setSent(null); setCopied(false); setStatus(""); }}
+                onClick={() => { setSent(null); setStatus(""); setError(""); }}
                 className="mt-4 inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
                 Use a different email
@@ -267,6 +224,14 @@ function ForgotPassword() {
             </>
           )}
 
+          {error && sent && (
+            <p
+              role="alert"
+              className="mt-4 text-sm font-medium text-[var(--danger)]"
+            >
+              {error}
+            </p>
+          )}
           {/* Status line — role="status" + aria-live="polite" for screen readers */}
           <p
             role="status"

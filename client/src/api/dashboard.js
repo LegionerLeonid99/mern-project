@@ -33,8 +33,13 @@ export function fetchMyTaskStats() {
 
 // GET /api/dashboard/activity — backs the dashboard's "Recent activity"
 // card and the #activity page (RecentActivity.jsx / Activity.jsx).
-export function fetchRecentActivity(limit = 30) {
-  return api(`/activity?limit=${limit}`);
+// projectId is optional; omit it (or pass '') for activity across every
+// project the signed-in user belongs to — Activity.jsx's "Project" filter
+// is the only caller that passes one.
+export function fetchRecentActivity(limit = 30, projectId = '') {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (projectId) query.set('projectId', projectId);
+  return api(`/activity?${query.toString()}`);
 }
 
 // GET /api/dashboard/mentions — backs ForYouSection.jsx's "Mentions" tab:
@@ -87,4 +92,15 @@ export async function cancelSentInvitation(projectId, email) {
   }
   if (!response.ok || !json.ok) throw new Error(json.error || 'The request failed.');
   return json.data;
+}
+
+// GET /api/dashboard/notifications — the header bell's aggregated feed
+// ({ items, unseenCount }); see server GET /notifications.
+export function fetchNotifications() {
+  return api('/notifications');
+}
+
+// POST /api/dashboard/notifications/seen — mark everything read.
+export function markNotificationsSeen() {
+  return api('/notifications/seen', { method: 'POST' });
 }

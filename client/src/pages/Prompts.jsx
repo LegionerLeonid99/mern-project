@@ -12,8 +12,10 @@ import { useEffect, useState } from 'react';
 import PromptCard from '../components/PromptCard';
 import PromptDialog from '../components/PromptDialog';
 import PromptFilterBar from '../components/PromptFilterBar';
+import ConfirmNameDialog from '../components/ConfirmNameDialog';
 import { api } from '../api/projects';
 import { loadAllPrompts } from '../api/prompts';
+import { deleteTaskPromptRecord } from '../api/tasks';
 import { getSession } from '../api/auth';
 import useCopy from '../utils/useCopy';
 import { usePreferences } from '../utils/preferences';
@@ -70,6 +72,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
   const [sortBy, setSortBy] = useState('date');
   const [sortDir, setSortDir] = useState('desc');
   const [viewingId, setViewingId] = useState(null); // the record shown in the popup
+  const [deleting, setDeleting] = useState(null); // the prompt the delete popup is open for
   const [notice, copy] = useCopy();
   const [prefs] = usePreferences(); // fixed or fluid page width, like the Tasks pages
 
@@ -91,6 +94,15 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
       });
     return () => controller.abort();
   }, [canLoad, isAll, projectId]);
+
+  // Deletes one prompt with Fontaine's route (the server checks again that this person may). It throws on
+  // failure, so the confirm popup can show the message. Then the list is loaded again, so the numbers stay right.
+  const deletePrompt = async () => {
+    await deleteTaskPromptRecord(deleting.projectId, deleting.taskId, deleting.recordId);
+    setData(await (isAll ? loadAllPrompts() : api(`/${projectId}/prompts`)));
+    setDeleting(null);
+    window.dispatchEvent(new Event('taskschange'));
+  };
 
   // Sets one filter. An empty value takes that filter off again.
   const changeFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
@@ -230,7 +242,7 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
               <ul aria-label="Prompts" className="m-0 grid list-none gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
                 {visible.map((prompt) => (
                   <li key={prompt.entryId} className="flex min-w-0">
-                    <PromptCard prompt={prompt} showProject={isAll} onCopy={copy} onView={setViewingId} />
+                    <PromptCard prompt={prompt} showProject={isAll} onCopy={copy} onView={setViewingId} onDelete={setDeleting} />
                   </li>
                 ))}
               </ul>
@@ -238,7 +250,28 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
           </div>
         </div>
 
-        {viewing && <PromptDialog prompt={viewing} showProject={isAll} onClose={() => setViewingId(null)} />}
+        {deleting && (
+          <ConfirmNameDialog
+            title="Delete this prompt?"
+            message={`"${deleting.title}" will be removed from the prompt library and from the task it was saved on. This cannot be undone.`}
+            phrase="delete"
+            confirmLabel="Delete prompt"
+            danger
+            onConfirm={deletePrompt}
+            onClose={() => setDeleting(null)}
+          />
+        )}
+        {viewing && (
+          <PromptDialog
+            prompt={viewing}
+            showProject={isAll}
+            onClose={() => setViewingId(null)}
+            onDelete={(prompt) => {
+              setViewingId(null);
+              setDeleting(prompt);
+            }}
+          />
+        )}
       </section>
     </div>
   );

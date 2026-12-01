@@ -104,11 +104,53 @@ const ROLE_PERMISSIONS = {
   observer: READ_PERMISSIONS,
 };
 
+// Which Activity Log entry kinds ('task' vs 'membership' — see
+// dashboardRoutes.js's GET /activity, kind is derived from verb) each
+// project role is allowed to see in the Recent Activity feed.
+//
+// Owner and Project Manager see everything. Contributor roles (member,
+// senior/junior developer, designer, tester, etc.) also see everything —
+// same as today — since restricting their own feed would hide activity on
+// tasks they can already see and act on via the board. Observers are the
+// one tier actually narrowed: they can view the project and its tasks
+// (READ_PERMISSIONS) but not act on them, so their feed is limited to
+// membership events (who joined/left) rather than every task move.
+const ALL_ACTIVITY_KINDS = ['task', 'membership'];
+const MEMBERSHIP_ONLY = ['membership'];
+
+const ACTIVITY_VISIBILITY = {
+  owner: ALL_ACTIVITY_KINDS,
+  'project manager': ALL_ACTIVITY_KINDS,
+
+  member: ALL_ACTIVITY_KINDS,
+  'senior developer': ALL_ACTIVITY_KINDS,
+  'junior developer': ALL_ACTIVITY_KINDS,
+  designer: ALL_ACTIVITY_KINDS,
+  'ui designer': ALL_ACTIVITY_KINDS,
+  tester: ALL_ACTIVITY_KINDS,
+  developer: ALL_ACTIVITY_KINDS, // deprecated alias, see ROLE_PERMISSIONS above
+
+  observer: MEMBERSHIP_ONLY,
+};
+
 // Standardise role names before checking permissions.
 function normaliseRole(role) {
   if (typeof role !== 'string') return '';
 
   return role.trim().toLowerCase();
+}
+
+// Which Activity Log entry kinds a role may see (see ACTIVITY_VISIBILITY
+// above). An unrecognised role gets the most restrictive view, matching
+// hasPermission()'s deny-by-default stance on unknown roles.
+function getActivityVisibility(role) {
+  const normalisedRole = normaliseRole(role);
+
+  if (!Object.hasOwn(ACTIVITY_VISIBILITY, normalisedRole)) {
+    return MEMBERSHIP_ONLY;
+  }
+
+  return ACTIVITY_VISIBILITY[normalisedRole];
 }
 
 // Check whether a role has a specific permission.
@@ -168,11 +210,6 @@ module.exports = {
   hasPermission,
   getPermissions,
   requirePermission,
-};
-
-module.exports = {
-  hasPermission,
-  getPermissions,
-  requirePermission,
+  getActivityVisibility,
   ROLE_PERMISSIONS,
 };

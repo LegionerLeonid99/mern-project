@@ -4,7 +4,10 @@ import { getSession } from "../api/auth";
 
 // "#tasksitems?mine=1" (the dashboard's "My tasks" stat card or project sidebar
 // "My Tasks") pre-applies an Assignee filter token for the signed-in user;
-// "&project=<name>" pre-applies a Project filter token for the active project.
+// "&project=<name>" pre-applies a Project filter token for the active project;
+// "&hasContext=1" (the AI Context panel's "View all" link) pre-applies an
+// "AI context" = "Logged" token, so that link lands on only the tasks that
+// actually have a prompt logged, not every one of the user's open tasks.
 // Without those query params, no tokens are pre-applied ("Tasks" view).
 function buildDefaultTokens() {
     const hash = window.location.hash || "";
@@ -20,6 +23,9 @@ function buildDefaultTokens() {
     const projectName = params.get("project");
     if (projectName) {
         tokens.push({ id: "project-filter", key: "Project", op: "=", value: projectName, initials: null });
+    }
+    if (params.get("hasContext") === "1") {
+        tokens.push({ id: "ai-context-logged", key: "AI context", op: "=", value: "Logged", initials: null });
     }
     return tokens;
 }

@@ -24,6 +24,8 @@ export const DEFAULT_PREFERENCES = {
   mobileShortcuts: false,
   largeTapTargets: false,
   mobileTextScale: 'default',
+  viceUnlocked: false,
+  viceReward: null,
 };
 
 export const DEFAULT_PROFILE = {
@@ -39,19 +41,40 @@ export const DEFAULT_PROFILE = {
   picture: '',
 };
 
-const VALID_THEMES = new Set(['light', 'dark', 'system']);
+const VALID_THEMES = new Set(['light', 'dark', 'system', 'vice']);
 const VALID_CONTRAST = new Set(['standard', 'high-contrast', 'colorblind-safe']);
 const VALID_LANDING = new Set(['home', 'kanban', 'projects', 'tasksitems']);
 const VALID_WIDTH = new Set(['fixed', 'fluid']);
 const VALID_DENSITY = new Set(['comfortable', 'compact']);
 const VALID_MOBILE_TEXT = new Set(['default', 'large']);
 
+export function isDarkLikeTheme(effectiveTheme) {
+  return effectiveTheme === 'dark' || effectiveTheme === 'vice';
+}
+
 export function resolveEffectiveTheme(themePref) {
+  if (themePref === 'vice') return 'vice';
   if (themePref === 'light' || themePref === 'dark') return themePref;
   if (typeof window !== 'undefined' && window.matchMedia) {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
   return 'light';
+}
+
+function sanitizeViceReward(rawReward) {
+  if (!rawReward || typeof rawReward !== 'object' || typeof rawReward.rewardTitle !== 'string') {
+    return null;
+  }
+  return {
+    code: typeof rawReward.code === 'string' ? rawReward.code : 'GTA',
+    rewardTitle: rawReward.rewardTitle,
+    rewardDescription: typeof rawReward.rewardDescription === 'string' ? rawReward.rewardDescription : '',
+    themeUnlock: typeof rawReward.themeUnlock === 'string' ? rawReward.themeUnlock : 'vice-mode',
+    perks: Array.isArray(rawReward.perks)
+      ? rawReward.perks.filter((item) => typeof item === 'string')
+      : [],
+    redeemedAt: rawReward.redeemedAt || null,
+  };
 }
 
 function sanitizePreferences(raw) {
@@ -74,6 +97,12 @@ function sanitizePreferences(raw) {
   if (typeof raw.mobileShortcuts === 'boolean') base.mobileShortcuts = raw.mobileShortcuts;
   if (typeof raw.largeTapTargets === 'boolean') base.largeTapTargets = raw.largeTapTargets;
   if (VALID_MOBILE_TEXT.has(raw.mobileTextScale)) base.mobileTextScale = raw.mobileTextScale;
+
+  base.viceUnlocked = Boolean(raw.viceUnlocked);
+  base.viceReward = base.viceUnlocked ? sanitizeViceReward(raw.viceReward) : null;
+  if (base.theme === 'vice' && !base.viceUnlocked) {
+    base.theme = DEFAULT_PREFERENCES.theme;
+  }
 
   return base;
 }
@@ -133,7 +162,12 @@ export function savePreferences(partial) {
 }
 
 export function resetPreferences() {
-  const next = { ...DEFAULT_PREFERENCES };
+  const current = getPreferences();
+  const next = {
+    ...DEFAULT_PREFERENCES,
+    viceUnlocked: Boolean(current.viceUnlocked),
+    viceReward: current.viceUnlocked ? current.viceReward : null,
+  };
   try {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next));
   } catch {
@@ -153,7 +187,9 @@ export function getSessionIdentity() {
     const user = getSession()?.user;
     if (!user || typeof user.name !== 'string' || !user.name.trim()) return null;
     const email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
-    const handle = email ? email.split('@')[0].trim() : '';
+    const sessionHandle =
+      typeof user.handle === 'string' ? user.handle.trim().replace(/^@+/, '') : '';
+    const handle = sessionHandle || (email ? email.split('@')[0].trim() : '');
     return {
       id: user.id || user._id || '',
       name: user.name.trim(),

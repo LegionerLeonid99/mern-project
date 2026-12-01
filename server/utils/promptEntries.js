@@ -24,6 +24,7 @@ function taskFields(task) {
 }
 
 // One entry per saved record. A task contributes one context-only entry only when it has no records.
+// authorId is kept so the routes can work out who may delete the record (its author or the project owner).
 function buildPromptEntries(tasks, records = []) {
   const tasksById = new Map(tasks.map((task) => [String(task._id), task]));
   const entries = [];
@@ -42,6 +43,7 @@ function buildPromptEntries(tasks, records = []) {
       tool: record.tool || null,
       outcome: record.outcome || null,
       note: record.note || '',
+      authorId: record.authorId || null,
       authorName: record.authorName || 'Unknown author',
       savedAt: record.createdAt || record.updatedAt || null,
     });

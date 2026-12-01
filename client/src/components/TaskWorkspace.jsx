@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { authHeaders } from "../api/auth";
 import { usePreferences } from "../utils/preferences";
 import { hasLoggedContext } from "../utils/kanban.js";
+import { notify } from "../utils/toasts.js";
+import { openTaskOnBoard } from "../utils/taskLinks";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -65,6 +67,10 @@ function buildFilterOptions(projectNames) {
         { id: "due-week", group: "Due", key: "Due", op: "=", value: "Due this week", initials: null },
         { id: "due-overdue", group: "Due", key: "Due", op: "=", value: "Overdue", initials: null },
         { id: "due-upcoming", group: "Due", key: "Due", op: "=", value: "Due & overdue", initials: null },
+        // Filters on mapDbTask's hasContext flag (a logged AI-prompt context),
+        // so this list doubles as a manual coverage filter, not just a deep-link target.
+        { id: "ai-context-logged", group: "AI context", key: "AI context", op: "=", value: "Logged", initials: null },
+        { id: "ai-context-not-logged", group: "AI context", key: "AI context", op: "=", value: "Not logged", initials: null },
     ];
 }
 
@@ -112,6 +118,10 @@ function matchesToken(task, token, todayIso, weekEndIso) {
         if (token.value === "Due & overdue") {
             return dueStatus === "overdue" || dueStatus === "due-today" || dueStatus === "due-week";
         }
+    }
+    if (token.key === "AI context") {
+        if (token.value === "Logged") return task.hasContext === true;
+        if (token.value === "Not logged") return task.hasContext !== true;
     }
     return true;
 }
@@ -505,12 +515,14 @@ function TaskWorkspace({
                     throw new Error(json.error || "Could not update task status.");
                 }
                 setStatusMessage(`${target.key} marked ${nextStatus}.`);
+                notify(`${target.key} marked ${nextStatus}.`);
                 window.dispatchEvent(new Event("taskschange"));
             } catch (err) {
                 setDbTasks((prev) =>
                     prev.map((task) => (task.id === taskId ? target : task))
                 );
                 setStatusMessage(err.message || "Failed to update task status.");
+                notify(err.message || "Failed to update task status.", "error");
             }
             return;
         }
@@ -564,10 +576,12 @@ function TaskWorkspace({
             setCreateFormOpen(false);
             setActiveTab("open");
             setStatusMessage(`Created #${mapped.key} in ${selectedCreateProject}.`);
+            notify(`Created #${mapped.key} in ${selectedCreateProject}.`);
             window.dispatchEvent(new Event("taskschange"));
             return;
         } catch (err) {
             setStatusMessage(err.message || "Could not create work item. Nothing was saved.");
+            notify(err.message || "Could not create work item. Nothing was saved.", "error");
         }
     };
 
@@ -1027,7 +1041,7 @@ function TaskWorkspace({
                                         aria-label="Add filter token"
                                         className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
-                                        {["Assignee", "Project", "Priority", "Due"].map((group) => (
+                                        {["Assignee", "Project", "Priority", "Due", "AI context"].map((group) => (
                                             <div key={group} className="border-b border-[var(--border)] py-1 last:border-b-0">
                                                 <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                                     {group}
@@ -1176,18 +1190,40 @@ function TaskWorkspace({
                                                                 )}
                                                             </span>
 
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setExpandedTaskId((id) => (id === task.id ? null : task.id))}
-                                                                aria-expanded={isExpanded}
-                                                                className={`min-h-7 rounded-sm text-left text-sm font-semibold transition-colors hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                                                                    isClosed
-                                                                        ? "text-[var(--text)] line-through decoration-[var(--border-strong)]"
-                                                                        : "text-[var(--text-h)]"
-                                                                }`}
-                                                            >
-                                                                {task.title}
-                                                            </button>
+                                                            {task.projectId ? (
+                                                                <a
+                                                                    href="#kanban"
+                                                                    onClick={(e) => {
+                                                                        e.preventDefault();
+                                                                        openTaskOnBoard({
+                                                                            id: task.dbId || task.id,
+                                                                            projectId: task.projectId,
+                                                                            projectName: task.project,
+                                                                        });
+                                                                    }}
+                                                                    aria-label={`Open ${task.title} on the Kanban board`}
+                                                                    className={`inline-flex min-h-7 items-center rounded-sm text-left text-sm font-semibold transition-colors hover:text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                                                        isClosed
+                                                                            ? "text-[var(--text)] line-through decoration-[var(--border-strong)]"
+                                                                            : "text-[var(--text-h)]"
+                                                                    }`}
+                                                                >
+                                                                    {task.title}
+                                                                </a>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setExpandedTaskId((id) => (id === task.id ? null : task.id))}
+                                                                    aria-expanded={isExpanded}
+                                                                    className={`min-h-7 rounded-sm text-left text-sm font-semibold transition-colors hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                                                        isClosed
+                                                                            ? "text-[var(--text)] line-through decoration-[var(--border-strong)]"
+                                                                            : "text-[var(--text-h)]"
+                                                                    }`}
+                                                                >
+                                                                    {task.title}
+                                                                </button>
+                                                            )}
                                                         </div>
 
                                                         <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text)] tabular-nums">

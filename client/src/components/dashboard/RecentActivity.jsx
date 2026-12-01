@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useId, useState, useRef } from 'react';
 import { DASHBOARD_COLORS } from './dashboardColors';
 import { fetchRecentActivity } from '../../api/dashboard';
 import { activityPhrase, activityMeta } from '../../utils/activityFeed';
@@ -20,6 +20,13 @@ import { ClockIcon } from './dashboardIcons';
  * page). Capped at MAX_ROWS rows per scope — paging past that belongs
  * behind "All activity", not in a card that grows.
  *
+ * Refreshes on taskschange/projectschange (same-tab mutations) AND on a
+ * POLL_INTERVAL_MS timer — this app has no websocket/push layer, so an
+ * activity entry created by someone else's browser session (a different
+ * account, or the same account in another tab) would otherwise never
+ * reach an already-open dashboard until it's manually reloaded. The
+ * timer is this card's only way to notice that kind of change.
+ *
  * Always exactly MAX_ROWS rows' worth of height, whatever is being shown
  * (loading, an error, a full list, fewer real rows than MAX_ROWS, or none
  * at all) and whichever scope is picked ("Everyone" almost always has
@@ -33,6 +40,9 @@ import { ClockIcon } from './dashboardIcons';
  * instead, same as every other truncated row on this dashboard.
  */
 const MAX_ROWS = 5;
+// How often to poll for activity from other sessions/accounts while this
+// card is open — see the "Refreshes on" note above.
+const POLL_INTERVAL_MS = 20000;
 
 const SCOPE_OPTIONS = [
   { value: 'everyone', label: 'Everyone' },
@@ -49,7 +59,10 @@ const SCOPE_OPTIONS = [
  */
 function ActivityScopeDropdown({ scope, onChange }) {
   const [open, setOpen] = useState(false);
+  const listboxId = useId();
   const ref = useRef(null);
+  const triggerRef = useRef(null);
+  const optionRefs = useRef([]);
 
   useEffect(() => {
     function handleClickOutside(e) {
@@ -59,33 +72,103 @@ function ActivityScopeDropdown({ scope, onChange }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const current = SCOPE_OPTIONS.find((o) => o.value === scope);
+  const selectedIndex = Math.max(
+    0,
+    SCOPE_OPTIONS.findIndex((o) => o.value === scope)
+  );
+  const current = SCOPE_OPTIONS[selectedIndex] || SCOPE_OPTIONS[0];
+
+  const openAndFocus = (index = selectedIndex) => {
+    setOpen(true);
+    requestAnimationFrame(() => {
+      optionRefs.current[index]?.focus();
+    });
+  };
+
+  const handleTriggerKeyDown = (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'Down') {
+      event.preventDefault();
+      openAndFocus(selectedIndex);
+    } else if (event.key === 'ArrowUp' || event.key === 'Up') {
+      event.preventDefault();
+      openAndFocus(SCOPE_OPTIONS.length - 1);
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      setOpen(false);
+    }
+  };
+
+  const handleOptionKeyDown = (event, index, opt) => {
+    if (event.key === 'ArrowDown' || event.key === 'Down') {
+      event.preventDefault();
+      optionRefs.current[(index + 1) % SCOPE_OPTIONS.length]?.focus();
+    } else if (event.key === 'ArrowUp' || event.key === 'Up') {
+      event.preventDefault();
+      optionRefs.current[(index - 1 + SCOPE_OPTIONS.length) % SCOPE_OPTIONS.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      optionRefs.current[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      optionRefs.current[SCOPE_OPTIONS.length - 1]?.focus();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onChange(opt.value);
+      setOpen(false);
+      triggerRef.current?.focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    } else if (event.key === 'Tab') {
+      setOpen(false);
+    }
+  };
 
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (open) setOpen(false);
+          else openAndFocus(selectedIndex);
+        }}
+        onKeyDown={handleTriggerKeyDown}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
         aria-label="Filter activity by who"
+        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', borderRadius: 7, padding: '6px 10px', cursor: 'pointer' }}
       >
         {current.label}
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={DASHBOARD_COLORS.accentGreen} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={DASHBOARD_COLORS.accentGreen} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
       </button>
 
       {open && (
         <ul
+          id={listboxId}
           role="listbox"
-          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: '0 4px 12px rgba(0,30,43,0.1)', minWidth: 120 }}
+          aria-label="Activity scope"
+          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: 'var(--shadow)', minWidth: 120 }}
         >
-          {SCOPE_OPTIONS.map((opt) => (
+          {SCOPE_OPTIONS.map((opt, index) => (
             <li
               key={opt.value}
+              ref={(el) => {
+                optionRefs.current[index] = el;
+              }}
               role="option"
+              tabIndex={opt.value === scope ? 0 : -1}
               aria-selected={opt.value === scope}
-              onClick={() => { onChange(opt.value); setOpen(false); }}
+              onClick={() => {
+                onChange(opt.value);
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
+              onKeyDown={(event) => handleOptionKeyDown(event, index, opt)}
+              className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
               style={{
                 fontSize: 12.5,
                 fontWeight: 600,
@@ -127,9 +210,11 @@ export default function RecentActivity({ onSeeAllClick }) {
     load();
     window.addEventListener('taskschange', load);
     window.addEventListener('projectschange', load);
+    const pollId = window.setInterval(load, POLL_INTERVAL_MS);
     return () => {
       window.removeEventListener('taskschange', load);
       window.removeEventListener('projectschange', load);
+      window.clearInterval(pollId);
     };
   }, [load]);
 

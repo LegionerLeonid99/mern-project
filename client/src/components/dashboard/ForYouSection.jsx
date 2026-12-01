@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import TaskRow from './TaskRow';
 import { CheckListIcon, MessageIcon, ClockIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
 import { authHeaders, getSession } from '../../api/auth';
 import { getRecentViews } from '../../utils/recentViews';
 import { fetchMentions } from '../../api/dashboard';
+import { getSeenAssignedTaskIds, seedAssignedTaskBaseline, markAssignedTaskOpened } from '../../utils/assignedTaskAlerts';
+import { getOpenedMentionIds, seedMentionOpenedBaseline, markMentionOpened } from '../../utils/mentionAlerts';
 
 // Same base URL rules as StatCardsRow.jsx / api/tasks.js.
 const API_BASE = (
@@ -17,7 +19,7 @@ const API_BASE = (
 // exactly rather than reusing the flat hex tokens — these are
 // deliberately translucent so they sit correctly over the white card.
 const GREEN_BG = 'var(--accent-bg)';
-const BLUE_BG = 'rgba(51,79,215,0.1)';
+const BLUE_BG = 'light-dark(rgba(51,79,215,0.1), rgba(139,180,255,0.16))';
 const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 
 // Caps how many rows each tab shows at once, and also the row-count every
@@ -25,6 +27,19 @@ const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 // across tabs and load states.
 const MAX_ASSIGNED_ROWS = 4;
 const MAX_ROWS = 4;
+// Mentions are fetched well past what's actually rendered (MAX_ROWS) so the
+// unread-count badge on the "Mentions" tab reflects every unopened mention,
+// not just whichever ones happen to fit in the 4 displayed rows — matches
+// MentionToastWatcher.jsx's own fetch size.
+const MAX_MENTIONS_FETCH = 50;
+
+// Same reasoning as RecentActivity.jsx's own POLL_INTERVAL_MS: this app
+// has no websocket/push layer, so a task assigned (or a comment posted)
+// from a different browser session never reaches an already-open
+// dashboard via taskschange/commentschange — those only fire in the tab
+// that made the change. This timer is what notices it without a manual
+// reload.
+const POLL_INTERVAL_MS = 20000;
 
 // Height of one real TaskRow (34px icon + 14px padding top/bottom) — used
 // to size the empty-state block below so it fills the same space as
@@ -86,8 +101,11 @@ function initialsFor(name) {
  *
  * "Assigned to me" is real data: GET /api/tasks (same endpoint
  * StatCardsRow.jsx uses) filtered to tasks whose assigneeUserId matches
- * the signed-in user's email and that aren't done yet, sorted so overdue
- * and due-soon tasks surface first. "Recently viewed" is also real now
+ * the signed-in user's email and that aren't done yet, across every
+ * project, showing the 4 most recently assigned (sorted by
+ * updatedAt/createdAt descending — there's no dedicated "assigned at"
+ * field — not by due-date urgency, which only drives each row's icon
+ * colour). "Recently viewed" is also real now
  * (see loadRecentViews below). "Mentions" is real too: GET
  * /api/dashboard/mentions (see loadMentions below) returns every task
  * comment, across the signed-in user's own projects, whose @-mention
@@ -160,30 +178,102 @@ export default function ForYouSection() {
   // matches the team's decision to skip Context API since plain
   // useState already covers this app's needs.
   const [activeTab, setActiveTab] = useState('assigned');
+  const tabListId = useId();
+  const tabRefs = useRef([]);
   const [assignedStatus, setAssignedStatus] = useState('loading'); // loading | ready | error
   const [assignedTasks, setAssignedTasks] = useState([]);
+  // Count of currently-assigned tasks not yet opened — badges the
+  // "Assigned to me" tab label (green). Separate from assignedTasks.length
+  // since that's capped at MAX_ASSIGNED_ROWS; this counts the full list.
+  const [assignedNewCount, setAssignedNewCount] = useState(0);
   const [mentionsStatus, setMentionsStatus] = useState('loading'); // loading | ready | error
   const [mentionRows, setMentionRows] = useState([]);
+  // Same idea as assignedNewCount, but for the "Mentions" tab (blue).
+  const [mentionsNewCount, setMentionsNewCount] = useState(0);
   const [recentViews, setRecentViews] = useState(() => buildRecentViewRows());
 
+  // "New task assigned" indicator (see utils/assignedTaskAlerts.js).
+  //
+  // The acknowledged-ids baseline is read fresh on every loadAssigned()
+  // call (not seeded once and frozen for the whole mount) but — unlike an
+  // earlier version of this — is NOT bulk-rewritten with this load's own
+  // ids afterward. That earlier version re-wrote the full current list as
+  // "seen" on every single load, which meant a task's "New" pill cleared
+  // itself on the very next 20s poll whether or not anyone had actually
+  // opened it — not what "new until you open it" means. Now the stored
+  // baseline only grows two ways: once, as a first-ever-visit seed (see
+  // seedAssignedTaskBaseline, below) so nothing that predates this check
+  // shows as new; or one id at a time, via markAssignedTaskOpened, fired
+  // from TaskRow's onOpen the moment that specific task is actually
+  // clicked into. undefined just means "nothing loaded yet in this mount".
+  const seenIdsRef = useRef(undefined);
+  // Which account seenIdsRef.current actually belongs to. Needed because
+  // switching accounts via the Header's "Switch user" feature doesn't
+  // remount this component or reset its refs — without this check, the
+  // in-memory cache from whichever account loaded last would get reused
+  // for a DIFFERENT account's tasks the moment you switch back, even
+  // though the on-disk localStorage baseline is correctly scoped per
+  // account (see assignedTaskAlerts.js). Switching accounts and switching
+  // straight back inside the same page session reproduced exactly this:
+  // the cache never invalidated, so the returning account's tasks got
+  // compared against the OTHER account's id set and all read as "new".
+  const seenIdsEmailRef = useRef(undefined);
+  // Guards against two loadAssigned() calls overlapping in flight — e.g.
+  // StrictMode's dev-only mount→unmount→remount double-invoke starts two
+  // fetches back to back, or a taskschange event fires right next to a
+  // POLL_INTERVAL_MS tick. Without this, whichever call resolves FIRST
+  // still runs its "mark seen" write (seenIdsRef.current = ...;
+  // markAssignedTasksSeen(ids)) immediately, including for a task that
+  // was genuinely brand new in that response — so by the time the other,
+  // more current call resolves and computes its own isNew, that task
+  // already reads as "seen" and its badge never gets to show at all.
+  // Each call stamps its own sequence number and only the call matching
+  // the latest one issued is allowed to update state or persist anything.
+  const requestSeqRef = useRef(0);
+
   const loadAssigned = useCallback(() => {
+    const seq = ++requestSeqRef.current;
     fetch(`${API_BASE}/api/tasks`, { headers: authHeaders() })
       .then((res) => res.json())
       .then((json) => {
+        if (seq !== requestSeqRef.current) return; // superseded by a newer call
         if (!json.ok) throw new Error(json.error || 'Failed to load tasks');
         const email = getSession()?.user?.email || 'demo@example.com';
         const avatarInitials = initialsFor(getSession()?.user?.name);
-        const mine = (json.data?.tasks || [])
+        const filteredSorted = (json.data?.tasks || [])
           .filter((t) => t.assigneeUserId === email && t.status !== 'done')
           .map((t) => ({ ...t, due: dueStatusFor(t.dueDate) }))
+          // Latest-assigned first, across every project — not ranked by
+          // urgency. There's no dedicated "assigned at" timestamp on a
+          // task, so updatedAt (falling back to createdAt) stands in for
+          // it; due-urgency still drives each row's own icon colour, just
+          // not the ordering.
           .sort((a, b) => {
-            if (a.due.urgent !== b.due.urgent) return a.due.urgent ? -1 : 1;
-            if (!a.dueDate) return b.dueDate ? 1 : 0;
-            if (!b.dueDate) return -1;
-            return a.dueDate.localeCompare(b.dueDate);
-          })
-          .slice(0, MAX_ASSIGNED_ROWS)
-          .map((t) => ({
+            const aTime = new Date(a.updatedAt || a.createdAt || 0).getTime();
+            const bTime = new Date(b.updatedAt || b.createdAt || 0).getTime();
+            return bTime - aTime;
+          });
+        const ids = filteredSorted.map((t) => t.id);
+        // The in-memory cache only counts if it was built for THIS same
+        // account — see seenIdsEmailRef's comment above. A different
+        // (or not-yet-known) account falls through to this account's own
+        // localStorage baseline instead of the stale cached one.
+        const cachedBaseline = seenIdsEmailRef.current === email ? seenIdsRef.current : undefined;
+        const storedBaseline = cachedBaseline ?? getSeenAssignedTaskIds(email);
+        // A true first-ever visit (nothing stored, no in-memory cache
+        // either): seed the baseline with this fetch's own ids rather
+        // than flagging every currently-assigned task "new" before
+        // there's been any chance to see it. This is the ONE time the
+        // stored baseline gets bulk-written — every other acknowledgment
+        // happens one task at a time, via markAssignedTaskOpened below.
+        let baseline = storedBaseline;
+        if (!baseline) {
+          baseline = new Set(ids);
+          seedAssignedTaskBaseline(ids, email);
+        }
+        const mine = filteredSorted.slice(0, MAX_ASSIGNED_ROWS).map((t) => {
+          const isNew = !baseline.has(t.id);
+          return {
             icon: CheckListIcon,
             iconBg: t.due.urgent ? GREEN_BG : NEUTRAL_BG,
             iconColor: t.due.urgent ? DASHBOARD_COLORS.accentGreen : DASHBOARD_COLORS.textMuted,
@@ -194,63 +284,141 @@ export default function ForYouSection() {
             dueStatusColor: t.due.color,
             timestamp: timeAgo(t.updatedAt || t.createdAt),
             avatarInitials,
+            isNew,
             // taskId + projectId let TaskRow link straight to this task on
             // the Kanban board instead of the generic #tasksitems page.
             taskId: t.id,
             projectId: t.projectId,
-            ariaLabel: `${t.title}, Task in ${t.projectName}, ${t.due.label}, opens that task on the Kanban board`,
-          }));
+            ariaLabel: `${isNew ? 'New: ' : ''}${t.title}, Task in ${t.projectName}, ${t.due.label}, opens that task on the Kanban board`,
+            // Fires the moment this row is actually clicked (see
+            // TaskRow.jsx): persists the acknowledgment so the pill stays
+            // cleared on future loads, and clears it immediately here
+            // too rather than waiting on the next poll.
+            onOpen: () => {
+              markAssignedTaskOpened(t.id, email);
+              seenIdsRef.current?.add(t.id);
+              setAssignedTasks((prev) =>
+                prev.map((row) =>
+                  row.taskId === t.id ? { ...row, isNew: false, ariaLabel: row.ariaLabel.replace(/^New: /, '') } : row,
+                ),
+              );
+              if (isNew) setAssignedNewCount((count) => Math.max(0, count - 1));
+            },
+          };
+        });
         setAssignedTasks(mine);
         setAssignedStatus('ready');
+        // Full-list count (not just the MAX_ASSIGNED_ROWS slice rendered)
+        // of tasks still not acknowledged, for the tab's badge.
+        setAssignedNewCount(ids.filter((id) => !baseline.has(id)).length);
+        seenIdsRef.current = baseline;
+        seenIdsEmailRef.current = email;
       })
-      .catch(() => setAssignedStatus('error'));
+      .catch(() => {
+        if (seq !== requestSeqRef.current) return; // superseded by a newer call
+        setAssignedStatus('error');
+      });
   }, []);
 
   useEffect(() => {
     loadAssigned();
     window.addEventListener('taskschange', loadAssigned);
     window.addEventListener('projectschange', loadAssigned);
+    const pollId = window.setInterval(loadAssigned, POLL_INTERVAL_MS);
     return () => {
       window.removeEventListener('taskschange', loadAssigned);
       window.removeEventListener('projectschange', loadAssigned);
+      window.clearInterval(pollId);
     };
   }, [loadAssigned]);
 
+  // Mirrors loadAssigned's seenIdsRef/seenIdsEmailRef/requestSeqRef pattern
+  // for the same reasons (account-switch cache invalidation, discarding a
+  // superseded in-flight poll) — see those refs' comments above.
+  const mentionOpenedRef = useRef(undefined);
+  const mentionOpenedEmailRef = useRef(undefined);
+  const mentionsRequestSeqRef = useRef(0);
+
   const loadMentions = useCallback(() => {
-    fetchMentions(MAX_ROWS)
+    const seq = ++mentionsRequestSeqRef.current;
+    const email = getSession()?.user?.email || 'demo@example.com';
+    fetchMentions(MAX_MENTIONS_FETCH)
       .then((entries) => {
+        if (seq !== mentionsRequestSeqRef.current) return; // superseded by a newer call
+
+        const cachedBaseline = mentionOpenedEmailRef.current === email ? mentionOpenedRef.current : undefined;
+        const storedBaseline = cachedBaseline ?? getOpenedMentionIds(email);
+        const ids = entries.map((entry) => entry.id);
+        // Same first-ever-visit seed as loadAssigned — see its comment
+        // for why this is the one bulk write, everything else is one id
+        // at a time via markMentionOpened (TaskRow's onOpen, below).
+        let baseline = storedBaseline;
+        if (!baseline) {
+          baseline = new Set(ids);
+          seedMentionOpenedBaseline(ids, email);
+        }
+
         setMentionRows(
-          entries.slice(0, MAX_ROWS).map((entry) => ({
-            icon: MessageIcon,
-            iconBg: BLUE_BG,
-            iconColor: DASHBOARD_COLORS.accentBluePurpleMention,
-            title: `${entry.authorName} mentioned you in "${entry.taskTitle}"`,
-            metaLabel: 'Mention',
-            metaProject: entry.projectName,
-            timestamp: timeAgo(entry.createdAt),
-            avatarInitials: initialsFor(entry.authorName),
-            // taskId + projectId link straight to that task on the Kanban
-            // board (same as "Assigned to me"'s real rows); commentId
-            // additionally scrolls to and highlights the exact comment
-            // that mentioned this user (see utils/taskLinks.js).
-            taskId: entry.taskId,
-            projectId: entry.projectId,
-            commentId: entry.id,
-            ariaLabel: `${entry.authorName} mentioned you in ${entry.taskTitle}, ${entry.projectName}, opens that comment on the Kanban board`,
-          })),
+          entries.slice(0, MAX_ROWS).map((entry) => {
+            const isNew = !baseline.has(entry.id);
+            return {
+              icon: MessageIcon,
+              iconBg: BLUE_BG,
+              iconColor: DASHBOARD_COLORS.accentBluePurpleMention,
+              title: `${entry.authorName} mentioned you in "${entry.taskTitle}"`,
+              metaLabel: 'Mention',
+              metaProject: entry.projectName,
+              timestamp: timeAgo(entry.createdAt),
+              avatarInitials: initialsFor(entry.authorName),
+              isNew,
+              // taskId + projectId link straight to that task on the Kanban
+              // board (same as "Assigned to me"'s real rows); commentId
+              // additionally scrolls to and highlights the exact comment
+              // that mentioned this user (see utils/taskLinks.js).
+              taskId: entry.taskId,
+              projectId: entry.projectId,
+              commentId: entry.id,
+              ariaLabel: `${isNew ? 'New: ' : ''}${entry.authorName} mentioned you in ${entry.taskTitle}, ${entry.projectName}, opens that comment on the Kanban board`,
+              // Fires the moment this row is actually clicked: persists
+              // the acknowledgment and clears the pill immediately rather
+              // than waiting on the next poll.
+              onOpen: () => {
+                markMentionOpened(entry.id, email);
+                mentionOpenedRef.current?.add(entry.id);
+                setMentionRows((prev) =>
+                  prev.map((row) =>
+                    row.commentId === entry.id ? { ...row, isNew: false, ariaLabel: row.ariaLabel.replace(/^New: /, '') } : row,
+                  ),
+                );
+                if (isNew) setMentionsNewCount((count) => Math.max(0, count - 1));
+              },
+            };
+          }),
         );
         setMentionsStatus('ready');
+        setMentionsNewCount(ids.filter((id) => !baseline.has(id)).length);
+        mentionOpenedRef.current = baseline;
+        mentionOpenedEmailRef.current = email;
       })
-      .catch(() => setMentionsStatus('error'));
+      .catch(() => {
+        if (seq !== mentionsRequestSeqRef.current) return;
+        setMentionsStatus('error');
+      });
   }, []);
 
   useEffect(() => {
     loadMentions();
     // 'commentschange' fires whenever a comment is posted or edited
     // anywhere (see TaskModal.jsx's TaskComments) — a new @-mention
-    // should show up here without waiting on a page reload.
+    // should show up here without waiting on a page reload, as long as
+    // the comment was posted in this same tab; the poll below catches
+    // one posted from a different session.
     window.addEventListener('commentschange', loadMentions);
-    return () => window.removeEventListener('commentschange', loadMentions);
+    const pollId = window.setInterval(loadMentions, POLL_INTERVAL_MS);
+    return () => {
+      window.removeEventListener('commentschange', loadMentions);
+      window.clearInterval(pollId);
+    };
   }, [loadMentions]);
 
   useEffect(() => {
@@ -310,23 +478,62 @@ export default function ForYouSection() {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, margin: '20px 0 22px', borderBottom: `1px solid ${DASHBOARD_COLORS.border}` }}>
-        <div style={{ display: 'flex', gap: 28 }}>
-          {TABS.map((tab) => {
+        <div role="tablist" aria-label="For you views" style={{ display: 'flex', gap: 28 }}>
+          {TABS.map((tab, index) => {
             const isActive = activeTab === tab.key;
+            // Unread count next to the tab's own label — green for
+            // "Assigned to me" (matches the card's own accent), blue for
+            // "Mentions" (matches that tab's existing icon colour, see
+            // BLUE_BG/accentBluePurpleMention above). Counts clear one at
+            // a time as rows are actually opened (TaskRow's onOpen), not
+            // on the next poll — see loadAssigned/loadMentions.
+            const badgeCount = tab.key === 'assigned' ? assignedNewCount : tab.key === 'mentions' ? mentionsNewCount : 0;
+            const badgeColor = tab.key === 'mentions' ? DASHBOARD_COLORS.accentBluePurpleMention : DASHBOARD_COLORS.accentGreen;
+            const badgeBg = tab.key === 'mentions' ? BLUE_BG : 'var(--accent-bg)';
             return (
               <button
                 key={tab.key}
+                ref={(el) => {
+                  tabRefs.current[index] = el;
+                }}
+                id={`${tabListId}-tab-${tab.key}`}
                 type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`${tabListId}-panel`}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => setActiveTab(tab.key)}
-                style={{ fontSize: 13, fontWeight: 600, padding: '0 0 10px', marginBottom: -1, border: 'none', borderBottom: `2px solid ${isActive ? DASHBOARD_COLORS.accentGreen : 'transparent'}`, background: 'none', cursor: 'pointer', color: isActive ? DASHBOARD_COLORS.textPrimary : DASHBOARD_COLORS.textMuted }}
+                onKeyDown={(event) => {
+                  let nextIndex = -1;
+                  if (event.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length;
+                  else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + TABS.length) % TABS.length;
+                  else if (event.key === 'Home') nextIndex = 0;
+                  else if (event.key === 'End') nextIndex = TABS.length - 1;
+                  if (nextIndex !== -1) {
+                    event.preventDefault();
+                    setActiveTab(TABS[nextIndex].key);
+                    tabRefs.current[nextIndex]?.focus();
+                  }
+                }}
+                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, padding: '0 0 10px', marginBottom: -1, border: 'none', borderBottom: `2px solid ${isActive ? DASHBOARD_COLORS.accentGreen : 'transparent'}`, background: 'none', cursor: 'pointer', color: isActive ? DASHBOARD_COLORS.textPrimary : DASHBOARD_COLORS.textMuted }}
               >
                 {tab.label}
+                {badgeCount > 0 && (
+                  <span
+                    aria-label={`${badgeCount} new`}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 17, height: 17, padding: '0 4px', borderRadius: 999, background: badgeBg, color: badgeColor, fontSize: 10.5, fontWeight: 700 }}
+                  >
+                    {badgeCount > 9 ? '9+' : badgeCount}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       </div>
 
+      <div role="tabpanel" id={`${tabListId}-panel`} aria-labelledby={`${tabListId}-tab-${activeTab}`}>
       {isTrulyEmpty ? (
         // One centered block instead of a blank row — same total height
         // as MAX_ROWS real rows (ROW_HEIGHT * MAX_ROWS, with only
@@ -425,6 +632,7 @@ export default function ForYouSection() {
         })}
       </div>
       )}
+      </div>
     </section>
   );
 }

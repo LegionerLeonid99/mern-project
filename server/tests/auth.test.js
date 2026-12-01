@@ -58,6 +58,8 @@ const {
   consumeExchangeCode,
   buildAuthorizeUrl,
   normalizeOAuthName,
+  normalizeOAuthHandle,
+  normalizeOAuthAvatarUrl,
   fetchProviderProfile,
 } = require('../utils/oauth');
 
@@ -72,7 +74,7 @@ function makeUser(fields) {
  * Valid signup with normal name, email, and password ≥ 8 chars should pass (empty error string).
  */
 test('checkSignupFields: accepts a normal sign-up', () => {
-  const problem = User.checkSignupFields({ name: 'Rhys Meredith', email: 'rhys@cardiff.ac.uk', password: 'supersecret1' });
+  const problem = User.checkSignupFields({ name: 'Rhys Meredith', email: 'rhys@cardiff.ac.uk', handle: 'rhys.m', password: 'Supersecret1!' });
   assert.equal(problem, '');
 });
 
@@ -80,7 +82,7 @@ test('checkSignupFields: accepts a normal sign-up', () => {
  * Name must be at least 2 characters — single letter should fail with name-related error.
  */
 test('checkSignupFields: rejects a one-letter name', () => {
-  const problem = User.checkSignupFields({ name: 'R', email: 'rhys@cardiff.ac.uk', password: 'supersecret1' });
+  const problem = User.checkSignupFields({ name: 'R', email: 'rhys@cardiff.ac.uk', handle: 'rhys.m', password: 'Supersecret1!' });
   assert.match(problem, /name/i);
 });
 
@@ -88,7 +90,7 @@ test('checkSignupFields: rejects a one-letter name', () => {
  * Email must contain @ and a domain — missing @ should fail with email-related error.
  */
 test('checkSignupFields: rejects a missing @ in the email', () => {
-  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff', password: 'supersecret1' });
+  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff', handle: 'rhys.m', password: 'Supersecret1!' });
   assert.match(problem, /email/i);
 });
 
@@ -96,8 +98,51 @@ test('checkSignupFields: rejects a missing @ in the email', () => {
  * Password must be at least 8 characters — 6 chars should fail with password-related error.
  */
 test('checkSignupFields: rejects a short password', () => {
-  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff.ac.uk', password: 'abc123' });
+  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff.ac.uk', handle: 'rhys.m', password: 'Ab1!' });
   assert.match(problem, /password/i);
+});
+
+/**
+ * A username is required at sign-up — missing/empty handle fails with username error.
+ */
+test('checkSignupFields: rejects a missing username', () => {
+  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff.ac.uk', handle: '', password: 'Supersecret1!' });
+  assert.match(problem, /username/i);
+});
+
+/**
+ * Usernames may only contain letters, numbers, dots, underscores, hyphens — spaces and ! fail.
+ */
+test('checkSignupFields: rejects a username with invalid characters', () => {
+  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff.ac.uk', handle: 'bad name!', password: 'Supersecret1!' });
+  assert.match(problem, /username/i);
+});
+
+/**
+ * Password must include a capital letter — all-lowercase fails with capital-letter error.
+ */
+test('checkSignupFields: rejects a password without a capital letter', () => {
+  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff.ac.uk', handle: 'rhys.m', password: 'supersecret1!' });
+  assert.match(problem, /capital/i);
+});
+
+/**
+ * Password must include a symbol — letters and digits only fails with symbol error.
+ */
+test('checkSignupFields: rejects a password without a symbol', () => {
+  const problem = User.checkSignupFields({ name: 'Rhys', email: 'rhys@cardiff.ac.uk', handle: 'rhys.m', password: 'Supersecret1' });
+  assert.match(problem, /symbol/i);
+});
+
+/**
+ * checkPasswordStrength: 8+ chars with one capital and one symbol passes;
+ * each rule fails independently with its own message.
+ */
+test('checkPasswordStrength: enforces length, capital letter, and symbol', () => {
+  assert.equal(User.checkPasswordStrength('Sup3rSecret!'), '');
+  assert.match(User.checkPasswordStrength('Sh1rt!'), /8 characters/i);
+  assert.match(User.checkPasswordStrength('lowercaseonly!'), /capital/i);
+  assert.match(User.checkPasswordStrength('NoSymbols1'), /symbol/i);
 });
 
 // --- setPassword + checkPassword round-trip ---
@@ -209,10 +254,10 @@ test('token: remembered ("stay signed in 30 days") tokens survive a simulated re
   }
 });
 
-// --- OAuth account validation: passwordHash optional with gitlabId/githubId ---
+// --- OAuth account validation: passwordHash optional with githubId ---
 
 /**
- * OAuth accounts (with gitlabId or githubId) are valid without passwordHash.
+ * OAuth accounts (with githubId) are valid without passwordHash.
  * Account with neither passwordHash nor OAuth IDs must fail validation.
  * checkPassword on OAuth account (no passwordHash) returns false.
  */
@@ -220,7 +265,7 @@ test('oauth User validation: allows OAuth account without passwordHash and rejec
   const oauthUser = new User({
     name: 'Cardiff Student',
     email: 'student@cardiff.ac.uk',
-    gitlabId: '4242',
+    githubId: '4242',
   });
   await oauthUser.validate();
   assert.equal(await oauthUser.checkPassword('anything'), false);
@@ -229,27 +274,22 @@ test('oauth User validation: allows OAuth account without passwordHash and rejec
   await assert.rejects(() => missingAuthUser.validate());
 });
 
-// --- getOAuthConfig: GitLab defaults to Cardiff GitLab ---
+// --- getOAuthConfig: GitHub config & unsupported providers ---
 
 /**
- * getOAuthConfig('gitlab') defaults baseUrl to https://git.cardiff.ac.uk when
- * GITLAB_BASE_URL is not set. Verifies derived URLs (authorize, token, user) and label.
+ * getOAuthConfig('github') returns GitHub OAuth endpoints and callback URL.
+ * Unknown providers (including removed 'gitlab') return null.
  */
-test('oauth config: defaults GitLab provider to git.cardiff.ac.uk', () => {
-  const prevUrl = process.env.GITLAB_BASE_URL;
-  delete process.env.GITLAB_BASE_URL;
-  try {
-    const config = getOAuthConfig('gitlab');
-    assert.equal(config.baseUrl, 'https://git.cardiff.ac.uk');
-    assert.equal(config.label, 'Cardiff GitLab');
-    assert.equal(config.authorizeUrl, 'https://git.cardiff.ac.uk/oauth/authorize');
-    assert.equal(config.tokenUrl, 'https://git.cardiff.ac.uk/oauth/token');
-    assert.equal(config.userUrl, 'https://git.cardiff.ac.uk/api/v4/user');
-    assert.equal(config.scope, 'read_user');
-    assert.match(config.redirectUri, /\/api\/auth\/gitlab\/callback$/);
-  } finally {
-    if (prevUrl !== undefined) process.env.GITLAB_BASE_URL = prevUrl;
-  }
+test('oauth config: returns GitHub config and null for unsupported providers', () => {
+  const config = getOAuthConfig('github');
+  assert.equal(config.baseUrl, 'https://github.com');
+  assert.equal(config.label, 'GitHub');
+  assert.equal(config.authorizeUrl, 'https://github.com/login/oauth/authorize');
+  assert.equal(config.tokenUrl, 'https://github.com/login/oauth/access_token');
+  assert.equal(config.userUrl, 'https://api.github.com/user');
+  assert.equal(config.scope, 'read:user user:email');
+  assert.match(config.redirectUri, /\/api\/auth\/github\/callback$/);
+  assert.equal(getOAuthConfig('gitlab'), null);
 });
 
 // --- State & exchange codes: single-use, provider-scoped ---
@@ -260,13 +300,13 @@ test('oauth config: defaults GitLab provider to git.cardiff.ac.uk', () => {
  * createExchangeCode/consumeExchangeCode: exchange codes are single-use with 2-min TTL.
  */
 test('oauth state & exchange codes: single-use and provider-scoped', () => {
-  const state = createState('gitlab', 'signup');
-  assert.equal(consumeState(state, 'github'), null); // wrong provider rejects & burns state
-  assert.equal(consumeState(state, 'gitlab'), null); // already consumed
+  const state = createState('github', 'signup');
+  assert.equal(consumeState(state, 'other'), null); // wrong provider rejects & burns state
+  assert.equal(consumeState(state, 'github'), null); // already consumed
 
-  const validState = createState('gitlab', 'signup');
-  assert.deepEqual(consumeState(validState, 'gitlab'), { provider: 'gitlab', returnTo: 'signup' });
-  assert.equal(consumeState(validState, 'gitlab'), null); // single-use
+  const validState = createState('github', 'signup');
+  assert.deepEqual(consumeState(validState, 'github'), { provider: 'github', returnTo: 'signup' });
+  assert.equal(consumeState(validState, 'github'), null); // single-use
 
   const code = createExchangeCode({ userId: '1', user: { id: '1', email: 'a@cardiff.ac.uk' } });
   assert.deepEqual(consumeExchangeCode(code), {
@@ -286,67 +326,49 @@ test('oauth state & exchange codes: single-use and provider-scoped', () => {
 test('oauth buildAuthorizeUrl & normalizeOAuthName', () => {
   const url = buildAuthorizeUrl(
     {
-      authorizeUrl: 'https://git.cardiff.ac.uk/oauth/authorize',
+      authorizeUrl: 'https://github.com/login/oauth/authorize',
       clientId: 'cid-123',
-      redirectUri: 'http://localhost:5001/api/auth/gitlab/callback',
-      scope: 'read_user',
+      redirectUri: 'http://localhost:5001/api/auth/github/callback',
+      scope: 'read:user user:email',
     },
     'state-xyz'
   );
   const parsed = new URL(url);
-  assert.equal(parsed.origin, 'https://git.cardiff.ac.uk');
+  assert.equal(parsed.origin, 'https://github.com');
   assert.equal(parsed.searchParams.get('client_id'), 'cid-123');
   assert.equal(parsed.searchParams.get('response_type'), 'code');
-  assert.equal(parsed.searchParams.get('scope'), 'read_user');
+  assert.equal(parsed.searchParams.get('scope'), 'read:user user:email');
   assert.equal(parsed.searchParams.get('state'), 'state-xyz');
 
   assert.equal(normalizeOAuthName('', 'c24059454@cardiff.ac.uk'), 'c24059454');
   assert.equal(normalizeOAuthName('A', 'x@cardiff.ac.uk'), 'x user');
 });
 
-// --- fetchProviderProfile: parses Cardiff GitLab and GitHub mock responses ---
+// --- fetchProviderProfile: parses GitHub mock responses ---
 
 /**
- * fetchProviderProfile: end-to-end test with mocked fetch for both providers.
- * GitLab: token exchange → /api/v4/user → extracts email from email/commit_email/public_email.
+ * fetchProviderProfile: end-to-end test with mocked fetch for GitHub.
  * GitHub: token exchange → /user → if no email, fetches /user/emails and picks primary+verified.
  * Verifies returned { providerId, name, email } shape.
  */
-test('fetchProviderProfile: parses Cardiff GitLab and GitHub responses', async () => {
-  const gitlabConfig = {
-    provider: 'gitlab',
-    label: 'Cardiff GitLab',
-    clientId: 'id',
-    clientSecret: 'secret',
-    redirectUri: 'http://localhost:5001/api/auth/gitlab/callback',
-    tokenUrl: 'https://git.cardiff.ac.uk/oauth/token',
-    userUrl: 'https://git.cardiff.ac.uk/api/v4/user',
-  };
-  const gitlabFetch = async (url) => {
-    if (url.endsWith('/oauth/token')) {
-      return { ok: true, async json() { return { access_token: 'gl-tok' }; } };
-    }
-    return {
-      ok: true,
-      async json() {
-        return { id: 901, name: 'Daniil Osadcenco', email: 'OsadcencoD@cardiff.ac.uk' };
-      },
-    };
-  };
-  const glProfile = await fetchProviderProfile('gitlab', gitlabConfig, 'auth-code', gitlabFetch);
-  assert.deepEqual(glProfile, {
-    providerId: '901',
-    name: 'Daniil Osadcenco',
-    email: 'osadcencod@cardiff.ac.uk',
-  });
-
+test('fetchProviderProfile: parses GitHub responses', async () => {
   const githubConfig = getOAuthConfig('github');
   const githubFetch = async (url) => {
     if (url.includes('/login/oauth/access_token')) {
       return { ok: true, async json() { return { access_token: 'gh-tok' }; } };
     }
     if (url.endsWith('/user')) {
-      return { ok: true, async json() { return { id: 77, login: 'octodev', email: null }; } };
+      return {
+        ok: true,
+        async json() {
+          return {
+            id: 77,
+            login: 'octodev',
+            avatar_url: 'https://avatars.githubusercontent.com/u/77?v=4',
+            email: null,
+          };
+        },
+      };
     }
     return {
       ok: true,
@@ -363,7 +385,32 @@ test('fetchProviderProfile: parses Cardiff GitLab and GitHub responses', async (
     providerId: '77',
     name: 'octodev',
     email: 'primary@cardiff.ac.uk',
+    username: 'octodev',
+    avatarUrl: 'https://avatars.githubusercontent.com/u/77?v=4',
+    accessToken: 'gh-tok',
   });
+});
+
+test('oauth handle & avatar URL normalization and toPublic privacy', () => {
+  assert.equal(normalizeOAuthHandle('  @octo-dev! '), 'octo-dev');
+  assert.equal(
+    normalizeOAuthAvatarUrl('https://avatars.githubusercontent.com/u/1?v=4'),
+    'https://avatars.githubusercontent.com/u/1?v=4',
+  );
+  assert.equal(normalizeOAuthAvatarUrl('http://avatars.githubusercontent.com/u/1'), '');
+  assert.equal(normalizeOAuthAvatarUrl('https://user:pass@github.com/a.png'), '');
+
+  const user = makeUser({
+    githubId: '77',
+    handle: 'octodev',
+    picture: 'https://avatars.githubusercontent.com/u/77?v=4',
+    githubAccessToken: 'secret-gh-token',
+  });
+  const pub = user.toPublic();
+  assert.equal(pub.handle, 'octodev');
+  assert.equal(pub.githubConnected, true);
+  assert.equal(pub.githubAccessToken, undefined);
+  assert.equal(pub.picture, undefined);
 });
 
 // --- Single-browser exclusive active session tests ---
@@ -491,7 +538,7 @@ test('getJwtSecret: throws in production when JWT_SECRET is missing', () => {
   }
 });
 
-test('fetchProviderProfile: rejects unverified GitHub emails and inactive/unconfirmed GitLab accounts', async () => {
+test('fetchProviderProfile: rejects unverified GitHub emails', async () => {
   const githubConfig = getOAuthConfig('github');
   const unverifiedGithubFetch = async (url) => {
     if (url.includes('/login/oauth/access_token')) {
@@ -510,39 +557,6 @@ test('fetchProviderProfile: rejects unverified GitHub emails and inactive/unconf
   await assert.rejects(
     () => fetchProviderProfile('github', githubConfig, 'gh-code', unverifiedGithubFetch),
     /verified email/i
-  );
-
-  const gitlabConfig = getOAuthConfig('gitlab');
-  const blockedGitlabFetch = async (url) => {
-    if (url.endsWith('/oauth/token')) {
-      return { ok: true, async json() { return { access_token: 'gl-tok' }; } };
-    }
-    return {
-      ok: true,
-      async json() {
-        return { id: 901, name: 'Blocked User', email: 'blocked@cardiff.ac.uk', state: 'blocked' };
-      },
-    };
-  };
-  await assert.rejects(
-    () => fetchProviderProfile('gitlab', gitlabConfig, 'gl-code', blockedGitlabFetch),
-    /not active/i
-  );
-
-  const unconfirmedGitlabFetch = async (url) => {
-    if (url.endsWith('/oauth/token')) {
-      return { ok: true, async json() { return { access_token: 'gl-tok' }; } };
-    }
-    return {
-      ok: true,
-      async json() {
-        return { id: 902, name: 'Unconfirmed', email: 'u@cardiff.ac.uk', state: 'active', confirmed_at: null };
-      },
-    };
-  };
-  await assert.rejects(
-    () => fetchProviderProfile('gitlab', gitlabConfig, 'gl-code', unconfirmedGitlabFetch),
-    /email-confirmed/i
   );
 });
 
@@ -687,13 +701,16 @@ test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, a
   try {
     // 1. GET /me uses toPublic shape
     const meRes = await runAuthRoute('GET', '/me', {
-      user: { _id: '64f0a0a0a0a0a0a0a0a0a0a0', name: 'Alice', email: 'alice@cardiff.ac.uk', lastLoginAt: null, createdAt: null },
+      user: { _id: '64f0a0a0a0a0a0a0a0a0a0a0', name: 'Alice', email: 'alice@cardiff.ac.uk', handle: 'alice-gh', githubId: '99', lastLoginAt: null, createdAt: null },
     });
     assert.equal(meRes.statusCode, 200);
     assert.deepEqual(meRes.body.data.user, {
       id: '64f0a0a0a0a0a0a0a0a0a0a0',
       name: 'Alice',
       email: 'alice@cardiff.ac.uk',
+      handle: 'alice-gh',
+      emailVerified: false,
+      githubConnected: true,
       lastLoginAt: null,
       createdAt: null,
     });
@@ -749,7 +766,7 @@ test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, a
     };
     const resetLockedRes = await runAuthRoute('POST', '/reset-password', {
       headers: { 'x-browser-id': 'browser-b' },
-      body: { token: 'valid-token', password: 'newpassword123' },
+      body: { token: 'valid-token', password: 'Newpassword123!' },
     });
     assert.equal(resetLockedRes.statusCode, 409);
     assert.equal(updateCalled, false);
@@ -758,7 +775,7 @@ test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, a
     User.findOneAndUpdate = async () => null;
     const resetRaceRes = await runAuthRoute('POST', '/reset-password', {
       headers: { 'x-browser-id': 'browser-a' },
-      body: { token: 'valid-token', password: 'newpassword123' },
+      body: { token: 'valid-token', password: 'Newpassword123!' },
     });
     assert.equal(resetRaceRes.statusCode, 400);
 
@@ -790,6 +807,215 @@ test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, a
     else process.env.NODE_ENV = prevEnv;
     if (prevSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = prevSecret;
+    if (origDescriptor) Object.defineProperty(mongoose.connection, 'readyState', origDescriptor);
+    else delete mongoose.connection.readyState;
+  }
+});
+
+test('authRoutes: username rules on /register, username login lookup, and no auto-login after reset', async () => {
+  const origDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  Object.defineProperty(mongoose.connection, 'readyState', { configurable: true, get: () => 1 });
+
+  const origFindOne = User.findOne;
+  const origFindOneAndUpdate = User.findOneAndUpdate;
+  const prevSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-secret-username';
+
+  try {
+    // 1. POST /register without a username fails validation with no database access.
+    const noHandleRes = await runAuthRoute('POST', '/register', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { name: 'Bob Jones', email: 'bob@cardiff.ac.uk', password: 'Supersecret1!' },
+    });
+    assert.equal(noHandleRes.statusCode, 400);
+    assert.match(noHandleRes.body.error, /username/i);
+
+    // 2. POST /register rejects a username already taken by another account (case-insensitive).
+    User.findOne = async (query) => {
+      assert.ok(query.handle instanceof RegExp, 'uniqueness check must use a case-insensitive regex');
+      return makeUser({ handle: 'Bob.Jones' });
+    };
+    const dupHandleRes = await runAuthRoute('POST', '/register', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { name: 'Bob Jones', email: 'bob@cardiff.ac.uk', handle: '@bob.jones', password: 'Supersecret1!' },
+    });
+    assert.equal(dupHandleRes.statusCode, 409);
+    assert.match(dupHandleRes.body.error, /username/i);
+
+    // 3. POST /login with a username (no "@") looks the account up by handle.
+    const loginUser = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk', handle: 'Alice_1' });
+    await loginUser.setPassword('Password123!');
+    let loginQuery = null;
+    User.findOne = (query) => {
+      loginQuery = query;
+      return { select: async () => loginUser };
+    };
+    User.findOneAndUpdate = async () => loginUser;
+    const usernameLoginRes = await runAuthRoute('POST', '/login', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { email: 'alice_1', password: 'Password123!' },
+    });
+    assert.equal(usernameLoginRes.statusCode, 200);
+    assert.ok(loginQuery.handle instanceof RegExp, 'expected a handle regex query');
+    assert.equal(loginQuery.email, undefined);
+
+    // 3b. A social-style username typed with a leading "@" ("@Alice_1") is still
+    //     a username lookup ("@" alone does not make an identifier an email),
+    //     and the "@" is stripped before matching.
+    loginQuery = null;
+    const atLoginRes = await runAuthRoute('POST', '/login', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { email: '@Alice_1', password: 'Password123!' },
+    });
+    assert.equal(atLoginRes.statusCode, 200);
+    assert.ok(loginQuery.handle instanceof RegExp, 'leading "@" must not become an email lookup');
+    assert.equal(loginQuery.handle.source, '^Alice_1$', 'the "@" must be stripped before matching');
+    assert.equal(loginQuery.handle.flags, 'i');
+    assert.equal(loginQuery.email, undefined);
+
+    // 3c. An email-shaped identifier still goes to the email branch.
+    loginQuery = null;
+    const emailLoginRes = await runAuthRoute('POST', '/login', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { email: 'Alice@Cardiff.ac.uk', password: 'Password123!' },
+    });
+    assert.equal(emailLoginRes.statusCode, 200);
+    assert.equal(loginQuery.email, 'alice@cardiff.ac.uk');
+    assert.equal(loginQuery.handle, undefined);
+
+    // 4. POST /reset-password revokes existing sessions and returns NO token:
+    //    the client must go back to the login page instead of being auto-signed-in.
+    const resetUser = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk' });
+    const rawToken = 'reset-token-abc';
+    resetUser.setResetToken(rawToken);
+    bindUserSession(resetUser, { remember: true, browserId: 'browser-a' });
+    User.findOne = () => ({ select: async () => resetUser });
+    let resetSet = null;
+    User.findOneAndUpdate = async (filter, update) => {
+      resetSet = update.$set;
+      return makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk' });
+    };
+    const resetRes = await runAuthRoute('POST', '/reset-password', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { token: rawToken, password: 'Newpassword123!' },
+    });
+    assert.equal(resetRes.statusCode, 200);
+    assert.equal(resetRes.body.data.reset, true);
+    assert.equal(resetRes.body.data.token, undefined);
+    assert.equal(resetSet.activeSessionId, null);
+    assert.equal(resetSet.activeSessionRemembered, false);
+
+    // 5. POST /reset-password enforces password strength BEFORE any database lookup.
+    let weakDbQueried = false;
+    User.findOne = () => {
+      weakDbQueried = true;
+      return { select: async () => null };
+    };
+    const weakResetRes = await runAuthRoute('POST', '/reset-password', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { token: rawToken, password: 'weakpassword' },
+    });
+    assert.equal(weakResetRes.statusCode, 400);
+    assert.match(weakResetRes.body.error, /capital/i);
+    assert.equal(weakDbQueried, false);
+  } finally {
+    User.findOne = origFindOne;
+    User.findOneAndUpdate = origFindOneAndUpdate;
+    if (prevSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = 'test-secret-username';
+    if (origDescriptor) Object.defineProperty(mongoose.connection, 'readyState', origDescriptor);
+    else delete mongoose.connection.readyState;
+  }
+});
+
+test('authRoutes: GET /github/callback imports and backfills OAuth username and avatar', async () => {
+  const origDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  Object.defineProperty(mongoose.connection, 'readyState', { configurable: true, get: () => 1 });
+
+  const origFindOne = User.findOne;
+  const origProtoSave = User.prototype.save;
+  const origFetch = globalThis.fetch;
+  const prevId = process.env.GITHUB_CLIENT_ID;
+  const prevSecret = process.env.GITHUB_CLIENT_SECRET;
+
+  process.env.GITHUB_CLIENT_ID = 'gh-cid';
+  process.env.GITHUB_CLIENT_SECRET = 'gh-secret';
+
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/login/oauth/access_token')) {
+      return { ok: true, async json() { return { access_token: 'gh-access-1' }; } };
+    }
+    return {
+      ok: true,
+      async json() {
+        return {
+          id: 901,
+          login: 'octo-user',
+          name: 'Octo User',
+          email: 'octo@example.com',
+          avatar_url: 'https://avatars.githubusercontent.com/u/901?v=4',
+        };
+      },
+    };
+  };
+
+  try {
+    // 1. New user created via GitHub OAuth gets handle, picture, and githubAccessToken
+    let createdDoc = null;
+    User.findOne = (query) => {
+      if (query.githubId) {
+        return { select: async () => null };
+      }
+      return Promise.resolve(null);
+    };
+    User.prototype.save = async function fakeSave() {
+      createdDoc = this;
+      return this;
+    };
+
+    const state1 = createState('github', 'login');
+    const res1 = await runAuthRoute('GET', '/github/callback', {
+      query: { state: state1, code: 'auth-code-1' },
+    });
+    assert.equal(res1.statusCode, 302);
+    assert.match(res1.redirectUrl, /#oauth\?code=/);
+    assert.ok(createdDoc);
+    assert.equal(createdDoc.handle, 'octo-user');
+    assert.equal(createdDoc.picture, 'https://avatars.githubusercontent.com/u/901?v=4');
+    assert.equal(createdDoc.githubAccessToken, 'gh-access-1');
+
+    // 2. Returning user with empty handle/picture gets backfilled without overwriting custom fields
+    const returningUser = new User({
+      name: 'Existing Octo',
+      email: 'octo@example.com',
+      githubId: '901',
+      handle: '',
+      picture: '',
+    });
+    let savedReturning = false;
+    returningUser.save = async () => {
+      savedReturning = true;
+      return returningUser;
+    };
+    User.findOne = () => ({ select: async () => returningUser });
+
+    const state2 = createState('github', 'login');
+    const res2 = await runAuthRoute('GET', '/github/callback', {
+      query: { state: state2, code: 'auth-code-2' },
+    });
+    assert.equal(res2.statusCode, 302);
+    assert.equal(savedReturning, true);
+    assert.equal(returningUser.handle, 'octo-user');
+    assert.equal(returningUser.picture, 'https://avatars.githubusercontent.com/u/901?v=4');
+    assert.equal(returningUser.githubAccessToken, 'gh-access-1');
+  } finally {
+    User.findOne = origFindOne;
+    User.prototype.save = origProtoSave;
+    globalThis.fetch = origFetch;
+    if (prevId === undefined) delete process.env.GITHUB_CLIENT_ID;
+    else process.env.GITHUB_CLIENT_ID = prevId;
+    if (prevSecret === undefined) delete process.env.GITHUB_CLIENT_SECRET;
+    else process.env.GITHUB_CLIENT_SECRET = prevSecret;
     if (origDescriptor) Object.defineProperty(mongoose.connection, 'readyState', origDescriptor);
     else delete mongoose.connection.readyState;
   }

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { fetchRecentActivity } from '../api/dashboard'
+import { api as fetchProjects } from '../api/projects'
 import { activityPhrase, activityActionLabel, initialsFor, timeAgo } from '../utils/activityFeed'
 
 // Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
@@ -94,18 +95,41 @@ function ActivityRow({ item }) {
 
 function Activity() {
   const [tab, setTab] = useState('all')
+  const tabListId = useId()
+  const tabRefs = useRef([])
   const [scope, setScope] = useState('everyone')
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [items, setItems] = useState([])
+  // '' = every project the signed-in user belongs to (the previous,
+  // only behaviour). A specific value scopes the GET /activity call
+  // itself (see fetchRecentActivity's projectId param) rather than
+  // filtering client-side, so paging/limits stay meaningful per project.
+  const [projectFilter, setProjectFilter] = useState('')
+  const [projectOptions, setProjectOptions] = useState([])
+  const projectFilterId = useId()
+
+  useEffect(() => {
+    let cancelled = false
+    fetchProjects()
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) setProjectOptions(data)
+      })
+      .catch(() => {
+        /* Project list is just for the filter dropdown — leave it empty on failure. */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const load = useCallback(() => {
-    fetchRecentActivity(100)
+    fetchRecentActivity(100, projectFilter)
       .then((data) => {
         setItems(buildRows(data))
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
-  }, [])
+  }, [projectFilter])
 
   useEffect(() => {
     load()
@@ -179,15 +203,33 @@ function Activity() {
           {/* Type tabs + Everyone/Just me scope toggle */}
           <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--code-bg)] p-2.5 lg:flex-row lg:items-center lg:justify-between">
             <div role="tablist" aria-label="Filter activity by type" className="flex items-center gap-1">
-              {TABS.map((item) => {
+              {TABS.map((item, index) => {
                 const selected = tab === item.key
                 return (
                   <button
                     key={item.key}
+                    ref={(el) => {
+                      tabRefs.current[index] = el
+                    }}
+                    id={`${tabListId}-tab-${item.key}`}
                     type="button"
                     role="tab"
                     aria-selected={selected}
+                    aria-controls={`${tabListId}-panel`}
+                    tabIndex={selected ? 0 : -1}
                     onClick={() => setTab(item.key)}
+                    onKeyDown={(event) => {
+                      let nextIndex = -1
+                      if (event.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length
+                      else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + TABS.length) % TABS.length
+                      else if (event.key === 'Home') nextIndex = 0
+                      else if (event.key === 'End') nextIndex = TABS.length - 1
+                      if (nextIndex !== -1) {
+                        event.preventDefault()
+                        setTab(TABS[nextIndex].key)
+                        tabRefs.current[nextIndex]?.focus()
+                      }
+                    }}
                     className={`-mb-px inline-flex min-h-10 items-center gap-2 border-b-2 px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
                       selected
                         ? 'border-[var(--text-h)] font-semibold text-[var(--text-h)]'
@@ -203,35 +245,60 @@ function Activity() {
               })}
             </div>
 
-            <div
-              role="tablist"
-              aria-label="Filter activity by who"
-              className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]"
-            >
-              {SCOPE_OPTIONS.map((opt) => {
-                const selected = scope === opt.value
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setScope(opt.value)}
-                    className={`min-h-9 px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                      selected
-                        ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
-                        : 'text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {/* Scopes the GET /activity call itself to one project
+                  (see fetchRecentActivity's projectId param) — '' keeps
+                  the previous, every-project-the-user-belongs-to behaviour. */}
+              <label htmlFor={projectFilterId} className="sr-only">
+                Filter activity by project
+              </label>
+              <select
+                id={projectFilterId}
+                value={projectFilter}
+                onChange={(e) => setProjectFilter(e.target.value)}
+                className="min-h-9 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+              >
+                <option value="">All projects</option>
+                {projectOptions.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+
+              <div
+                role="group"
+                aria-label="Filter activity by who"
+                className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]"
+              >
+                {SCOPE_OPTIONS.map((opt) => {
+                  const selected = scope === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setScope(opt.value)}
+                      className={`min-h-9 px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                        selected
+                          ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
+                          : 'text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
 
           {/* Activity Panel (List, Empty State, Loading, or Error) */}
-          <div role="tabpanel" aria-label={`${TABS.find((t) => t.key === tab)?.label} activity`}>
+          <div
+            role="tabpanel"
+            id={`${tabListId}-panel`}
+            aria-labelledby={`${tabListId}-tab-${tab}`}
+          >
             {status === 'error' ? (
               <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
                 <p role="alert" className="!m-0 text-sm text-[var(--text)]">

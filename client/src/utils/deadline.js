@@ -1,3 +1,5 @@
+import { formatShortDate } from '../components/kanban/kanbanDates.js';
+
 export function dateParts(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
   const [year, month, day] = value.split('-').map(Number);
@@ -22,11 +24,7 @@ export function deadlineState(task, now = new Date()) {
 export function getDeadline(task, now = new Date()) {
   const state = deadlineState(task, now);
   const parts = dateParts(task.dueDate);
-  const formatted = parts?.date.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  const formatted = formatShortDate(parts?.date);
   if (state === 'done')
     return {
       tint: 'bg-due-neutral',

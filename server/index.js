@@ -9,6 +9,8 @@ const memberRoutes = require('./routes/memberRoutes'); // ADDED for Members back
 const createPromptRouter = require('./routes/promptRoutes'); // ADDED by Gustas: Prompt Library
 const createAllPromptsRouter = require('./routes/allPromptsRoutes'); // ADDED by Gustas: Prompt Library of all projects
 const createTaskArchiveRouter = require('./routes/taskArchiveRoutes'); // ADDED by Gustas: Task Archive
+const createCodeRouter = require('./routes/codeRoutes');
+const { ensureDefaultPromoCodes } = require('./utils/seedPromoCodes');
 
 // SPRINT 3 - Secure invitation management.
 const invitationRoutes = require('./routes/invitationRoutes');
@@ -24,6 +26,9 @@ const User = require('./models/User');
 const { attachUser, requireAuth } = require('./middleware/auth');
 const { hasPermission } = require('./middleware/projectPermissions');
 const { logActivity } = require('./utils/activityLog');
+const emailService = require('./services/emailService');
+const { startEmailReminderScheduler } = require('./jobs/emailReminderJob');
+const devInboxRoutes = require('./routes/devInboxRoutes');
 const httpError = require('./utils/httpError');
 const { taskFields, STAGE_LABELS } = require('./kanban/validation');
 
@@ -74,6 +79,10 @@ const kanbanModels = require('./kanban/models');
 
 app.use('/api/projects/:projectId', createKanbanRouter(kanbanModels));
 app.use('/api/dashboard', createDashboardRouter());
+app.use('/api/codes', createCodeRouter());
+if (process.env.NODE_ENV !== 'production') {
+  app.use('/dev/emails', devInboxRoutes);
+}
 
 // SPRINT 3 - Find the authenticated member of a project (matching userId first, email fallback).
 function findCurrentMember(project, user) {
@@ -443,7 +452,7 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
   const updated = await kanbanModels.Task.findOneAndUpdate(
     query,
     { $set: changedFields },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   ).lean();
 
   if (!updated) {
@@ -471,6 +480,40 @@ app.patch('/api/tasks/:taskId', async (req, res) => {
   }
   if (Object.hasOwn(changedFields, 'description')) {
     logGlobalTaskActivity(req, 'updated_description', updated);
+  }
+  // Assignment notifications (see kanban/router.js PATCH): only when the
+  // task gained a NEW assignee other than the acting user. This global
+  // route stores the raw assignee value (member userId OR email, see
+  // validateAssignee), so detail is canonicalized to the member's email —
+  // the same key GET /api/dashboard/notifications matches on.
+  if (assignmentChanged && updated.assigneeUserId) {
+    const assigneeKey = String(updated.assigneeUserId);
+    const assigneeMember = project.members.find(
+      (member) =>
+        (member.userId && String(member.userId) === assigneeKey) ||
+        (member.email && member.email.trim().toLowerCase() === assigneeKey.toLowerCase()),
+    );
+    const assigneeEmail = assigneeMember?.email || assigneeKey;
+    if (
+      assigneeEmail !== previousAssignee &&
+      assigneeEmail.toLowerCase() !== (actorEmail || '').toLowerCase()
+    ) {
+      logGlobalTaskActivity(req, 'assigned', updated, { detail: assigneeEmail });
+      if (mongoose.connection.readyState === 1) {
+        User.findOne({ email: assigneeEmail.trim().toLowerCase() })
+          .lean()
+          .then((assigneeUser) => {
+            if (!assigneeUser) return null;
+            return emailService.sendTaskAssignedEmail(assigneeUser, {
+              actorName: req.user?.name || 'A teammate',
+              taskTitle: updated.title,
+              projectName: project?.name || 'your project',
+              dueDate: updated.dueDate || null,
+            });
+          })
+          .catch(() => {});
+      }
+    }
   }
 });
 
@@ -527,10 +570,65 @@ app.get('/', (req, res) => {
   res.send('Server is running');
 });
 
+/**
+ * Gives every account created before usernames existed a username
+ * (User.handle), computed exactly like seed.js does: the local part of the
+ * email, plus 2..9 (oldest accounts first) until the name is free. Runs on
+ * every start, but only touches accounts that have no handle yet, so a user's
+ * chosen or customised username never changes. Without this, older accounts
+ * simply cannot sign in by username (see authRoutes /login).
+ */
+async function backfillUserHandles() {
+  // NOTE: { handle: { $nin: [null, ''] } } would NOT match accounts whose
+  // handle field is missing entirely (missing reads as null, which $nin then
+  // excludes), so list the missing-value cases explicitly.
+  const users = await User.find(
+    { $or: [{ handle: null }, { handle: '' }, { handle: { $exists: false } }] },
+    'email createdAt'
+  ).sort({ createdAt: 1 });
+  if (users.length === 0) return;
+
+  const taken = new Set(
+    (
+      await User.find(
+        { $nor: [{ handle: null }, { handle: '' }, { handle: { $exists: false } }] },
+        'handle'
+      ).distinct('handle')
+    ).map((handle) => String(handle).toLowerCase())
+  );
+
+  const assigned = [];
+  for (const user of users) {
+    const base =
+      (String(user.email).split('@')[0].toLowerCase().match(/^[a-z0-9._-]+/) || ['user'])[0].slice(0, 20) || 'user';
+    let candidate = base;
+    for (let suffix = 2; suffix < 10 && taken.has(candidate); suffix++) {
+      candidate = `${base.slice(0, 18)}${suffix}`;
+    }
+    if (taken.has(candidate)) continue;
+    taken.add(candidate);
+    user.handle = candidate;
+    assigned.push(user);
+  }
+  await Promise.all(assigned.map((user) => user.save()));
+  if (assigned.length > 0) {
+    console.log(`Usernames: filled in a username for ${assigned.length} existing account(s).`);
+  }
+}
+
 // Connection to MongoDB
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => console.log('MongoDB connected'))
+  .then(() => {
+    console.log('MongoDB connected');
+    ensureDefaultPromoCodes().catch((err) =>
+      console.error('Promo code seed error:', err.message),
+    );
+    backfillUserHandles().catch((err) =>
+      console.error('Username backfill error:', err.message),
+    );
+    startEmailReminderScheduler();
+  })
   .catch((err) => console.error('MongoDB connection error:', err));
 
 const PORT = process.env.PORT || 5001;
@@ -668,4 +766,7 @@ app.use((error, req, res, next) => {
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`Local Dev Inbox: http://localhost:${PORT}/dev/emails`);
+  }
 });

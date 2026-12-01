@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import kardexLogo from "../assets/kardex-logo.png";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
 import { DESKTOP_BREAKPOINT_QUERY } from "../utils/platform";
-import { resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
+import { SIDEBAR_TOGGLE_EVENT } from "../utils/shortcuts";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences, useUserProfile } from "../utils/preferences";
 import { API_BASE, authHeaders, fetchMe, getSession, logout } from "../api/auth";
 import { api as projectsApi } from "../api/projects";
 import CreateProjectDialog from "./CreateProjectDialog";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
 import { initialsFor } from "../utils/assignees";
+import VerifiedBadge from "./ui/VerifiedBadge";
 import {
     MAX_SIDEBAR_PROJECTS,
     getProjectVisitMap,
@@ -223,7 +226,7 @@ function Menu() {
         };
     }, []);
 
-    const toggleCollapsed = () => {
+    const toggleCollapsed = useCallback(() => {
         if (widthAnimTimerRef.current) window.clearTimeout(widthAnimTimerRef.current);
         setAnimateWidth(true);
         updatePrefs({ sidebarCollapsed: !collapsed });
@@ -231,7 +234,16 @@ function Menu() {
             setAnimateWidth(false);
             widthAnimTimerRef.current = null;
         }, 240);
-    };
+    }, [collapsed, updatePrefs]);
+
+    useEffect(() => {
+        const onSidebarToggle = () => {
+            if (!window.matchMedia(DESKTOP_BREAKPOINT_QUERY).matches) return;
+            toggleCollapsed();
+        };
+        window.addEventListener(SIDEBAR_TOGGLE_EVENT, onSidebarToggle);
+        return () => window.removeEventListener(SIDEBAR_TOGGLE_EVENT, onSidebarToggle);
+    }, [toggleCollapsed]);
 
     const effectiveTheme = resolveEffectiveTheme(prefs.theme);
 
@@ -446,8 +458,7 @@ function Menu() {
         window.location.hash = hash;
     };
 
-    // Switches sidebar to project mode and lands on the project's calendar page
-    // (Kanban route Calendar tab); every project has one, so no per-project check needed.
+    // Switches the sidebar to project mode and opens the project's Kanban board.
     const selectProject = (project) => {
         projectOpenedRef.current = true;
         selectedProjectIdRef.current = String(project.id);
@@ -459,9 +470,9 @@ function Menu() {
         }
         recordProjectVisit(project.id, project.name);
         setSelectedProject(project);
-        setProjectTab("calendar");
-        setActive("calendar");
-        window.location.assign("#kanban?view=calendar");
+        setProjectTab("home");
+        setActive("home");
+        window.location.assign("#kanban");
     };
 
     const navigateProjectItem = (item) => {
@@ -499,7 +510,7 @@ function Menu() {
     };
 
     const toggleTheme = () => {
-        const nextTheme = effectiveTheme === "dark" ? "light" : "dark";
+        const nextTheme = isDarkLikeTheme(effectiveTheme) ? "light" : "dark";
         updatePrefs({ theme: nextTheme });
     };
 
@@ -625,9 +636,9 @@ function Menu() {
                 className={
                     drawerMode
                         ? mobileOpen
-                            ? "kardex-drawer fixed inset-y-0 left-0 z-50 flex w-[256px] max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
+                            ? "kardex-shell-sidebar kardex-drawer fixed inset-y-0 left-0 z-50 flex w-[256px] max-w-[85vw] flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[0_18px_50px_rgba(0,0,0,0.35)]"
                             : "hidden"
-                        : `sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left ${animateWidth ? "transition-[width] duration-200 " : ""
+                        : `kardex-shell-sidebar sticky top-0 flex max-h-svh shrink-0 flex-col items-stretch border-r border-[var(--border)] bg-[var(--code-bg)] text-left ${animateWidth ? "transition-[width] duration-200 " : ""
                         }${effectiveCollapsed ? "w-[56px]" : "w-[256px]"}`
                 }
             >
@@ -645,9 +656,28 @@ function Menu() {
                         className={`flex h-10 items-center gap-2 rounded px-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${effectiveCollapsed ? "w-full justify-center" : "min-w-0 flex-1"
                             }`}
                     >
-                        <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                        <img
+                            src={effectiveTheme === "vice" ? kardexViceLogo : kardexLogo}
+                            alt=""
+                            className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                        />
                         {!effectiveCollapsed && (
-                            <span className="truncate text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                            <span className="flex min-w-0 items-center gap-1.5">
+                                <span
+                                    className={`truncate ${
+                                        effectiveTheme === "vice"
+                                            ? "gta-wordmark text-base leading-none"
+                                            : "text-sm font-semibold tracking-wide text-[var(--text-h)]"
+                                    }`}
+                                >
+                                    KARDEX
+                                </span>
+                                {effectiveTheme === "vice" && (
+                                    <span className="shrink-0 rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-1 py-0.5 text-[9px] font-bold tracking-wider uppercase text-[var(--accent-bright)]">
+                                        VICE
+                                    </span>
+                                )}
+                            </span>
                         )}
                     </a>
                     {drawerMode ? (
@@ -670,7 +700,12 @@ function Menu() {
                             onClick={toggleCollapsed}
                             aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                             aria-expanded={!effectiveCollapsed}
-                            title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                            aria-keyshortcuts={prefs.allowShortcuts ? "[" : undefined}
+                            title={
+                                effectiveCollapsed
+                                    ? prefs.allowShortcuts ? "Expand sidebar ([)" : "Expand sidebar"
+                                    : prefs.allowShortcuts ? "Collapse sidebar ([)" : "Collapse sidebar"
+                            }
                             className={`flex h-9 shrink-0 items-center justify-center rounded text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${effectiveCollapsed ? "w-full" : "w-9"
                                 }`}
                         >
@@ -892,18 +927,23 @@ function Menu() {
                             >
                                 {/* SPRINT 4 - Display the saved profile picture.
                                     Fall back to initials when no picture is available. */}
-                                <span
-                                    aria-hidden="true"
-                                    className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
-                                >
-                                    {profile.picture ? (
-                                        <img
-                                            src={profile.picture}
-                                            alt=""
-                                            className="h-full w-full rounded-full object-cover"
-                                        />
-                                    ) : (
-                                        initialsFor(profile.name, "", session.user.email)
+                                <span className="relative flex h-6 w-6 shrink-0">
+                                    <span
+                                        aria-hidden="true"
+                                        className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+                                    >
+                                        {profile.picture ? (
+                                            <img
+                                                src={profile.picture}
+                                                alt=""
+                                                className="h-full w-full rounded-full object-cover"
+                                            />
+                                        ) : (
+                                            initialsFor(profile.name, "", session.user.email)
+                                        )}
+                                    </span>
+                                    {session.user.emailVerified && (
+                                        <VerifiedBadge className="absolute -bottom-1 -right-1 h-3 w-3 ring-1 ring-[var(--code-bg)]" />
                                     )}
                                 </span>
                                 {effectiveCollapsed ? (
@@ -953,31 +993,33 @@ function Menu() {
                         {effectiveCollapsed ? <span className="sr-only">Preferences</span> : "Preferences"}
                     </a>
 
-                    <button
-                        type="button"
-                        onClick={toggleTheme}
-                        title={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                        aria-label={effectiveCollapsed ? (effectiveTheme === "dark" ? "Light theme" : "Dark theme") : undefined}
-                        className={rowClass(false)}
-                    >
-                        {effectiveTheme === "dark" ? (
-                            <svg {...iconProps} aria-hidden="true">
-                                <circle cx="12" cy="12" r="4" />
-                                <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
-                            </svg>
-                        ) : (
-                            <svg {...iconProps} aria-hidden="true">
-                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                            </svg>
-                        )}
-                        {effectiveCollapsed ? (
-                            <span className="sr-only">{effectiveTheme === "dark" ? "Light theme" : "Dark theme"}</span>
-                        ) : effectiveTheme === "dark" ? (
-                            "Light theme"
-                        ) : (
-                            "Dark theme"
-                        )}
-                    </button>
+                    {effectiveTheme !== "vice" && (
+                        <button
+                            type="button"
+                            onClick={toggleTheme}
+                            title={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
+                            aria-label={effectiveCollapsed ? (isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme") : undefined}
+                            className={rowClass(false)}
+                        >
+                            {isDarkLikeTheme(effectiveTheme) ? (
+                                <svg {...iconProps} aria-hidden="true">
+                                    <circle cx="12" cy="12" r="4" />
+                                    <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41-1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                                </svg>
+                            ) : (
+                                <svg {...iconProps} aria-hidden="true">
+                                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                                </svg>
+                            )}
+                            {effectiveCollapsed ? (
+                                <span className="sr-only">{isDarkLikeTheme(effectiveTheme) ? "Light theme" : "Dark theme"}</span>
+                            ) : isDarkLikeTheme(effectiveTheme) ? (
+                                "Light theme"
+                            ) : (
+                                "Dark theme"
+                            )}
+                        </button>
+                    )}
                 </div>
             </aside>
             {showCreateProject && (

@@ -8,7 +8,7 @@ const { logActivity } = require('../utils/activityLog');
 
 // SPRINT 3 - Authentication, RBAC, and invitation expiry helpers.
 const { requireAuth } = require('../middleware/auth');
-const { hasPermission } = require('../middleware/projectPermissions');
+const { hasPermission, getActivityVisibility } = require('../middleware/projectPermissions');
 const { isInvitationExpired } = require('../utils/invitationTokens');
 
 const TEST_FALLBACK_USER = { email: 'demo@example.com', name: 'Demo User' };
@@ -19,10 +19,17 @@ function createDashboardRouter({
   findMemberProjects,
   getActivityModel,
   getCommentModel,
+  getUserModel,
+  findInvitedProjects,
 } = {}) {
   const router = express.Router();
   const hasInjectedDoubles = Boolean(
-    getTaskModel || findMemberProjects || getActivityModel || getCommentModel,
+    getTaskModel ||
+      findMemberProjects ||
+      getActivityModel ||
+      getCommentModel ||
+      getUserModel ||
+      findInvitedProjects,
   );
 
   // SPRINT 3 - All production dashboard endpoints require authentication.
@@ -53,6 +60,24 @@ function createDashboardRouter({
   const resolveCommentModel =
     getCommentModel || (() => require('../kanban/models').TaskComment);
 
+  const resolveUserModel = getUserModel || (() => require('../models/User'));
+
+  // Projects that have a PENDING (not-yet-accepted) invitation for the actor.
+  // Same query the existing GET /my-invitations uses, factored out so the
+  // notification feed and the invitations inbox can't drift apart.
+  const resolveInvitedProjects =
+    findInvitedProjects ||
+    ((actor) =>
+      Project.find(
+        {
+          invites: actor.email,
+          archived: { $ne: true },
+          'members.email': { $ne: actor.email },
+          ...(actor.id ? { 'members.userId': { $ne: actor.id } } : {}),
+        },
+        'name description createdAt members invites inviteDetails',
+      ).lean());
+
   function getActor(req) {
     if (req.user) {
       return {
@@ -68,15 +93,20 @@ function createDashboardRouter({
     };
   }
 
+  function findCurrentMember(project, actor) {
+    if (!Array.isArray(project.members)) return null;
+    return project.members.find(
+      (member) =>
+        (actor.id && member.userId && String(member.userId) === actor.id) ||
+        (actor.email && member.email && member.email.trim().toLowerCase() === actor.email),
+    );
+  }
+
   function filterPermittedProjects(projects, actor, permission) {
     return projects.filter((project) => {
       // Injected test doubles may pass bare `{ _id }` project stubs without `members`.
       if (!Array.isArray(project.members)) return true;
-      const currentMember = project.members.find(
-        (member) =>
-          (actor.id && member.userId && String(member.userId) === actor.id) ||
-          (actor.email && member.email && member.email.trim().toLowerCase() === actor.email),
-      );
+      const currentMember = findCurrentMember(project, actor);
       return currentMember && hasPermission(currentMember.role, permission);
     });
   }
@@ -145,15 +175,7 @@ function createDashboardRouter({
   // Active (non-expired) invitations addressed to the signed-in user's email.
   router.get('/my-invitations', async (req, res) => {
     const actor = getActor(req);
-    const projects = await Project.find(
-      {
-        invites: actor.email,
-        archived: { $ne: true },
-        'members.email': { $ne: actor.email },
-        ...(actor.id ? { 'members.userId': { $ne: actor.id } } : {}),
-      },
-      'name description createdAt members invites inviteDetails',
-    ).lean();
+    const projects = await resolveInvitedProjects(actor);
 
     const data = projects
       .map((project) => {
@@ -213,11 +235,37 @@ function createDashboardRouter({
   });
 
   // GET /api/dashboard/activity
+  // Optional ?projectId= scopes the feed to a single project (the Activity
+  // page's "Project" filter) — intersected with the acting user's own
+  // permitted projects rather than trusted as-is, so a projectId for a
+  // project the user isn't a member of just returns no rows instead of
+  // leaking that project's activity.
   router.get('/activity', async (req, res) => {
     const actor = getActor(req);
     const projects = await resolveProjects(findMemberProjects ? actor.email : actor);
     const permitted = filterPermittedProjects(projects, actor, 'view_project');
-    const projectIds = permitted.map((project) => String(project._id));
+    let projectIds = permitted.map((project) => String(project._id));
+
+    const requestedProjectId = typeof req.query.projectId === 'string' ? req.query.projectId.trim() : '';
+    if (requestedProjectId) {
+      projectIds = projectIds.filter((id) => id === requestedProjectId);
+    }
+
+    // Role-based visibility: owner/project manager and every contributor
+    // role see every kind of entry (unchanged from before this map
+    // existed); observers only see membership events, not task moves —
+    // see ACTIVITY_VISIBILITY in projectPermissions.js. Looked up per
+    // project, since the same person can hold a different role on two
+    // different projects. `null` (no member record — only expected from
+    // the bare `{ _id }` project stubs dashboard.test.js injects, which
+    // have no `members` to find a role in) is treated as unrestricted
+    // rather than guessed at.
+    const roleByProjectId = new Map(
+      permitted.map((project) => {
+        const currentMember = findCurrentMember(project, actor);
+        return [String(project._id), currentMember ? currentMember.role : null];
+      }),
+    );
 
     const ActivityLog = resolveActivityModel();
     if (!ActivityLog || !projectIds.length) return res.json({ ok: true, data: [] });
@@ -228,21 +276,28 @@ function createDashboardRouter({
       .limit(limit)
       .lean();
 
-    const data = entries.map((entry) => ({
-      id: String(entry._id),
-      verb: entry.verb,
-      kind: entry.verb === 'joined_project' ? 'membership' : 'task',
-      targetType: entry.targetType,
-      targetTitle: entry.targetTitle,
-      projectName: entry.projectName,
-      detail: entry.detail || '',
-      actorEmail: entry.actorEmail,
-      actorName: entry.actorName,
-      inviterEmail: entry.inviterEmail || null,
-      inviterName: entry.inviterName || null,
-      createdAt: entry.createdAt,
-      mine: entry.actorEmail === actor.email,
-    }));
+    const data = entries
+      .map((entry) => ({
+        id: String(entry._id),
+        verb: entry.verb,
+        kind: entry.verb === 'joined_project' ? 'membership' : 'task',
+        targetType: entry.targetType,
+        targetTitle: entry.targetTitle,
+        projectId: String(entry.projectId),
+        projectName: entry.projectName,
+        detail: entry.detail || '',
+        actorEmail: entry.actorEmail,
+        actorName: entry.actorName,
+        inviterEmail: entry.inviterEmail || null,
+        inviterName: entry.inviterName || null,
+        createdAt: entry.createdAt,
+        mine: entry.actorEmail === actor.email,
+      }))
+      .filter((entry) => {
+        const role = roleByProjectId.get(entry.projectId);
+        if (!role) return true;
+        return getActivityVisibility(role).includes(entry.kind);
+      });
 
     res.json({ ok: true, data });
   });
@@ -312,6 +367,188 @@ function createDashboardRouter({
       .filter(Boolean);
 
     res.json({ ok: true, data });
+  });
+
+  // GET /api/dashboard/notifications
+  // The header bell's feed. Every item is DERIVED live from existing
+  // collections (there is no notifications collection):
+  //   mention        — task comments mentioning me (same source as /mentions)
+  //   invitation     — pending project invitations addressed to me
+  //   deadline       — open tasks assigned to me due within 7 days (or overdue)
+  //   assigned       — someone assigned a task to me (activity verb 'assigned',
+  //                    detail = the assignee's email)
+  //   joined_project — someone accepted an invitation I sent (inviterEmail = me)
+  // Unread = item timestamp > req.user.notificationsSeenAt (null = all unread);
+  // POST /notifications/seen stamps that field.
+  router.get('/notifications', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor.email) return res.json({ ok: true, data: { items: [], unseenCount: 0 } });
+
+    const seenAt = req.user && req.user.notificationsSeenAt ? new Date(req.user.notificationsSeenAt) : null;
+    const isUnread = (timestamp) => {
+      if (!seenAt) return true;
+      const at = timestamp ? new Date(timestamp) : null;
+      return Boolean(at && at > seenAt);
+    };
+
+    const projects = await resolveProjects(findMemberProjects ? actor.email : actor);
+    const permitted = filterPermittedProjects(projects, actor, 'view_tasks');
+    const projectIds = permitted.map((project) => String(project._id));
+    const projectNameById = new Map(permitted.map((project) => [String(project._id), project.name]));
+    const items = [];
+
+    // --- deadlines: my open tasks due soon / overdue (same window as /my-tasks)
+    const Task = resolveTaskModel();
+    const matchers = [...new Set([actor.id, actor.email].filter(Boolean))];
+    const assigneeFilter = matchers.length === 1 ? matchers[0] : { $in: matchers };
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayIso = startOfToday.toISOString().slice(0, 10);
+    const weekIso = new Date(startOfToday.getTime() + 7 * 86400000).toISOString().slice(0, 10);
+    if (Task && projectIds.length) {
+      const myTasks = await Task.find({
+        projectId: { $in: projectIds },
+        assigneeUserId: assigneeFilter,
+        status: { $ne: 'done' },
+        archived: { $ne: true },
+        dueDate: { $ne: null },
+      })
+        .select('_id projectId title dueDate updatedAt')
+        .lean();
+      for (const task of myTasks) {
+        if (!task.dueDate || task.dueDate > weekIso) continue; // future beyond a week
+        items.push({
+          id: `deadline:${task._id}`,
+          type: 'deadline',
+          title: task.title,
+          detail: task.dueDate < todayIso ? 'overdue' : 'due_soon',
+          projectName: projectNameById.get(task.projectId) || '',
+          actorName: '',
+          timestamp: task.updatedAt || null,
+          unread: isUnread(task.updatedAt),
+          taskId: String(task._id),
+          projectId: String(task.projectId),
+          commentId: null,
+        });
+      }
+    }
+
+    // --- mentions (same query as GET /mentions)
+    const TaskComment = resolveCommentModel();
+    if (TaskComment && projectIds.length) {
+      const comments = await TaskComment.find({
+        projectId: { $in: projectIds },
+        mentions: { $elemMatch: { memberId: actor.email } },
+      })
+        .sort({ createdAt: -1 })
+        .limit(25)
+        .lean();
+      if (comments.length && Task) {
+        const taskIds = [...new Set(comments.map((comment) => String(comment.taskId)))];
+        const tasksById = new Map(
+          (await Task.find({ _id: { $in: taskIds } }, 'title').lean()).map((task) => [String(task._id), task]),
+        );
+        for (const comment of comments) {
+          const task = tasksById.get(String(comment.taskId));
+          if (!task) continue; // task deleted — dead row, drop the mention
+          items.push({
+            id: `mention:${comment._id}`,
+            type: 'mention',
+            title: task.title,
+            detail: '',
+            projectName: projectNameById.get(comment.projectId) || '',
+            actorName: comment.authorName,
+            timestamp: comment.createdAt,
+            unread: isUnread(comment.createdAt),
+            taskId: String(comment.taskId),
+            projectId: String(comment.projectId),
+            commentId: String(comment._id),
+          });
+        }
+      }
+    }
+
+    // --- assignments to me + acceptances of invitations I sent (activity_log)
+    const ActivityLog = resolveActivityModel();
+    if (ActivityLog && projectIds.length) {
+      const entries = await ActivityLog.find({
+        projectId: { $in: projectIds },
+        verb: { $in: ['assigned', 'joined_project'] },
+      })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
+      for (const entry of entries) {
+        if (entry.verb === 'assigned') {
+          if (entry.detail !== actor.email || entry.actorEmail === actor.email) continue;
+          items.push({
+            id: `assigned:${entry._id}`,
+            type: 'assigned',
+            title: entry.targetTitle,
+            detail: '',
+            projectName: entry.projectName || '',
+            actorName: entry.actorName,
+            timestamp: entry.createdAt,
+            unread: isUnread(entry.createdAt),
+            taskId: entry.targetId,
+            projectId: entry.projectId,
+            commentId: null,
+          });
+        } else {
+          if (entry.inviterEmail !== actor.email || entry.actorEmail === actor.email) continue;
+          items.push({
+            id: `joined:${entry._id}`,
+            type: 'joined_project',
+            title: entry.targetTitle,
+            detail: entry.detail || '',
+            projectName: entry.projectName || '',
+            actorName: entry.actorName,
+            timestamp: entry.createdAt,
+            unread: isUnread(entry.createdAt),
+            taskId: null,
+            projectId: entry.projectId,
+            commentId: null,
+          });
+        }
+      }
+    }
+
+    // --- pending invitations addressed to me (skips expired, like /my-invitations)
+    for (const project of await resolveInvitedProjects(actor)) {
+      const detail = (project.inviteDetails || []).find((item) => item.email === actor.email);
+      if (detail && detail.expiresAt && isInvitationExpired(detail.expiresAt)) continue;
+      const timestamp = (detail && detail.invitedAt) || project.createdAt;
+      const owner = (project.members || []).find((member) => member.role === 'owner');
+      items.push({
+        id: `invite:${project._id}`,
+        type: 'invitation',
+        title: project.name,
+        detail: (detail && detail.role) || 'member',
+        projectName: project.name,
+        actorName: owner ? owner.name : '',
+        timestamp,
+        unread: isUnread(timestamp),
+        taskId: null,
+        projectId: String(project._id),
+        commentId: null,
+      });
+    }
+
+    items.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+    const unseenCount = items.filter((item) => item.unread).length;
+    res.json({ ok: true, data: { items: items.slice(0, 50), unseenCount } });
+  });
+
+  // POST /api/dashboard/notifications/seen — "mark all as read".
+  router.post('/notifications/seen', async (req, res) => {
+    const seenAt = new Date();
+    if (req.user && req.user._id) {
+      await resolveUserModel().updateOne(
+        { _id: req.user._id },
+        { $set: { notificationsSeenAt: seenAt } },
+      );
+    }
+    res.json({ ok: true, data: { seenAt: seenAt.toISOString() } });
   });
 
   function httpError(status, message) {
