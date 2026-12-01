@@ -17,10 +17,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 */
 import { useEffect, useId, useRef, useState } from 'react';
+import { CheckIcon, ChevronIcon } from './kanbanIcons.jsx';
 import ExpandableTaskText from './ExpandableTaskText.jsx';
 import { loadTaskComments, loadTaskPromptRecords } from '../../api/tasks.js';
 import { deadlineState, getDeadline } from '../../utils/deadline.js';
-import { canonicalAssigneeEmail, findMemberByAssignee, memberEmail } from '../../utils/kanban.js';
+import {
+  assigneeDisplayName,
+  canonicalAssigneeEmail,
+  findMemberByAssignee,
+  memberEmail } from '../../utils/kanban.js';
 import { initials, TASK_PRIORITIES, taskContextMarkdown } from '../../utils/kanban.js';
 
 // Lucide Bug and Sparkles icons (ISC license), rendered locally without a runtime dependency.
@@ -73,18 +78,24 @@ export function TaskPriority({ priority }) {
 
 export function TaskTypeBadge({ type }) {
   return (
-    <span className={`kanban-badge shrink-0 ${
-      type === 'bug'
-        ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
-        : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
-    }`}>
+    <span
+      className={`kanban-badge shrink-0 ${
+        type === 'bug'
+          ? 'border-[var(--kanban-bug)] bg-[color-mix(in_srgb,var(--kanban-bug)_12%,transparent)]'
+          : 'border-[var(--kanban-feature)] bg-[color-mix(in_srgb,var(--kanban-feature)_12%,transparent)]'
+      }`}
+    >
       <TaskType type={type} />
     </span>
   );
 }
 
 export function TaskDeadlineBadge({ state, label }) {
-  return <span className={`kanban-badge kanban-deadline-label kanban-deadline-${state} w-fit max-w-full`}>{label}</span>;
+  return <span
+      className={`kanban-badge kanban-deadline-label kanban-deadline-${state} w-fit max-w-full`}
+    >
+      {label}
+    </span>;
 }
 
 function findAssignee(members, assigneeUserId) {
@@ -98,14 +109,19 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   const [open, setOpen] = useState(false);
   const assignee = findAssignee(members, task.assigneeUserId);
   const selectedEmail = canonicalAssigneeEmail(task.assigneeUserId, members);
-  const name = assignee?.name ?? (task.assigneeUserId ? 'Unavailable assignee' : 'Unassigned');
+  const name = assigneeDisplayName(
+    assignee,
+    task.assigneeUserId ? 'Unavailable assignee' : undefined,
+    { nameOnly: true });
 
   useEffect(() => {
     if (!open) return;
     function position() {
       const anchor = trigger.current.getBoundingClientRect();
       const panel = popover.current;
-      const left = Math.max(8, Math.min(anchor.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
+      const left = Math.max(
+        8,
+        Math.min(anchor.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
       const top =
         anchor.bottom + panel.offsetHeight + 12 <= window.innerHeight
           ? anchor.bottom + 4
@@ -174,9 +190,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
           </span>
         )}
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <ChevronIcon size={14} className="shrink-0" />
       </button>
       <div
         ref={popover}
@@ -190,16 +204,16 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
           const value = memberEmail(member);
           const label = member.name;
           return (
-          <button
-            key={value}
-            type="button"
-            aria-current={selectedEmail === value || undefined}
-            onClick={() => choose(value)}
-            className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-[13px] text-[var(--text)] hover:bg-[var(--accent-bg)]"
-          >
-            <span className="min-w-0 break-words">{label}</span>
-            {selectedEmail === value && <span aria-hidden="true">✓</span>}
-          </button>
+            <button
+              key={value}
+              type="button"
+              aria-current={selectedEmail === value || undefined}
+              onClick={() => choose(value)}
+              className="flex min-h-8 w-full items-center justify-between gap-2 px-3 text-left text-[13px] text-[var(--text)] hover:bg-[var(--accent-bg)]"
+            >
+              <span className="min-w-0 break-words">{label}</span>
+              {selectedEmail === value && <span aria-hidden="true">✓</span>}
+            </button>
           );
         })}
       </div>
@@ -227,7 +241,8 @@ export default function TaskCard({
   const copyPending = useRef(false);
   const [copyStatus, setCopyStatus] = useState(null);
   const copied = Boolean(copyStatus && !copyStatus.pending && !copyStatus.error);
-  const [desktopDrag, setDesktopDrag] = useState(() => window.matchMedia('(min-width: 768px)').matches);
+  const [desktopDrag, setDesktopDrag] = useState(
+    () => window.matchMedia('(min-width: 768px)').matches);
   const deadline = getDeadline(task, now);
   const state = deadlineState(task, now);
   const dateLabel = deadline.label;
@@ -266,7 +281,10 @@ export default function TaskCard({
     if (!event.defaultPrevented) {
       const card = event.currentTarget.closest('article');
       const bounds = card.getBoundingClientRect();
-      event.dataTransfer.setDragImage(card, event.clientX - bounds.left, event.clientY - bounds.top);
+      event.dataTransfer.setDragImage(
+        card,
+        event.clientX - bounds.left,
+        event.clientY - bounds.top);
     }
   }
 
@@ -337,7 +355,12 @@ export default function TaskCard({
                     title="Drag to move, or click to change status"
                     className="kanban-drag-handle relative z-[1] -mr-3.5 grid h-8 w-6 shrink-0 place-items-center rounded-sm text-[var(--text)] enabled:hover:text-[var(--accent)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                   >
-                    <svg aria-hidden="true" className="pointer-events-none size-4" viewBox="0 0 16 16" fill="currentColor">
+                    <svg
+                      aria-hidden="true"
+                      className="pointer-events-none size-4"
+                      viewBox="0 0 16 16"
+                      fill="currentColor"
+                    >
                       <circle cx="6" cy="3" r="1.3" />
                       <circle cx="10" cy="3" r="1.3" />
                       <circle cx="6" cy="8" r="1.3" />
@@ -350,8 +373,20 @@ export default function TaskCard({
               </div>
             </div>
           </div>
-          <ExpandableTaskText as="h4" label="task title" lines={2} text={task.title} className="m-0 text-sm font-semibold leading-snug" />
-          {task.description && <ExpandableTaskText as="p" label="task description" lines={3} text={task.description} className="text-[13px] leading-relaxed text-[var(--text)] sm:leading-normal" />}
+          <ExpandableTaskText
+            as="h4"
+            label="task title"
+            lines={2}
+            text={task.title}
+            className="m-0 text-sm font-semibold leading-snug"
+          />
+          {task.description && <ExpandableTaskText
+              as="p"
+              label="task description"
+              lines={3}
+              text={task.description}
+              className="text-[13px] leading-relaxed text-[var(--text)] sm:leading-normal"
+            />}
         </div>
         {(assignmentOnly || readOnly) && (
           <div className="flex flex-wrap items-center gap-2">
@@ -395,26 +430,30 @@ export default function TaskCard({
           title="Copy Markdown"
           className="kanban-button kanban-button-square kanban-task-copy rounded-none rounded-bl-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
         >
-          <svg
-            aria-hidden="true"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {copied ? <path d="m5 12 4 4L19 6" /> : (
-              <>
-                <rect x="8" y="8" width="12" height="12" rx="2" />
-                <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
-              </>
-            )}
-          </svg>
+          {copied ? <CheckIcon size={16} /> : (
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="8" y="8" width="12" height="12" rx="2" />
+              <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+            </svg>
+          )}
         </button>
-        <CardAssignee task={task} members={members} busy={busy} canAssign={canAssign} onAssign={onAssign} />
+        <CardAssignee
+          task={task}
+          members={members}
+          busy={busy}
+          canAssign={canAssign}
+          onAssign={onAssign}
+        />
       </div>
       <p role="status" className="sr-only">
         {copyStatus?.error ? '' : copyStatus?.message}

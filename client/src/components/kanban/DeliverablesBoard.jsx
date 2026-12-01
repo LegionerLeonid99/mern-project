@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { CheckIcon, ChevronIcon, CloseIcon } from './kanbanIcons.jsx';
 import { saveDeliverableLink, removeDeliverableLink } from '../../utils/kanban.js';
 
 const iconButton =
   'kanban-button kanban-button-square text-[var(--text)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)]';
 
 function ActionIcon({ kind }) {
+  if (kind === 'save') return <CheckIcon size={16} />;
+  if (kind !== 'edit' && kind !== 'remove') return <CloseIcon size={16} />;
   return (
     <svg
       aria-hidden="true"
@@ -22,14 +25,8 @@ function ActionIcon({ kind }) {
           <path d="m16 3 5 5-12 12-6 1 1-6Z" />
           <path d="m14 5 5 5" />
         </>
-      ) : kind === 'remove' ? (
-        <>
-          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
-        </>
-      ) : kind === 'save' ? (
-        <path d="m5 12 4 4L19 6" />
       ) : (
-        <path d="m6 6 12 12M18 6 6 18" />
+        <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
       )}
     </svg>
   );
@@ -37,11 +34,7 @@ function ActionIcon({ kind }) {
 
 // SPRINT 3 - Receive permission to edit deliverables.
 // Missing permissions default to read-only access.
-function DeliverableGroup({
-  group,
-  onSave,
-  busy,
-  canEdit = false,
+function DeliverableGroup({ group, onSave, busy, canEdit = false,
 }) {
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
@@ -55,9 +48,7 @@ function DeliverableGroup({
 
   // SPRINT 3 - Only authorised users can access
   // the link creation and editing form.
-  const showEditor =
-    canEdit &&
-    (editingId !== null || group.links.length === 0);
+  const showEditor = canEdit && (editingId !== null || group.links.length === 0);
 
   useEffect(() => {
     if (editingId !== null && canEdit) {
@@ -82,9 +73,7 @@ function DeliverableGroup({
     setUrl('');
     setError('');
 
-    requestAnimationFrame(() =>
-      editRefs.current[previousId]?.focus()
-    );
+    requestAnimationFrame(() => editRefs.current[previousId]?.focus());
   }
 
   async function save(event) {
@@ -118,17 +107,13 @@ function DeliverableGroup({
 
       requestAnimationFrame(() =>
         editRefs.current[
-          (saved || updated).links.find(
-            (link) => link.url === url.trim()
-          )?.id
+          (saved || updated).links.find((link) => link.url === url.trim())?.id
         ]?.focus(),
       );
     } catch (issue) {
       setError(issue.message);
 
-      requestAnimationFrame(() =>
-        urlRef.current?.focus()
-      );
+      requestAnimationFrame(() => urlRef.current?.focus());
     } finally {
       lock.current = false;
       setPending(false);
@@ -141,9 +126,7 @@ function DeliverableGroup({
     if (!canEdit || lock.current || busy) return;
 
     if (
-      !window.confirm(
-        `Clear the ${group.label} link? The external resource will not be deleted.`
-      )
+      !window.confirm(`Clear the ${group.label} link? The external resource will not be deleted.`)
     ) {
       return;
     }
@@ -154,17 +137,13 @@ function DeliverableGroup({
     setFeedback('');
 
     try {
-      await onSave(
-        removeDeliverableLink(group, link.id)
-      );
+      await onSave(removeDeliverableLink(group, link.id));
 
       setEditingId(null);
       setUrl('');
       setFeedback('Link cleared.');
 
-      requestAnimationFrame(() =>
-        urlRef.current?.focus()
-      );
+      requestAnimationFrame(() => urlRef.current?.focus());
     } catch (issue) {
       setError(issue.message);
     } finally {
@@ -178,14 +157,8 @@ function DeliverableGroup({
       aria-labelledby={`deliverable-${group.id}`}
       className="min-w-0 px-3 py-2 sm:px-2.5 sm:py-1.5"
     >
-      <fieldset
-        disabled={busy || pending}
-        className="min-w-0 border-0 p-0"
-      >
-        <h4
-          id={`deliverable-${group.id}`}
-          className="mb-1 text-[13px] font-semibold"
-        >
+      <fieldset disabled={busy || pending} className="min-w-0 border-0 p-0">
+        <h4 id={`deliverable-${group.id}`} className="mb-1 text-[13px] font-semibold">
           {group.label}
         </h4>
 
@@ -196,10 +169,7 @@ function DeliverableGroup({
         {group.links.map(
           (link) =>
             (!canEdit || editingId !== link.id) && (
-              <div
-                key={link.id}
-                className="flex min-w-0 items-center gap-1"
-              >
+              <div key={link.id} className="flex min-w-0 items-center gap-1">
                 <a
                   href={link.url}
                   target="_blank"
@@ -254,15 +224,8 @@ function DeliverableGroup({
         {/* SPRINT 3 - The editor is only rendered
             when the current user can edit deliverables. */}
         {showEditor && (
-          <form
-            onSubmit={save}
-            noValidate
-            className="flex min-w-0 items-center gap-1"
-          >
-            <label
-              htmlFor={inputId}
-              className="sr-only"
-            >
+          <form onSubmit={save} noValidate className="flex min-w-0 items-center gap-1">
+            <label htmlFor={inputId} className="sr-only">
               {group.label} URL
             </label>
 
@@ -281,12 +244,8 @@ function DeliverableGroup({
                 setFeedback('');
               }}
               aria-invalid={!!error}
-              aria-describedby={
-                error
-                  ? `${inputId}-error`
-                  : undefined
-              }
-              className="kanban-field min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[13px] text-[var(--text-h)]"
+              aria-describedby={error ? `${inputId}-error` : undefined}
+              className="kanban-form-control kanban-field min-w-0 flex-1 px-2 text-[13px]"
             />
 
             <button
@@ -313,10 +272,7 @@ function DeliverableGroup({
         )}
       </fieldset>
 
-      <p
-        role="status"
-        className="text-xs text-[var(--text)]"
-      >
+      <p role="status" className="text-xs text-[var(--text)]">
         {pending ? 'Saving link...' : ''}
       </p>
 
@@ -348,9 +304,7 @@ function DeliverableGroup({
       <div role="status" aria-live="polite">
         {feedback && (
           <div className="mt-2 flex items-center gap-2">
-            <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text)]">
-              {feedback}
-            </p>
+            <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text)]">{feedback}</p>
 
             <button
               type="button"
@@ -361,12 +315,7 @@ function DeliverableGroup({
                 setFeedback('');
 
                 requestAnimationFrame(() =>
-                  (
-                    urlRef.current ||
-                    Object.values(
-                      editRefs.current
-                    ).find(Boolean)
-                  )?.focus(),
+                  (urlRef.current || Object.values(editRefs.current).find(Boolean))?.focus(),
                 );
               }}
             >
@@ -384,11 +333,7 @@ function DeliverableGroup({
 //
 // Owners and Project Managers can edit deliverables.
 // Other authorised project members have read-only access.
-export default function DeliverablesBoard({
-  anchors,
-  onSave,
-  busy = false,
-  canEdit = false,
+export default function DeliverablesBoard({ anchors, onSave, busy = false, canEdit = false,
 }) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
@@ -405,24 +350,18 @@ export default function DeliverablesBoard({
 
         <ul className="hidden flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--text)] sm:flex">
           {anchors.map((group) => (
-            <li
-              key={group.id}
-              className="inline-flex items-center gap-2"
-            >
+            <li key={group.id} className="inline-flex items-center gap-2">
               <span
                 aria-hidden="true"
                 className={`h-2.5 w-2.5 shrink-0 rounded-full border border-[var(--kanban-green)] ${
-                  group.links.length
-                    ? 'bg-[var(--kanban-green)]'
-                    : ''
+                  group.links.length ? 'bg-[var(--kanban-green)]' : ''
                 }`}
               />
 
               {group.label}
 
               <span className="sr-only">
-                : {group.links.length ? 'Linked' : 'Empty'}
-              </span>
+                : {group.links.length ? 'Linked' : 'Empty'}</span>
             </li>
           ))}
         </ul>
@@ -433,39 +372,16 @@ export default function DeliverablesBoard({
           type="button"
           aria-expanded={expanded}
           aria-controls={panelId}
-          onClick={() =>
-            setExpanded((value) => !value)
-          }
+          onClick={() => setExpanded((value) => !value)}
           className="kanban-button ml-auto gap-2 px-2 font-medium text-[var(--text-h)] sm:px-2.5"
         >
-          {expanded
-            ? 'Hide'
-            : canEdit
-              ? 'Edit links'
-              : 'View links'}
+          {expanded ? 'Hide' : canEdit ? 'Edit links' : 'View links'}
 
-          <svg
-            aria-hidden="true"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            className={
-              expanded ? 'rotate-180' : ''
-            }
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <ChevronIcon size={16} className={expanded ? 'rotate-180' : ''} />
         </button>
       </div>
 
-      <div
-        id={panelId}
-        hidden={!expanded}
-        className="border-t border-[var(--border)] px-2 py-2"
-      >
+      <div id={panelId} hidden={!expanded} className="border-t border-[var(--border)] px-2 py-2">
         {/* SPRINT 3 - Explain read-only access
             without preventing users from opening links. */}
         {!canEdit && (

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
 import NewUserSetupCard from '../components/NewUserSetupCard.jsx';
-import KanbanPage, { KanbanHeading } from './KanbanPage.jsx';
+import KanbanPage from './KanbanPage.jsx';
+import { KanbanHeading } from '../components/kanban/KanbanProjectHeader.jsx';
+import { retryButtonClass } from '../components/kanban/kanbanViewConstants.js';
 import { recordProjectVisit } from '../utils/recentProjects.js';
 
 const API_BASE = (
@@ -137,7 +139,11 @@ export default function KanbanDemo() {
 
   if (!loaded) {
     return (
-      <section className="prototype-kanban kanban-project-page" aria-label="Kanban Board" aria-busy="true">
+      <section
+        className="prototype-kanban kanban-project-page"
+        aria-label="Kanban Board"
+        aria-busy="true"
+      >
         <KanbanHeading showBreadcrumb />
         <p role="status" className="my-3 text-sm text-[var(--text)]">
           Loading projects...
@@ -159,7 +165,7 @@ export default function KanbanDemo() {
             setLoaded(false);
             loadProjects();
           }}
-          className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm text-[var(--text)]"
+          className={retryButtonClass}
         >
           Try again
         </button>

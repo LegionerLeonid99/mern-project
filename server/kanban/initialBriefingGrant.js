@@ -7,15 +7,21 @@ const fingerprint = (fields) => createHash('sha256').update(JSON.stringify(field
 
 function issueInitialBriefingGrant(userId, scope, fields) {
   return jwt.sign({ ...scope, briefingHash: fingerprint(fields) }, getJwtSecret(), {
-    audience, subject: String(userId), expiresIn: '1h',
+    audience,
+    subject: String(userId),
+    expiresIn: '1h',
   });
 }
 
 function allowsInitialBriefing(token, userId, scope, fields) {
   if (typeof token !== 'string') return false;
   try {
-    const claims = jwt.verify(token, getJwtSecret(), { audience, subject: String(userId), algorithms: ['HS256'] });
-    return claims.projectId === scope.projectId && claims.taskId === scope.taskId &&
+    const claims = jwt.verify(token, getJwtSecret(), {
+      audience,
+      subject: String(userId),
+      algorithms: ['HS256'] });
+    return claims.projectId === scope.projectId &&
+      claims.taskId === scope.taskId &&
       claims.briefingHash === fingerprint(fields);
   } catch {
     return false;

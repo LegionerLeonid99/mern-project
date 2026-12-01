@@ -1,649 +1,42 @@
 import '../components/kanban/kanban.css';
+import { CloseIcon } from '../components/kanban/kanbanIcons.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import KanbanBoard, { KanbanColourKey } from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
-import { TaskDeadlineBadge, TaskPriority, TaskTypeBadge } from '../components/kanban/TaskCard.jsx';
+import ProjectCalendar from '../components/kanban/ProjectCalendar.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import ProjectMilestones from '../components/kanban/ProjectMilestones.jsx';
-import { DATE_LABEL, filledButtonClass, headerButtonClass } from '../components/kanban/kanbanViewConstants.js';
+import {
+  KanbanHeading,
+  KanbanViewControls,
+  ProjectSwitcher } from '../components/kanban/KanbanProjectHeader.jsx';
+import {
+  headerButtonClass,
+  retryButtonClass,
+  VIEWS } from '../components/kanban/kanbanViewConstants.js';
 import ReassignTaskDialog from '../components/kanban/ReassignTaskDialog.jsx';
-import { canReassignTask, canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
-import { dateParts, deadlineState } from '../utils/deadline.js';
+import {
+  canReassignTask,
+  canonicalAssigneeEmail,
+  EMPTY_FILTERS,
+  findMemberByAssignee,
+  stageLabel,
+  STAGES } from '../utils/kanban.js';
 import * as api from '../api/tasks.js';
 import { getSession } from '../api/auth.js';
 import { filterTasks, hasTaskFilters } from '../utils/taskFilters.js';
 import { usePreferences } from '../utils/preferences.js';
-import { recordProjectVisit } from '../utils/recentProjects.js';
 import { recordView } from '../utils/recentViews.js';
-import useDialog from '../utils/useKanbanDialog.js';
 
-const VIEWS = [
-  { id: 'board', label: 'Kanban Board' },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'milestones', label: 'Milestones' },
-];
-const MONTH_LABEL = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const calendarDeadlineLabel = {
-  done: 'Completed',
-  overdue: 'Overdue',
-  today: 'Due today',
-  soon: 'Due soon',
-  none: 'No due date',
-};
-
-function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
-  const state = deadlineState(task, now);
-  const dueLabel = calendarDeadlineLabel[state];
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() => onOpen(task)}
-      className="flex w-full flex-col items-start gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-1.5 text-left [overflow-wrap:anywhere] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
-    >
-      <span className="flex flex-wrap items-center gap-1">
-        <TaskTypeBadge type={task.type} />
-        <TaskPriority priority={task.priority} />
-      </span>
-      <span className="line-clamp-2 w-full text-xs font-semibold text-[var(--text-h)]" title={task.title}>{task.title}</span>
-      {projectName ? (
-        <span className="w-full text-xs text-[var(--text)]">
-          <span className="font-medium text-[var(--text-h)]">{projectName}</span>
-          {' · '}{STAGES.find((stage) => stage.id === task.status)?.label ?? task.status}
-        </span>
-      ) : (
-        <span className="w-full text-xs text-[var(--text)]">
-          <span className="sr-only">Assignee: </span>
-          {assignee || 'Unassigned'}
-        </span>
-      )}
-      {dueLabel && <TaskDeadlineBadge state={state} label={dueLabel} />}
-    </button>
-  );
-}
-
-function UndatedTasksDialog({ tasks, memberNames, onClose, onEdit, busy }) {
-  const dialogRef = useDialog();
-  const titleId = useId();
-
-  return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
-    >
-      <header className="mb-3 flex items-center justify-between gap-3">
-        <h2 id={titleId}>Tasks without a due date</h2>
-        <button
-          type="button"
-          aria-label="Close tasks without a due date"
-          onClick={onClose}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-[var(--text)] hover:text-[var(--text-h)]"
-        >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="m6 6 12 12M18 6 6 18" />
-          </svg>
-        </button>
-      </header>
-      {tasks.length ? (
-        <ul className="divide-y divide-[var(--border)]">
-          {tasks.map((task) => {
-            const details = [memberNames.get(task.assigneeUserId), task.description?.trim()].filter(Boolean);
-            return (
-              <li key={task.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
-                <span title={[task.title, ...details].join(' · ')} className="min-w-0 truncate text-sm">
-                  <strong className="font-bold">{task.title}</strong>
-                  {details.length > 0 && <span className="font-normal text-[var(--text)]">{` · ${details.join(' · ')}`}</span>}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Edit ${task.title}`}
-                  disabled={busy}
-                  onClick={() => onEdit(task)}
-                  className="min-h-6 shrink-0 text-sm font-bold text-[var(--text-h)] enabled:hover:underline disabled:opacity-50"
-                >
-                  Edit
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="text-sm text-[var(--text)]">No matching incomplete tasks without a due date.</p>
-      )}
-    </dialog>
-  );
-}
-
-function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpenTask = onEdit, onAddTask, busy }) {
-  const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
-  const [showUndated, setShowUndated] = useState(false);
-  const headingId = useId();
-  const monthLabel = MONTH_LABEL.format(month);
-  const monthKey = localDate(month).slice(0, 7);
-  const today = localDate(now);
-  const tasksByDate = new Map();
-  const memberNames = new Map();
-  for (const member of members) {
-    const email = memberEmail(member);
-    if (email) memberNames.set(email, member.name);
-    if (member.userId) memberNames.set(String(member.userId), member.name);
-  }
-  const undatedTasks = [];
-
-  for (const task of tasks) {
-    if (!dateParts(task.dueDate)) {
-      if (projectNames || task.status !== 'done') undatedTasks.push(task);
-    } else if (task.dueDate.startsWith(monthKey + '-')) {
-      const dayTasks = tasksByDate.get(task.dueDate) ?? [];
-      dayTasks.push(task);
-      tasksByDate.set(task.dueDate, dayTasks);
-    }
-  }
-
-  const year = month.getFullYear();
-  const monthIndex = month.getMonth();
-  const firstWeekday = (month.getDay() + 6) % 7;
-  const lastDay = new Date(year, monthIndex + 1, 0).getDate();
-  const weekCount = Math.ceil((firstWeekday + lastDay) / 7);
-  const mobileDateGroups = [...tasksByDate.entries()].sort(([first], [second]) => first.localeCompare(second));
-  function moveMonth(offset) {
-    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
-  }
-
-  const controlClass = `${headerButtonClass} ${filledButtonClass} items-center justify-center hover:opacity-90`;
-  const arrowClass = `${controlClass} kanban-button-square`;
-
-  return (
-    <section aria-labelledby={headingId} className="min-w-0">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="w-full md:w-auto">
-          <h3 id={headingId} className="text-base font-semibold" aria-live="polite">{monthLabel}</h3>
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setShowUndated(true)}
-            className="mt-1 text-left text-xs text-[var(--text)] underline underline-offset-2 hover:text-[var(--text-h)]"
-          >
-            {undatedTasks.length} matching {projectNames ? 'assigned' : 'incomplete'} {undatedTasks.length === 1 ? 'task has' : 'tasks have'} no due date.
-          </button>
-        </div>
-        <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-start">
-          <div className="flex items-center gap-2">
-            <button type="button" className={arrowClass} aria-label="Previous month" onClick={() => moveMonth(-1)}>
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m15 18-6-6 6-6" />
-              </svg>
-            </button>
-            <button type="button" className={`${controlClass} px-2.5`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
-            <button type="button" className={arrowClass} aria-label="Next month" onClick={() => moveMonth(1)}>
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </button>
-          </div>
-          {onAddTask && (
-            <button type="button" disabled={busy} onClick={() => onAddTask()} aria-label="Add task" title="Add task" className={`${controlClass} kanban-button-square disabled:opacity-50 md:hidden`}>
-              <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-            </button>
-          )}
-        </div>
-      </div>
-      <div role="region" aria-label="Monthly calendar list" className="md:hidden">
-        {mobileDateGroups.length ? (
-          <ol className="space-y-4">
-            {mobileDateGroups.map(([dateKey, dayTasks]) => {
-              const date = new Date(`${dateKey}T00:00:00`);
-              return (
-                <li key={dateKey} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
-                  <h4 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
-                    <time dateTime={dateKey}>{DATE_LABEL.format(date)}</time>
-                  </h4>
-                  <ul className="mt-3 space-y-2">
-                    {dayTasks.map((task) => (
-                      <li key={task.id}>
-                        <CalendarTaskCard
-                          task={task}
-                          assignee={memberNames.get(task.assigneeUserId)}
-                          projectName={projectNames?.get(task.projectId)}
-                          now={now}
-                          onOpen={onOpenTask}
-                          busy={busy}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <p role="status" className="rounded-lg border border-dashed border-[var(--border)] p-4 text-sm text-[var(--text)]">
-            No tasks with due dates in this month.
-          </p>
-        )}
-      </div>
-      <div role="region" aria-label="Monthly calendar" tabIndex={0} className="hidden overflow-x-auto rounded-lg border border-[var(--border)] md:block">
-        <table aria-labelledby={headingId} className="w-full min-w-[49rem] table-fixed border-collapse text-left">
-          <thead className="bg-[var(--code-bg)]">
-            <tr>
-              {WEEKDAYS.map((day) => (
-                <th key={day} scope="col" className="border-b border-[var(--border)] p-2 text-xs font-semibold text-[var(--text-h)]">
-                  {day}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: weekCount }, (_, week) => (
-              <tr key={week} className="h-24">
-                {WEEKDAYS.map((weekday, column) => {
-                  const day = week * 7 + column - firstWeekday + 1;
-                  const cellClass = 'border border-[var(--border)] p-2 align-top';
-                  if (day < 1 || day > lastDay) return <td key={weekday} className={cellClass} />;
-                  const date = new Date(year, monthIndex, day);
-                  const dateKey = localDate(date);
-                  const dayTasks = tasksByDate.get(dateKey);
-                  return (
-                    <td key={weekday} className={`relative ${cellClass}`}>
-                      {onAddTask && <button
-                        type="button"
-                        disabled={busy}
-                        aria-label={`Add task due ${DATE_LABEL.format(date)}`}
-                        onClick={() => onAddTask(dateKey)}
-                        className="absolute inset-0 w-full enabled:hover:bg-[var(--accent-bg)]"
-                      />}
-                      <time
-                        dateTime={dateKey}
-                        aria-current={dateKey === today ? 'date' : undefined}
-                        className={`pointer-events-none relative inline-flex h-6 min-w-6 items-center justify-center rounded-full text-xs tabular-nums ${dateKey === today ? filledButtonClass : 'text-[var(--text-h)]'}`}
-                      >
-                        <span aria-hidden="true">{day}</span>
-                        <span className="sr-only">{DATE_LABEL.format(date)}</span>
-                      </time>
-                      {dayTasks && (
-                        <ul className="mt-1 space-y-1">
-                          {dayTasks.map((task) => (
-                            <li key={task.id} className="relative">
-                              <CalendarTaskCard
-                                task={task}
-                                assignee={memberNames.get(task.assigneeUserId)}
-                                projectName={projectNames?.get(task.projectId)}
-                                now={now}
-                                onOpen={onOpenTask}
-                                busy={busy}
-                              />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {showUndated && (
-        <UndatedTasksDialog
-          tasks={undatedTasks}
-          memberNames={memberNames}
-          onClose={() => setShowUndated(false)}
-          onEdit={onEdit}
-          busy={busy}
-        />
-      )}
-    </section>
-  );
-}
-
-export function PersonalCalendar() {
-  const [result, setResult] = useState({ status: 'loading' });
-  const [attempt, setAttempt] = useState(0);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [editing, setEditing] = useState(null);
-  const [notice, setNotice] = useState('');
-  const now = new Date();
-
-  useEffect(() => {
-    if (!getSession()?.token) {
-      window.location.replace('#login');
-      return;
-    }
-    const controller = new AbortController();
-    api.loadPersonalCalendar(controller.signal).then(
-      (data) => {
-        if (!controller.signal.aborted) setResult({ status: 'success', ...data });
-      },
-      (error) => {
-        if (controller.signal.aborted) return;
-        if (error.status === 401) window.location.replace('#login');
-        else setResult({ status: 'error', message: error.message });
-      },
-    );
-    return () => controller.abort();
-  }, [attempt]);
-
-  async function saveTask(fields, saveBriefing) {
-    try {
-      const saved = await api.updatePersonalCalendarTask(editing.projectId, editing.id, fields);
-      setResult((current) => ({
-        ...current,
-        tasks: current.tasks.flatMap((task) =>
-          task.id !== saved.id ? [task] : saved.assignedToViewer ? [saved] : [],
-        ),
-      }));
-      if (saveBriefing) await saveBriefing(saved);
-      setEditing(null);
-      setNotice('Task updated.');
-      window.dispatchEvent(new Event('taskschange'));
-    } catch (error) {
-      if (error.status === 401) window.location.replace('#login');
-      throw error;
-    }
-  }
-
-  const projects = result.projects ?? [];
-  const projectNames = new Map(projects.map(({ id, name }) => [id, name]));
-  const tasks = result.tasks ?? [];
-  const visibleTasks = filterTasks(tasks, filters, now);
-  const team = projects.find(({ id }) => id === editing?.projectId)?.members ?? [];
-  const currentAssignee = editing?.assigneeUserId;
-  const editorTeam = currentAssignee && !findMemberByAssignee(team, currentAssignee)
-    ? [...team, { id: currentAssignee, email: currentAssignee, name: result.viewerName }]
-    : team;
-
-  return (
-    <section className="prototype-kanban" aria-labelledby="personal-calendar-title">
-      <header className="mb-6 space-y-3">
-        <nav aria-label="Personal Calendar breadcrumb">
-          <ol className="m-0 flex list-none items-center gap-1.5 p-0 text-xs text-[var(--text)]">
-            <li><a href="#home" className="rounded-sm hover:text-[var(--text-h)] hover:underline">Home</a></li>
-            <li aria-hidden="true">/</li>
-            <li aria-current="page" className="font-semibold text-[var(--text-h)]">Calendar</li>
-          </ol>
-        </nav>
-        <div>
-          <h1 id="personal-calendar-title" className="!m-0 !text-2xl/8 !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]/9">
-            Personal Calendar
-          </h1>
-          <p className="mt-1 text-xs text-[var(--text)]">See what’s due across your projects and plan your work in one place.</p>
-        </div>
-      </header>
-      <p role="status" className="sr-only">{notice}</p>
-      {result.status === 'loading' && <p role="status" className="text-sm">Loading assigned tasks…</p>}
-      {result.status === 'error' && (
-        <div className="space-y-2">
-          <p role="alert" className="text-sm">{result.message}</p>
-          <button type="button" className={`${headerButtonClass} items-center px-2.5`} onClick={() => {
-            setResult({ status: 'loading' });
-            setAttempt((value) => value + 1);
-          }}>Retry</button>
-        </div>
-      )}
-      {result.status === 'success' && (
-        <>
-          <TaskFilters filters={filters} projects={projects} onChange={setFilters} />
-          {!visibleTasks.length && (
-            <p role="status" className="mb-4 rounded-md border border-[var(--border)] p-3 text-sm">
-              {tasks.length ? 'No assigned tasks match these filters.' : 'No tasks are assigned to you yet.'}
-            </p>
-          )}
-          <ProjectCalendar
-            tasks={visibleTasks}
-            projectNames={projectNames}
-            now={now}
-            onOpenTask={(task) => {
-              recordProjectVisit(task.projectId, projectNames.get(task.projectId));
-              window.location.hash = '#kanban?view=board';
-            }}
-            onEdit={(task) => {
-              setNotice('');
-              setEditing(task);
-            }}
-          />
-        </>
-      )}
-      {editing && (
-        <TaskModal task={editing} stages={STAGES} team={editorTeam} onSave={saveTask} onClose={() => setEditing(null)} />
-      )}
-    </section>
-  );
-}
+export { PersonalCalendar } from '../components/kanban/PersonalCalendar.jsx';
 
 function readView() {
   const [route, query] = window.location.hash.slice(1).split('?');
   const view = new URLSearchParams(query).get('view');
-  return route.toLowerCase() === 'kanban' && VIEWS.some(({ id }) => id === view)
-    ? view
-    : 'board';
+  return route.toLowerCase() === 'kanban' && VIEWS.some(({ id }) => id === view) ? view : 'board';
 }
 
-function ViewIcon({ view }) {
-  return <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    {view === 'board' ? <><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="10" rx="1" /><rect x="17" y="4" width="4" height="13" rx="1" /></> : view === 'calendar' ? <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></> : <><path d="M5 21V4m0 1h11l-2 4 2 4H5" /></>}
-  </svg>;
-}
-
-function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
-  const tabs = useRef([]);
-  const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-2.5`;
-
-  function navigateTabs(event, index) {
-    let next;
-    switch (event.key) {
-      case 'ArrowLeft': next = (index + VIEWS.length - 1) % VIEWS.length; break;
-      case 'ArrowRight': next = (index + 1) % VIEWS.length; break;
-      case 'Home': next = 0; break;
-      case 'End': next = VIEWS.length - 1; break;
-      default: return;
-    }
-    event.preventDefault();
-    tabs.current[next]?.focus();
-    onSelectView(VIEWS[next].id);
-  }
-
-  return (
-    <div className="mb-3 flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        disabled={busy || view === 'milestones'}
-        onClick={onAddTask}
-        className={`${buttonClass} ${filledButtonClass} enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50`}
-      >
-        <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-        <span className="sr-only sm:not-sr-only">Add Task</span>
-      </button>
-      <span aria-hidden="true" className="h-6 border-l border-[var(--border-strong)]" />
-      <div role="tablist" aria-label="Project views" className="flex flex-wrap items-center gap-2">
-        {VIEWS.map(({ id: key, label }, index) => (
-          <button
-            key={key}
-            ref={(element) => { tabs.current[index] = element; }}
-            type="button"
-            role="tab"
-            id={`${id}-tab-${key}`}
-            aria-controls={`${id}-panel-${key}`}
-            aria-selected={view === key}
-            tabIndex={view === key ? 0 : -1}
-            onClick={() => onSelectView(key)}
-            onKeyDown={(event) => navigateTabs(event, index)}
-            className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--accent-bg)]'}`}
-          >
-            <ViewIcon view={key} />
-            <span className="sr-only sm:not-sr-only">{label}</span>
-          </button>
-        ))}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-const ROLE_BADGE_TYPES = {
-  owner: 'owner',
-  'project manager': 'manager',
-  developer: 'developer',
-  'senior developer': 'developer',
-  'junior developer': 'junior-developer',
-  designer: 'designer',
-  'ui designer': 'designer',
-  tester: 'tester',
-  observer: 'member',
-  member: 'member',
-};
-
-function ProjectRoleBadge({ role }) {
-  const roleKey = String(role || 'Member').trim().toLowerCase();
-  const badgeType = ROLE_BADGE_TYPES[roleKey] || 'member';
-  const label = roleKey === 'ui designer'
-    ? 'UI Designer'
-    : roleKey.replace(/\b\w/g, (letter) => letter.toUpperCase());
-
-  return (
-    <span className={`kanban-role-badge kanban-role-${badgeType} inline-flex items-center rounded-md border px-1 font-mono text-xs/[14px]`}>
-      {label}
-    </span>
-  );
-}
-
-export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, mobileProjectSwitcher }) {
-  return (
-    <header className="mb-6 space-y-3">
-      {(showBreadcrumb || currentUserRole) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {showBreadcrumb && (
-            <nav aria-label="Kanban breadcrumb">
-              <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
-                <li>
-                  <a
-                    href="#projects"
-                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                  >
-                    Projects
-                  </a>
-                </li>
-                <li aria-hidden="true">/</li>
-                <li>
-                  <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                    {projectName || 'Project'}
-                  </span>
-                </li>
-              </ol>
-            </nav>
-          )}
-          {currentUserRole && (
-            <div className="ml-auto flex items-center gap-2 text-xs text-[var(--text)]">
-              Your project role:
-              <ProjectRoleBadge role={currentUserRole} />
-            </div>
-          )}
-        </div>
-      )}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="!m-0 [overflow-wrap:anywhere] !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">{projectName || 'Project'}</h1>
-          <p className="mt-1 text-xs text-[var(--text)]">
-            Organise project tasks, track deadlines, and see work move through each stage.
-          </p>
-        </div>
-        {mobileProjectSwitcher}
-      </div>
-    </header>
-  );
-}
-
-function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false }) {
-  const [open, setOpen] = useState(false);
-  const optionsId = useId();
-  const wrapperRef = useRef(null);
-  const buttonRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function closeOutside(event) {
-      if (!wrapperRef.current?.contains(event.target)) setOpen(false);
-    }
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
-  }, [open]);
-
-  return (
-    <div
-      ref={wrapperRef}
-      className="relative"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) {
-          setOpen(false);
-          buttonRef.current?.focus();
-        }
-      }}
-    >
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-expanded={open}
-        aria-controls={optionsId}
-        onClick={() => setOpen((value) => !value)}
-        aria-label={compact ? 'Switch project' : undefined}
-        title={compact ? 'Switch project' : undefined}
-        className={compact
-          ? 'kanban-button kanban-button-square rounded-full text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
-          : `${headerButtonClass} ${filledButtonClass} items-stretch overflow-hidden shadow-2xs transition-opacity hover:opacity-90`}
-      >
-        {compact ? (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5" /></svg>
-        ) : (
-          <>
-            <span className="flex items-center px-2.5">Switch Projects</span>
-            <span className="flex w-[calc(var(--kanban-control-size)-2px)] shrink-0 items-center justify-center border-l border-[var(--border-strong)]">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </span>
-          </>
-        )}
-      </button>
-      <ul
-        id={optionsId}
-        hidden={!open}
-        aria-label="Projects"
-        className="absolute right-0 z-20 mt-1.5 max-h-64 w-56 list-none overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg)] p-0 py-1 shadow-[var(--shadow)]"
-      >
-        {projects.map((project) => (
-          <li key={project.id}>
-            <button
-              type="button"
-              aria-current={project.id === projectId ? 'true' : undefined}
-              onClick={() => {
-                setOpen(false);
-                buttonRef.current?.focus();
-                onSelectProject(project.id);
-              }}
-              className="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)]"
-            >
-              <span className="min-w-0 break-words">{project.name}</span>
-              {project.id === projectId && <span className="text-[var(--accent)]">Current</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-// Project identity and members belong to the parent project page.
-// SPRINT 3 - Receive project-specific RBAC permissions.
 export default function KanbanPage({
   projectId,
   projectName = 'Project',
@@ -706,12 +99,13 @@ function ProjectKanban({
   const session = getSession();
 
   const currentUserId = String(session?.user?.id || session?.user?._id || '');
-  const currentUserEmail = String(session?.user?.email || '').trim().toLowerCase();
+  const currentUserEmail = String(session?.user?.email || '')
+    .trim()
+    .toLowerCase();
 
   // SPRINT 3 - Permissions come from the project backend.
   const hasPermission = (permission) =>
-    Array.isArray(permissions) &&
-    permissions.includes(permission);
+    Array.isArray(permissions) && permissions.includes(permission);
 
   const canCreateTasks = hasPermission('create_tasks');
   const canEditAllTasks = hasPermission('edit_all_tasks');
@@ -730,8 +124,8 @@ function ProjectKanban({
     const assignee = String(task.assigneeUserId);
     return Boolean(
       (currentUserId && assignee === currentUserId) ||
-        (currentUserEmail && canonicalAssigneeEmail(assignee, members) === currentUserEmail) ||
-        (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail),
+      (currentUserEmail && canonicalAssigneeEmail(assignee, members) === currentUserEmail) ||
+      (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail),
     );
   }
 
@@ -739,10 +133,12 @@ function ProjectKanban({
     return canReassignTask(permissions, task, isOwnTask);
   }
 
-  useEffect(() => () => {
-    reassignmentDecision.current?.(false);
-    reassignmentDecision.current = null;
-  }, []);
+  useEffect(
+    () => () => {
+      reassignmentDecision.current?.(false);
+      reassignmentDecision.current = null;
+    },
+    []);
 
   function confirmReassignment(task, assigneeUserId) {
     if (canEditAllTasks || !isOwnTask(task) || isOwnTask({ assigneeUserId })) return true;
@@ -765,24 +161,12 @@ function ProjectKanban({
   // SPRINT 3 - Managers can edit any task.
   // Contributors can edit only their assigned tasks.
   function canEditTask(task) {
-    return Boolean(
-      task &&
-      (
-        canEditAllTasks ||
-        (canEditOwnTasks && isOwnTask(task))
-      )
-    );
+    return Boolean(task && (canEditAllTasks || (canEditOwnTasks && isOwnTask(task))));
   }
 
   // SPRINT 3 - Check deletion permission for each task.
   function canDeleteTask(task) {
-    return Boolean(
-      task &&
-      (
-        canDeleteTasks ||
-        (canDeleteOwnTasks && isOwnTask(task))
-      )
-    );
+    return Boolean(task && (canDeleteTasks || (canDeleteOwnTasks && isOwnTask(task))));
   }
 
   // Moving a task changes its status, so content-edit
@@ -886,9 +270,7 @@ function ProjectKanban({
   }, [board, view, canCreateTasks]);
   async function mutate(operation, confirm) {
     if (lock.current) {
-      throw new Error(
-        'Please wait for the current save to finish.'
-      );
+      throw new Error('Please wait for the current save to finish.');
     }
 
     lock.current = true;
@@ -924,7 +306,11 @@ function ProjectKanban({
     };
   }, []);
 
-  async function saveTask(fields, saveBriefing = null, milestoneChanges = [], currentBriefingChange) {
+  async function saveTask(
+    fields,
+    saveBriefing = null,
+    milestoneChanges = [],
+    currentBriefingChange) {
     if (!editing) {
       throw new Error('No task is currently selected.');
     }
@@ -933,9 +319,7 @@ function ProjectKanban({
 
     // SPRINT 3 - Observers cannot create tasks.
     if (!previous && !canCreateTasks) {
-      throw new Error(
-        'You do not have permission to create tasks.'
-      );
+      throw new Error('You do not have permission to create tasks.');
     }
 
     let permittedFields = {};
@@ -970,28 +354,18 @@ function ProjectKanban({
       // SPRINT 3 - Assignment is independent of
       // permission to edit task content.
       const canAssignPrevious = canAssignTask(previous);
-      if (
-        canAssignPrevious &&
-        Object.hasOwn(fields, 'assigneeUserId')
-      ) {
-        const oldAssignee = String(
-          previous.assigneeUserId || ''
-        );
+      if (canAssignPrevious && Object.hasOwn(fields, 'assigneeUserId')) {
+        const oldAssignee = String(previous.assigneeUserId || '');
 
-        const newAssignee = String(
-          fields.assigneeUserId || ''
-        );
+        const newAssignee = String(fields.assigneeUserId || '');
 
         if (oldAssignee !== newAssignee) {
-          permittedFields.assigneeUserId =
-            fields.assigneeUserId || null;
+          permittedFields.assigneeUserId = fields.assigneeUserId || null;
         }
       }
 
       if (!canEditTask(previous) && !canAssignPrevious) {
-        throw new Error(
-          'You do not have permission to edit this task.'
-        );
+        throw new Error('You do not have permission to edit this task.');
       }
 
       if (Object.keys(permittedFields).length === 0 && !saveBriefing && !milestoneChanges.length) {
@@ -1022,7 +396,9 @@ function ProjectKanban({
       updateSavedTask(task);
       setEditing((current) => ({
         ...current,
-        task: { ...task, initialBriefingGrant: task.initialBriefingGrant ?? current.task?.initialBriefingGrant },
+        task: {
+          ...task,
+          initialBriefingGrant: task.initialBriefingGrant ?? current.task?.initialBriefingGrant },
       }));
       window.dispatchEvent(new Event('taskschange'));
     }
@@ -1030,29 +406,35 @@ function ProjectKanban({
     return mutate(
       async () => {
         // Save before reassigning when the editor is about to lose their content-edit permission.
-        const saveBeforeReassignment = previous && currentBriefingChange !== undefined &&
-          Object.hasOwn(permittedFields, 'assigneeUserId') && canEditTask(previous) &&
+        const saveBeforeReassignment =
+          previous &&
+          currentBriefingChange !== undefined &&
+          Object.hasOwn(permittedFields, 'assigneeUserId') &&
+          canEditTask(previous) &&
           !canEditTask({ ...previous, assigneeUserId: permittedFields.assigneeUserId });
         if (saveBeforeReassignment) await saveBriefing(previous);
 
         let task;
         if (previous && Object.keys(permittedFields).length === 0) task = previous;
-        else task = previous
-          ? await api.updateTask(projectId, previous.id, permittedFields)
-          : await api.createTask(projectId, permittedFields, currentBriefingChange);
+        else
+          task = previous
+            ? await api.updateTask(projectId, previous.id, permittedFields)
+            : await api.createTask(projectId, permittedFields, currentBriefingChange);
 
         if (saveBriefing && !saveBeforeReassignment) {
           try {
             const record = await saveBriefing(task);
-            if (record) task = {
-              ...task,
-              context: record.briefing,
-              contextTool: record.tool || null,
-              contextUpdatedAt: record.updatedAt || record.createdAt,
-            };
+            if (record)
+              task = {
+                ...task,
+                context: record.briefing,
+                contextTool: record.tool || null,
+                contextUpdatedAt: record.updatedAt || record.createdAt,
+              };
           } catch (issue) {
             preserveSavedTask(task);
-            throw new Error(`Task saved. Could not save the briefing. ${issue.message}`, { cause: issue });
+            throw new Error(`Task saved. Could not save the briefing. ${issue.message}`, {
+              cause: issue });
           }
         }
         if (milestoneChanges.length) {
@@ -1063,7 +445,8 @@ function ProjectKanban({
           } catch (issue) {
             // Preserve the saved task ID so retrying the link cannot create another task.
             preserveSavedTask(task);
-            throw new Error(`Task saved. Could not update all milestone links. ${issue.message}`, { cause: issue });
+            throw new Error(`Task saved. Could not update all milestone links. ${issue.message}`, {
+              cause: issue });
           }
         }
         return task;
@@ -1073,9 +456,7 @@ function ProjectKanban({
 
         setFeedback({
           taskId: task.id,
-          message: previous
-            ? 'Task saved.'
-            : 'Task created.',
+          message: previous ? 'Task saved.' : 'Task created.',
         });
 
         setEditing(null);
@@ -1085,9 +466,7 @@ function ProjectKanban({
   }
 
   async function moveTask(id, status) {
-    const previous = board?.tasks.find(
-      (task) => task.id === id
-    );
+    const previous = board?.tasks.find((task) => task.id === id);
 
     if (
       lock.current ||
@@ -1103,8 +482,7 @@ function ProjectKanban({
       setFeedback({
         taskId: id,
         error: true,
-        message:
-          'You do not have permission to move this task.',
+        message: 'You do not have permission to move this task.',
       });
 
       return;
@@ -1112,28 +490,20 @@ function ProjectKanban({
 
     try {
       const request = mutate(
-        () =>
-          api.updateTask(projectId, id, { status }),
+        () => api.updateTask(projectId, id, { status }),
         (task) => {
           setBoard((current) => ({
             ...current,
             tasks: current.tasks.map((item) =>
-              item.id === id ? task : item
-            ),
+              item.id === id ? task : item),
           }));
 
           setFeedback({
             taskId: id,
-            message: `Moved to ${
-              STAGES.find(
-                (stage) => stage.id === task.status
-              )?.label || task.status
-            }.`,
+            message: `Moved to ${stageLabel(task.status) || task.status}.`,
           });
 
-          window.dispatchEvent(
-            new Event('taskschange')
-          );
+          window.dispatchEvent(new Event('taskschange'));
         }
       );
 
@@ -1148,11 +518,7 @@ function ProjectKanban({
         setFeedback({
           taskId: id,
           error: true,
-          message: `${error.message} Task remains in ${
-            STAGES.find(
-              (stage) => stage.id === previous.status
-            )?.label || previous.status
-          }. Drag again to retry.`,
+          message: `${error.message} Task remains in ${stageLabel(previous.status) || previous.status}. Drag again to retry.`,
         });
       }
     }
@@ -1237,28 +603,16 @@ function ProjectKanban({
     // SPRINT 3 - All contributors can edit deliverables.
     // Observers cannot.
     if (!canEditDeliverables) {
-      return Promise.reject(
-        new Error(
-          'You do not have permission to edit deliverables.'
-        )
-      );
+      return Promise.reject(new Error('You do not have permission to edit deliverables.'));
     }
 
     return mutate(
-      () =>
-        api.saveDeliverable(
-          projectId,
-          group.type,
-          group.links
-        ),
+      () => api.saveDeliverable(projectId, group.type, group.links),
       (saved) => {
         setBoard((current) => ({
           ...current,
           anchors: current.anchors.map((anchor) =>
-            anchor.type === saved.type
-              ? saved
-              : anchor
-          ),
+            anchor.type === saved.type ? saved : anchor),
         }));
       }
     );
@@ -1293,7 +647,7 @@ function ProjectKanban({
             </p>
             <button
               type="button"
-              className="min-h-11 rounded-md border border-[var(--border-strong)] px-4 py-2"
+              className={retryButtonClass}
               onClick={() => {
                 setLoadError('');
                 setAttempt((value) => value + 1);
@@ -1316,10 +670,7 @@ function ProjectKanban({
   const canSwitchProjects = projects.length > 0 && Boolean(onSelectProject);
 
   return (
-    <section
-      className="prototype-kanban kanban-project-page"
-      aria-label={`${projectName} Kanban`}
-    >
+    <section className="prototype-kanban kanban-project-page" aria-label={`${projectName} Kanban`}>
       <a
         href="#kanban-main"
         onClick={(event) => {
@@ -1335,7 +686,16 @@ function ProjectKanban({
         projectName={projectName}
         showBreadcrumb={showBreadcrumb}
         currentUserRole={currentUserRole}
-        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div> : null}
+        mobileProjectSwitcher={
+          canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden">
+              <ProjectSwitcher
+                compact
+                projectId={projectId}
+                projects={projects}
+                onSelectProject={onSelectProject}
+              />
+            </div> : null
+        }
       />
 
       <KanbanViewControls
@@ -1347,9 +707,17 @@ function ProjectKanban({
       >
         {(view === 'board' || canSwitchProjects) && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-            {view === 'board' && <div className="hidden sm:block"><KanbanColourKey buttonClass={headerButtonClass} /></div>}
+            {view === 'board' && <div className="hidden sm:block">
+                <KanbanColourKey buttonClass={headerButtonClass} />
+              </div>}
             {canSwitchProjects && (
-              <div className="hidden sm:block"><ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div>
+              <div className="hidden sm:block">
+                <ProjectSwitcher
+                  projectId={projectId}
+                  projects={projects}
+                  onSelectProject={onSelectProject}
+                />
+              </div>
             )}
           </div>
         )}
@@ -1384,7 +752,12 @@ function ProjectKanban({
       )}
 
       {view !== 'milestones' && (
-        <TaskFilters filters={filters} members={members} onChange={setFilters} compactSpacing={view === 'board'} />
+        <TaskFilters
+          filters={filters}
+          members={members}
+          onChange={setFilters}
+          compactSpacing={view === 'board'}
+        />
       )}
 
       <div role="status" aria-live="polite" className="sr-only">
@@ -1403,17 +776,7 @@ function ProjectKanban({
               panelRef.current?.focus();
             }}
           >
-            <svg
-              aria-hidden="true"
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
+            <CloseIcon size={14} />
           </button>
         </div>
       )}
@@ -1472,7 +835,12 @@ function ProjectKanban({
           hidden={view !== 'milestones'}
         >
           {view === 'milestones' && (
-            <ProjectMilestones projectId={projectId} tasks={board.tasks} members={members} canEdit={canCreateTasks} />
+            <ProjectMilestones
+              projectId={projectId}
+              tasks={board.tasks}
+              members={members}
+              canEdit={canCreateTasks}
+            />
           )}
         </div>
       </div>
@@ -1498,13 +866,13 @@ function ProjectKanban({
           canEditContent={canEditModalContent}
           canAssign={canAssignModalTask}
           canDelete={canDeleteTask(editing.task)}
-          canSave={
-            canEditModalContent ||
-            Boolean(editing.task && canAssignModalTask)
-          }
+          canSave={canEditModalContent || Boolean(editing.task && canAssignModalTask)}
         />
       )}
-      {reassignment && <ReassignTaskDialog assigneeName={reassignment.assigneeName} onDecision={finishReassignment} />}
+      {reassignment && <ReassignTaskDialog
+          assigneeName={reassignment.assigneeName}
+          onDecision={finishReassignment}
+        />}
     </section>
   );
 }

@@ -23,7 +23,8 @@ const {
 } = require('../middleware/projectPermissions');
 
 const DEMO_ACTOR = { email: 'demo@example.com', name: 'Demo User' };
-const REASSIGN_DENIED = 'Only the current assignee or a project manager or owner can reassign this task.';
+const REASSIGN_DENIED =
+  'Only the current assignee or a project manager or owner can reassign this task.';
 
 function actorFromReq(req) {
   return req.user ? { email: req.user.email, name: req.user.name } : DEMO_ACTOR;
@@ -171,9 +172,7 @@ function createKanbanRouter({
 
   function membershipQuery(user) {
     return {
-      $or: [
-        { 'members.userId': String(user._id) },
-        { 'members.email': user.email },
+      $or: [{ 'members.userId': String(user._id) }, { 'members.email': user.email },
       ],
     };
   }
@@ -185,12 +184,13 @@ function createKanbanRouter({
     if (req.params.projectId !== 'personal-calendar') {
       return res.status(404).json({ error: 'Calendar not found.' });
     }
-    const projects = (await Project.find(membershipQuery(req.user)).sort({ name: 1 }).lean()).filter(
-      (project) => {
-        const member = findProjectMember(project, req.user);
-        if (!member) return false;
-        return member.role ? hasPermission(member.role, 'view_tasks') : true;
-      },
+    const projects = (
+      await Project.find(membershipQuery(req.user)).sort({ name: 1 }).lean()
+    ).filter((project) => {
+      const member = findProjectMember(project, req.user);
+      if (!member) return false;
+      return member.role ? hasPermission(member.role, 'view_tasks') : true;
+    },
     );
     const scopes = projects.map((project) => ({
       projectId: String(project._id),
@@ -198,7 +198,9 @@ function createKanbanRouter({
     }));
     await Promise.all(scopes.map(({ projectId }) => Task.ensureTaskNumbers(projectId)));
     const tasks = scopes.length
-      ? await Task.find({ archived: { $ne: true }, $or: scopes }).sort({ createdAt: 1 }).lean()
+      ? await Task.find({ archived: { $ne: true }, $or: scopes })
+          .sort({ createdAt: 1 })
+          .lean()
       : [];
     res.json({
       tasks,
@@ -231,8 +233,7 @@ function createKanbanRouter({
 
     const currentMember = findProjectMember(project, req.user);
     const role = currentMember?.role || 'member';
-    const canEdit =
-      hasPermission(role, 'edit_all_tasks') || hasPermission(role, 'edit_own_tasks');
+    const canEdit = hasPermission(role, 'edit_all_tasks') || hasPermission(role, 'edit_own_tasks');
     const canAssign = hasPermission(role, 'assign_tasks');
     if (!canEdit && !canAssign) {
       return forbidden(res, 'You do not have permission to edit or assign tasks.');
@@ -258,7 +259,9 @@ function createKanbanRouter({
       }
       const assigneeEmail = canonicalAssignee(project, fields.assigneeUserId);
       if (assigneeEmail === undefined) {
-        return res.status(400).json({ error: 'The assignee must be a registered member of this project.' });
+        return res
+          .status(400)
+          .json({ error: 'The assignee must be a registered member of this project.' });
       }
       fields.assigneeUserId = assigneeEmail;
     }
@@ -422,8 +425,10 @@ function createKanbanRouter({
 
   function canEditCurrentBriefing(req, task = req.promptRecordTask) {
     const assignee = task.assigneeUserId;
-    return canPerform(req, 'edit_all_tasks') || (canPerform(req, 'edit_own_tasks') &&
-      assignee != null && assignmentKeys(req.project, req.user).includes(String(assignee)));
+    return canPerform(req, 'edit_all_tasks') ||
+      (canPerform(req, 'edit_own_tasks') &&
+        assignee != null &&
+        assignmentKeys(req.project, req.user).includes(String(assignee)));
   }
 
   function isProjectOwner(req) {
@@ -470,7 +475,9 @@ function createKanbanRouter({
   }
 
   async function promptRecordsNewestFirst(scope) {
-    return TaskPromptRecord.find({ ...scope, ...libraryRecordsOnly }).sort({ createdAt: -1, _id: -1 }).lean();
+    return TaskPromptRecord.find({ ...scope, ...libraryRecordsOnly })
+      .sort({ createdAt: -1, _id: -1 })
+      .lean();
   }
 
   function samePromptRecord(record, fields) {
@@ -485,11 +492,12 @@ function createKanbanRouter({
     const [latest] = await promptRecordsNewestFirst(scope);
     await Task.findOneAndUpdate(
       { _id: scope.taskId, projectId: scope.projectId },
-      { $set: {
-        context: latest?.briefing || '',
-        contextTool: latest?.tool || null,
-        contextUpdatedAt: latest ? (latest.updatedAt || latest.createdAt || new Date()) : null,
-      } },
+      {
+        $set: {
+          context: latest?.briefing || '',
+          contextTool: latest?.tool || null,
+          contextUpdatedAt: latest ? (latest.updatedAt || latest.createdAt || new Date()) : null,
+        } },
       { new: false, runValidators: true },
     );
     return latest;
@@ -505,12 +513,14 @@ function createKanbanRouter({
       ]);
       res.json({
         records: records.map((record) => promptRecordResponse(record, req)),
-        currentBriefing: currentBriefing ? {
-          briefing: currentBriefing.briefing,
-          tool: currentBriefing.tool,
-          outcome: currentBriefing.outcome,
-          note: currentBriefing.note,
-        } : null,
+        currentBriefing: currentBriefing
+          ? {
+              briefing: currentBriefing.briefing,
+              tool: currentBriefing.tool,
+              outcome: currentBriefing.outcome,
+              note: currentBriefing.note,
+            }
+          : null,
         canCreate: canCreatePromptRecords(req),
       });
     })
@@ -526,52 +536,70 @@ function createKanbanRouter({
         clearCurrent ? TaskPromptRecord.findOne(currentQuery).lean() : null,
       ]);
       const duplicate = samePromptRecord(latest, fields);
-      const record = duplicate ? latest : await TaskPromptRecord.create({
-        ...req.promptRecordScope,
-        ...fields,
-        authorId: String(req.user._id),
-        authorName: req.user.name,
-      });
+      const record = duplicate
+        ? latest
+        : await TaskPromptRecord.create({
+            ...req.promptRecordScope,
+            ...fields,
+            authorId: String(req.user._id),
+            authorName: req.user.name,
+          });
       await syncTaskPromptMirror(req.promptRecordScope);
       if (current) {
         // A briefing updated while publishing belongs to the new editor's save.
-        await TaskPromptRecord.findOneAndDelete({ ...currentQuery, _id: current._id, updatedAt: current.updatedAt });
+        await TaskPromptRecord.findOneAndDelete({
+          ...currentQuery,
+          _id: current._id,
+          updatedAt: current.updatedAt });
       }
       res.status(duplicate ? 200 : 201).json(promptRecordResponse(record, req));
     });
 
-  router.put('/tasks/:taskId/current-briefing', requirePermission('view_tasks'), loadPromptRecordTask, async (req, res) => {
-    const canEdit = canEditCurrentBriefing(req);
-    const initialGrant = req.body?.initialBriefingGrant;
-    if (!canEdit && (!initialGrant || !canCreatePromptRecords(req) || req.body.briefing === null)) {
-      return forbidden(res, 'You do not have permission to edit this task’s briefing.');
-    }
-
-    const query = { ...req.promptRecordScope, inLibrary: false };
-    if (req.body?.briefing === null) {
-      await TaskPromptRecord.findOneAndDelete(query);
-    } else {
-      const fields = promptRecordFields(req.body, false, false);
-      if (!canEdit && !allowsInitialBriefing(initialGrant, req.user._id, req.promptRecordScope, fields)) {
+  router.put(
+    '/tasks/:taskId/current-briefing',
+    requirePermission('view_tasks'),
+    loadPromptRecordTask,
+    async (req, res) => {
+      const canEdit = canEditCurrentBriefing(req);
+      const initialGrant = req.body?.initialBriefingGrant;
+      if (
+        !canEdit &&
+        (!initialGrant || !canCreatePromptRecords(req) || req.body.briefing === null)
+      ) {
         return forbidden(res, 'You do not have permission to edit this task’s briefing.');
       }
-      const update = {
-        ...fields,
-        inLibrary: false,
-        authorId: String(req.user._id),
-        authorName: req.user.name,
-      };
-      // Writes must wait until the model's partial unique index is ready.
-      await TaskPromptRecord.init?.();
-      const record = await TaskPromptRecord.findOneAndUpdate(query,
-        canEdit ? { $set: update } : { $setOnInsert: update },
-        { upsert: true, new: true, runValidators: true });
-      if (!canEdit && !samePromptRecord(record, fields)) {
-        return res.status(409).json({ error: 'The task already has a different current briefing.' });
+
+      const query = { ...req.promptRecordScope, inLibrary: false };
+      if (req.body?.briefing === null) {
+        await TaskPromptRecord.findOneAndDelete(query);
+      } else {
+        const fields = promptRecordFields(req.body, false, false);
+        if (
+          !canEdit &&
+          !allowsInitialBriefing(initialGrant, req.user._id, req.promptRecordScope, fields)
+        ) {
+          return forbidden(res, 'You do not have permission to edit this task’s briefing.');
+        }
+        const update = {
+          ...fields,
+          inLibrary: false,
+          authorId: String(req.user._id),
+          authorName: req.user.name,
+        };
+        // Writes must wait until the model's partial unique index is ready.
+        await TaskPromptRecord.init?.();
+        const record = await TaskPromptRecord.findOneAndUpdate(
+          query,
+          canEdit ? { $set: update } : { $setOnInsert: update },
+          { upsert: true, new: true, runValidators: true });
+        if (!canEdit && !samePromptRecord(record, fields)) {
+          return res
+            .status(409)
+            .json({ error: 'The task already has a different current briefing.' });
+        }
       }
-    }
-    res.status(204).end();
-  });
+      res.status(204).end();
+    });
 
   router
     .route('/tasks/:taskId/prompt-records/:promptRecordId')
@@ -605,7 +633,10 @@ function createKanbanRouter({
   // SPRINT 3 - Observers cannot create tasks.
   router.post('/tasks', requirePermission('create_tasks'), async (req, res) => {
     const fields = taskFields(req.body);
-    const initialBriefing = req.body.initialBriefing == null ? null : promptRecordFields(req.body.initialBriefing, false, false);
+    const initialBriefing =
+      req.body.initialBriefing == null
+        ? null
+        : promptRecordFields(req.body.initialBriefing, false, false);
 
     if (fields.assigneeUserId && !canPerform(req, 'assign_tasks')) {
       return forbidden(res, 'You do not have permission to assign tasks.');
@@ -631,7 +662,11 @@ function createKanbanRouter({
     if (initialBriefing && !canEditCurrentBriefing(req, task)) {
       const scope = { projectId: req.params.projectId, taskId: String(task._id) };
       const response = typeof task.toJSON === 'function' ? task.toJSON() : task;
-      res.status(201).json({ ...response, initialBriefingGrant: issueInitialBriefingGrant(req.user._id, scope, initialBriefing) });
+      res
+        .status(201)
+        .json({
+          ...response,
+          initialBriefingGrant: issueInitialBriefingGrant(req.user._id, scope, initialBriefing) });
     } else {
       res.status(201).json(task);
     }
@@ -712,10 +747,7 @@ function createKanbanRouter({
       return res.json(previous);
     }
 
-    if (
-      Object.hasOwn(changedFields, 'context') ||
-      Object.hasOwn(changedFields, 'contextTool')
-    ) {
+    if (Object.hasOwn(changedFields, 'context') || Object.hasOwn(changedFields, 'contextTool')) {
       changedFields.contextUpdatedAt = new Date();
     }
 
@@ -850,7 +882,9 @@ function createKanbanRouter({
   function milestoneReview(req, milestone, reviewers) {
     const actor = req.currentMember.email?.trim().toLowerCase();
     const reviewer = reviewers.find(({ id }) => id === milestone.reviewerId) ?? null;
-    const allowed = Boolean(actor && canPerform(req, 'create_tasks') &&
+    const allowed = Boolean(
+      actor &&
+      canPerform(req, 'create_tasks') &&
       (reviewer ? reviewer.id === actor : !milestone.requiresReview));
     return { actor, reviewer, allowed };
   }
@@ -863,11 +897,19 @@ function createKanbanRouter({
 
   async function milestoneTasks(projectId, ids) {
     if (!ids.length) return new Map();
-    const tasks = await Task.find({ projectId, _id: { $in: ids } }).sort({ createdAt: 1 }).lean();
+    const tasks = await Task.find({ projectId, _id: { $in: ids } })
+      .sort({ createdAt: 1 })
+      .lean();
     return new Map(
       tasks.map(({ _id, title, status, archived, dueDate, assigneeUserId }) => [
         String(_id),
-        { _id, title, status, archived: archived === true, dueDate: dueDate ?? null, assigneeUserId: assigneeUserId ?? null },
+        {
+          _id,
+          title,
+          status,
+          archived: archived === true,
+          dueDate: dueDate ?? null,
+          assigneeUserId: assigneeUserId ?? null },
       ]),
     );
   }
@@ -897,7 +939,9 @@ function createKanbanRouter({
       linkedTasks,
       missingTaskCount,
       effectiveReviewer: reviewer,
-      canConfirm: allowed && !complete &&
+      canConfirm:
+        allowed &&
+        !complete &&
         missingTaskCount === 0 &&
         linkedTasks.every(({ status }) => status === 'done'),
       canWithdraw: allowed && complete,
@@ -918,7 +962,9 @@ function createKanbanRouter({
     const fields = milestoneFields(req.body);
     const reviewers = milestoneReviewers(req.project);
     if (!validateMilestoneReviewer(req.project, fields, reviewers))
-      return res.status(400).json({ error: 'Choose a reviewer with milestone editing permission in this project.' });
+      return res
+        .status(400)
+        .json({ error: 'Choose a reviewer with milestone editing permission in this project.' });
     const tasks = await validateMilestoneLinks(req.params.projectId, fields);
     const milestone = await Milestone.create({
       ...fields,
@@ -936,25 +982,40 @@ function createKanbanRouter({
     if (!previous) return res.status(404).json({ error: 'Milestone not found in this project.' });
     const reviewers = milestoneReviewers(req.project);
     if (!validateMilestoneReviewer(req.project, fields, reviewers))
-      return res.status(400).json({ error: 'Choose a reviewer with milestone editing permission in this project.' });
+      return res
+        .status(400)
+        .json({ error: 'Choose a reviewer with milestone editing permission in this project.' });
 
     const tasks = await validateMilestoneLinks(query.projectId, fields) ??
       await milestoneTasks(query.projectId, previous.taskIds ?? []);
     if (fields.status) {
-      const { actor, reviewer, allowed } = milestoneReview(req, milestoneDefaults(previous), reviewers);
+      const { actor, reviewer, allowed } = milestoneReview(
+        req,
+        milestoneDefaults(previous),
+        reviewers);
       if (!allowed) {
-        return forbidden(res, reviewer
-          ? 'Only the assigned reviewer can confirm or withdraw this milestone.'
-          : 'Assign an eligible reviewer before confirming or withdrawing this milestone.');
+        return forbidden(
+          res,
+          reviewer
+            ? 'Only the assigned reviewer can confirm or withdraw this milestone.'
+            : 'Assign an eligible reviewer before confirming or withdrawing this milestone.');
       }
       if (fields.status === previous.status)
-        return res.status(400).json({ error: 'The milestone already has this confirmation status.' });
+        return res
+          .status(400)
+          .json({ error: 'The milestone already has this confirmation status.' });
       const confirming = fields.status === 'complete';
       if (confirming && tasks.size !== (previous.taskIds?.length ?? 0)) {
-        return res.status(400).json({ error: 'Save the current linked task list before confirming. A linked task was removed.' });
+        return res
+          .status(400)
+          .json({
+            error:
+              'Save the current linked task list before confirming. A linked task was removed.' });
       }
       if (confirming && [...tasks.values()].some(({ status }) => status !== 'done')) {
-        return res.status(400).json({ error: 'Ensure all linked tasks are Done before confirming.' });
+        return res
+          .status(400)
+          .json({ error: 'Ensure all linked tasks are Done before confirming.' });
       }
       Object.assign(fields, {
         completedAt: confirming ? new Date() : null,
@@ -968,48 +1029,49 @@ function createKanbanRouter({
       { $set: fields },
       { new: true, runValidators: true },
     );
-    if (!milestone) return res.status(409).json({ error: 'This milestone changed. Refresh and try again.' });
+    if (!milestone)
+      return res.status(409).json({ error: 'This milestone changed. Refresh and try again.' });
     const record = milestone.toObject?.() ?? milestone;
     res.json(withLinkedTasks(req, record, tasks, reviewers));
   });
 
-  router.patch('/milestones/:milestoneId/tasks/:taskId', requirePermission('create_tasks'), async (req, res) => {
-    const { projectId, milestoneId, taskId } = req.params;
-    const { linked } = req.body ?? {};
-    if (typeof linked !== 'boolean') {
-      return res.status(400).json({ error: 'Linked must be true or false.' });
-    }
-    if (!(await Task.findOne({ projectId, _id: taskId }).lean())) {
-      return res.status(404).json({ error: 'Task not found in this project.' });
-    }
-    const milestone = await Milestone.findOneAndUpdate(
-      { projectId, _id: milestoneId },
-      linked ? { $addToSet: { taskIds: taskId } } : { $pull: { taskIds: taskId } },
-      { new: true, runValidators: true },
-    );
-    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
-    res.status(204).end();
-  });
-
-  router.delete(
-    '/milestones/:milestoneId',
+  router.patch(
+    '/milestones/:milestoneId/tasks/:taskId',
     requirePermission('create_tasks'),
     async (req, res) => {
-      const milestone = await Milestone.findOneAndDelete({
-        _id: req.params.milestoneId,
-        projectId: req.params.projectId,
-      });
-      if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+      const { projectId, milestoneId, taskId } = req.params;
+      const { linked } = req.body ?? {};
+      if (typeof linked !== 'boolean') {
+        return res.status(400).json({ error: 'Linked must be true or false.' });
+      }
+      if (!(await Task.findOne({ projectId, _id: taskId }).lean())) {
+        return res.status(404).json({ error: 'Task not found in this project.' });
+      }
+      const milestone = await Milestone.findOneAndUpdate(
+        { projectId, _id: milestoneId },
+        linked ? { $addToSet: { taskIds: taskId } } : { $pull: { taskIds: taskId } },
+        { new: true, runValidators: true },
+      );
+      if (!milestone)
+        return res.status(404).json({ error: 'Milestone not found in this project.' });
       res.status(204).end();
-    },
+    });
+
+  router.delete('/milestones/:milestoneId', requirePermission('create_tasks'), async (req, res) => {
+    const milestone = await Milestone.findOneAndDelete({
+      _id: req.params.milestoneId,
+      projectId: req.params.projectId,
+    });
+    if (!milestone) return res.status(404).json({ error: 'Milestone not found in this project.' });
+    res.status(204).end();
+  },
   );
 
   router.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
 
     const status =
-      error.status ||
-      (error.name === 'ValidationError' ? 400 : error.code === 11000 ? 409 : 500);
+      error.status || (error.name === 'ValidationError' ? 400 : error.code === 11000 ? 409 : 500);
 
     res.status(status).json({
       error:

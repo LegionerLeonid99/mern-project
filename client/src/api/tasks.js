@@ -185,9 +185,12 @@ export function saveTaskComment(projectId, taskId, commentId, fields) {
 }
 
 export function deleteTaskComment(projectId, taskId, commentId) {
-  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`, {
-    method: 'DELETE',
-  });
+  return request(
+    projectId,
+    `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+    {
+      method: 'DELETE',
+    });
 }
 
 export function loadTaskPromptRecords(projectId, taskId, signal) {

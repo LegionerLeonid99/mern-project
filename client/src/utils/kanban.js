@@ -4,9 +4,11 @@ import { initialsFor as baseInitialsFor } from './assignees.js';
 export const TASK_TITLE_MAX_LENGTH = 200;
 
 export function canReassignTask(permissions, task, isOwnTask) {
-  return Array.isArray(permissions) && permissions.includes('assign_tasks') && (
-    !String(task?.assigneeUserId ?? '').trim() || permissions.includes('edit_all_tasks') || isOwnTask(task)
-  );
+  return Array.isArray(permissions) &&
+    permissions.includes('assign_tasks') &&
+    (!String(task?.assigneeUserId ?? '').trim() ||
+      permissions.includes('edit_all_tasks') ||
+      isOwnTask(task));
 }
 
 export const STAGES = [
@@ -15,6 +17,14 @@ export const STAGES = [
   { id: 'review', label: 'Review' },
   { id: 'done', label: 'Done' },
 ];
+export function stageLabel(id) {
+  return STAGES.find((stage) => stage.id === id)?.label;
+}
+
+export function assigneeDisplayName(member, fallback = 'Unassigned', { nameOnly = false } = {}) {
+  return nameOnly ? (member?.name ?? fallback) : (member?.name || member?.email || fallback);
+}
+
 export const CONTEXT_TEMPLATE =
   '## Background\n\n## Constraints\n\n## Prompt Used\n\n## Tried so far\n\n## Pick up\n';
 const BRIEFING_HEADING = /^\s*#{1,6}\s.*$/gm;
@@ -33,7 +43,13 @@ export const TASK_PRIORITIES = [
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
 ];
-export const EMPTY_FILTERS = { search: '', assignee: '*', project: '*', type: 'all', due: 'all', priority: 'all' };
+export const EMPTY_FILTERS = {
+  search: '',
+  assignee: '*',
+  project: '*',
+  type: 'all',
+  due: 'all',
+  priority: 'all' };
 export function memberEmail(member) {
   return typeof member?.email === 'string' ? member.email.trim().toLowerCase() : '';
 }
@@ -41,9 +57,9 @@ export function findMemberByAssignee(members, assigneeUserId) {
   if (!assigneeUserId || !Array.isArray(members)) return undefined;
   const target = String(assigneeUserId).trim();
   const targetLower = target.toLowerCase();
-  return members.find((member) =>
-    memberEmail(member) === targetLower ||
-    (member?.userId && String(member.userId) === target),
+  return members.find(
+    (member) =>
+      memberEmail(member) === targetLower || (member?.userId && String(member.userId) === target),
   );
 }
 export function canonicalAssigneeEmail(assigneeUserId, members) {
@@ -62,7 +78,10 @@ const PROMPT_OUTCOME_LABELS = {
 };
 
 function markdownQuote(text) {
-  return text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
+  return text
+    .split(/\r?\n/)
+    .map((line) => `> ${line}`)
+    .join('\n');
 }
 
 function briefingMarkdown(record) {
@@ -76,38 +95,47 @@ function briefingMarkdown(record) {
   ].join('\n');
 }
 
-export function taskContextMarkdown(task, { comments = [], records = [], members = [], currentBriefing = null } = {}) {
+export function taskContextMarkdown(
+  task,
+  { comments = [], records = [], members = [], currentBriefing = null } = {}) {
   const assignee = findMemberByAssignee(members, task.assigneeUserId);
-  const status = STAGES.find(({ id }) => id === task.status)?.label;
+  const status = stageLabel(task.status);
   const priority = TASK_PRIORITIES.find(({ id }) => id === task.priority)?.label;
   const details = [
     `- **Type:** ${task.type === 'bug' ? 'Bug' : task.type === 'feature' ? 'Feature' : task.type || 'Not set'}`,
     `- **Status:** ${status || task.status || 'Not set'}`,
-    `- **Assignee:** ${assignee?.name || assignee?.email || task.assigneeUserId || 'Unassigned'}`,
+    `- **Assignee:** ${assigneeDisplayName(assignee, task.assigneeUserId || undefined)}`,
     `- **Priority:** ${priority || task.priority || 'Not set'}`,
     `- **Due date:** ${task.dueDate || 'No due date'}`,
     `- **Created:** ${task.createdAt || task.createdDate || 'Not recorded'}`,
   ].join('\n');
   const latestLibraryBriefing = records[0] ?? { briefing: task.context, tool: task.contextTool };
-  const history = records.map((record, index) => {
-    const attribution = [record.authorName, record.createdAt].filter(Boolean).join(' · ');
-    return [
-      `### Record ${records.length - index}`,
-      ...(attribution ? [attribution] : []),
-      briefingMarkdown(record),
-    ].join('\n\n');
-  }).join('\n\n');
-  const discussion = comments.map(({ authorName, createdAt, text }) => {
-    const attribution = [authorName || 'Unknown author', createdAt].filter(Boolean).join(' · ');
-    return `${attribution}\n\n${markdownQuote(text)}`;
-  }).join('\n\n');
+  const history = records
+    .map((record, index) => {
+      const attribution = [record.authorName, record.createdAt].filter(Boolean).join(' · ');
+      return [
+        `### Record ${records.length - index}`,
+        ...(attribution ? [attribution] : []),
+        briefingMarkdown(record),
+      ].join('\n\n');
+    })
+    .join('\n\n');
+  const discussion = comments
+    .map(({ authorName, createdAt, text }) => {
+      const attribution = [authorName || 'Unknown author', createdAt].filter(Boolean).join(' · ');
+      return `${attribution}\n\n${markdownQuote(text)}`;
+    })
+    .join('\n\n');
 
   return [
     `# ${task.title.trim()}`,
     `## Description\n\n${task.description || 'No description.'}`,
     `## Task details\n\n${details}`,
     `## AI Briefing\n\n${briefingMarkdown(latestLibraryBriefing)}`,
-    ...(currentBriefing ? [`## Current task briefing (not in the Prompt Library)\n\n${briefingMarkdown(currentBriefing)}`] : []),
+    ...(currentBriefing
+      ? [
+          `## Current task briefing (not in the Prompt Library)\n\n${briefingMarkdown(currentBriefing)}`]
+      : []),
     `## Prompt Library history\n\n${history || 'No saved prompt records.'}`,
     `## Comments\n\n${discussion || 'No comments.'}`,
   ].join('\n\n');

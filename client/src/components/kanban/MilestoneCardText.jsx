@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronIcon } from './kanbanIcons.jsx';
 
 export default function MilestoneCardText({ label, text }) {
   const id = useId();
@@ -35,9 +36,7 @@ export default function MilestoneCardText({ label, text }) {
           className="absolute -bottom-1 end-0 inline-flex size-6 items-center justify-center rounded-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
           onClick={() => setExpanded((value) => !value)}
         >
-          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={expanded ? 'shrink-0 rotate-180' : 'shrink-0'}>
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <ChevronIcon size={12} className={expanded ? 'shrink-0 rotate-180' : 'shrink-0'} />
         </button>
       )}
     </div>
