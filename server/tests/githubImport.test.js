@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const Project = require('../models/Project');
+const ProjectPreference = require('../models/ProjectPreference');
 const kanbanModels = require('../kanban/models');
 const githubImport = require('../utils/githubImport');
 const projectRoutes = require('../routes/projectRoutes');
@@ -266,12 +267,14 @@ async function withProjectsServer(check) {
   const savedTasks = [];
   const origProjectFindOne = Project.findOne;
   const origProjectCreate = Project.create;
+  const origPrefFindOne = ProjectPreference.findOne;
   const origTaskInsertMany = kanbanModels.Task.insertMany;
   const origTaskFind = kanbanModels.Task.find;
   const origFetchRepos = githubImport.fetchUserGithubRepos;
   const origFetchIssues = githubImport.fetchGithubRepoAndIssues;
 
   Project.findOne = () => ({ sort: async () => null });
+  ProjectPreference.findOne = () => ({ lean: async () => null });
   Project.create = async (data) => {
     const doc = new Project(data);
     doc.save = async () => doc;
@@ -323,6 +326,7 @@ async function withProjectsServer(check) {
   } finally {
     Project.findOne = origProjectFindOne;
     Project.create = origProjectCreate;
+    ProjectPreference.findOne = origPrefFindOne;
     kanbanModels.Task.insertMany = origTaskInsertMany;
     kanbanModels.Task.find = origTaskFind;
     githubImport.fetchUserGithubRepos = origFetchRepos;

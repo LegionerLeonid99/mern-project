@@ -67,7 +67,6 @@ const pages = {
   // SPRINT 4 - Register the personal profile settings route.
   myprofile: MyProfile,
 }
-
 const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword', 'verifyemail'])
 const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
 

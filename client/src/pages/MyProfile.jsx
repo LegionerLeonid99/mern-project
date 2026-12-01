@@ -5,13 +5,15 @@
 
 import { useEffect, useState } from 'react'
 import { getProfile, importGithubProfile, saveProfile } from '../api/profile'
-import { authHeaders, fetchMe, getSession } from '../api/auth'
+import { authHeaders, fetchMe, getSession, clearSession } from '../api/auth'
 import { saveUserProfile, getSessionIdentity } from '../utils/preferences'
 
 import ProfilePicture from '../components/profile/ProfilePicture'
 import PersonalInformation from '../components/profile/PersonalInformation'
 import ContactInformation from '../components/profile/ContactInformation'
 import AccountInformation from '../components/profile/AccountInformation'
+// SPRINT 5 - Independent password change form.
+import PasswordSecurity from '../components/profile/PasswordSecurity'
 
 import '../styles/MyProfile.css'
 
@@ -181,6 +183,13 @@ function MyProfile() {
     } finally {
       setImportingGithub(false)
     }
+  }
+
+  // SPRINT 5 - Clear the local session after the backend changes the password.
+  const handlePasswordChanged = () => {
+    window.alert('Your password has been changed successfully. Please sign in again using your new password.')
+    clearSession()
+    window.location.hash = '#login'
   }
 
   // Validate and save the profile to MongoDB.
@@ -381,9 +390,11 @@ function MyProfile() {
           </button>
         </div>
       ) : (
-        /* Main personal profile settings form. */
+        <div className="myprofile-content">
+        {/* Main personal profile settings form. */}
         <form
           className="myprofile-content"
+          id="myprofile-settings-form"
           onSubmit={handleSave}
           noValidate
           aria-busy={saving}
@@ -419,10 +430,15 @@ function MyProfile() {
             }
           />
 
-          <AccountInformation
-            account={profile}
-          />
+        </form>
 
+        {/* SPRINT 5 - Keep the password form outside the profile form. */}
+        <PasswordSecurity onPasswordChanged={handlePasswordChanged} />
+          {/* SPRINT 5 - Display account information last. */}
+          <AccountInformation account={profile} />
+
+          {/* SPRINT 5 - Keep profile actions at the bottom and associate
+              the submit button with the independent profile form. */}
           {feedback && (
             <div
               className={`myprofile-feedback myprofile-feedback-${feedbackType}`}
@@ -454,6 +470,7 @@ function MyProfile() {
 
               <button
                 type="submit"
+                form="myprofile-settings-form"
                 className="myprofile-button myprofile-button-primary"
                 disabled={!hasChanges || saving}
               >
@@ -461,7 +478,7 @@ function MyProfile() {
               </button>
             </div>
           </div>
-        </form>
+        </div>
       )}
     </div>
   )

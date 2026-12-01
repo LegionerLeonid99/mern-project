@@ -51,7 +51,12 @@ function toolName(value) {
   if (value == null) return null;
   const name = text(value, 'AI tool name', MAX_TOOL_NAME_LENGTH).trim();
   // The Prompt Library reserves these filter values and uses tool names as count keys.
-  if (name === 'all' || name === 'none' || Object.hasOwn(Object.prototype, name) || /[\r\n\t]/.test(name))
+  if (
+    name === 'all' ||
+    name === 'none' ||
+    Object.hasOwn(Object.prototype, name) ||
+    /[\r\n\t]/.test(name)
+  )
     invalid('Choose a different AI tool name.');
   return name || null;
 }
@@ -72,18 +77,16 @@ function validDate(value) {
  * Fields validated:
  *   - title (req on create): string, max 200, trimmed.
  *   - description: string, max 10000.
- *   - context: string, max 50000.
  *   - status: enum STAGES, default 'todo'.
  *   - type: enum ['feature','bug'], default 'feature'.
  *   - assigneeUserId: string max 200 or null.
  *   - dueDate: YYYY-MM-DD string or null/empty (validated via validDate).
- *   - contextTool: optional AI tool name or null.
- * Client-controlled fields (projectId, createdDate, contextUpdatedAt, $set, etc.) are EXCLUDED.
+ * Excludes server-owned fields, including the Prompt Library mirror, and update operators.
  */
 function taskFields(body, partial = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('Expected a task object.');
   const result = {};
-  const limits = { title: 200, description: 10000, context: 50000 };
+  const limits = { title: 200, description: 10000 };
   for (const [key, limit] of Object.entries(limits)) {
     if (key in body || !partial)
       result[key] = text(
@@ -118,9 +121,6 @@ function taskFields(body, partial = false) {
     if (body.dueDate != null && body.dueDate !== '' && !validDate(body.dueDate))
       invalid('Enter a valid due date (YYYY-MM-DD).');
     result.dueDate = body.dueDate || null;
-  }
-  if ('contextTool' in body || !partial) {
-    result.contextTool = toolName(body.contextTool);
   }
   if ('archived' in body) {
     if (typeof body.archived !== 'boolean') invalid('Archived must be true or false.');
@@ -173,10 +173,19 @@ function milestoneFields(body, updating = false) {
     if (!updating) invalid('Confirm a milestone after creating it.');
     if (!['incomplete', 'complete'].includes(body.status)) invalid('Invalid milestone status.');
     const confirming = body.status === 'complete';
-    if (Object.keys(body).some((key) => key !== 'status' && !(confirming && key === 'reviewerNotes')))
+    if (
+      Object.keys(body).some((key) => key !== 'status' && !(confirming && key === 'reviewerNotes'))
+    )
       invalid('Save milestone edits separately from confirmation or withdrawal.');
     return confirming
-      ? { status: body.status, reviewerNotes: text('reviewerNotes' in body ? body.reviewerNotes : '', 'Reviewer notes', 2000) }
+      ? {
+          status: body.status,
+          reviewerNotes: text(
+            'reviewerNotes' in body ? body.reviewerNotes : '',
+            'Reviewer notes',
+            2000,
+          ),
+        }
       : { status: body.status };
   }
   if ('reviewerNotes' in body) invalid('Reviewer notes can only be set when confirming.');
@@ -185,18 +194,25 @@ function milestoneFields(body, updating = false) {
   const targetDate = body.targetDate ?? '';
   if (targetDate !== '' && !validDate(targetDate)) invalid('Enter a valid target date.');
   Object.assign(fields, { title, description, targetDate: targetDate || null });
-  if ('definitionOfDone' in body) fields.definitionOfDone = text(body.definitionOfDone, 'Definition of Done', 1000);
+  if ('definitionOfDone' in body)
+    fields.definitionOfDone = text(body.definitionOfDone, 'Definition of Done', 1000);
   if ('requiresReview' in body) {
     if (typeof body.requiresReview !== 'boolean') invalid('Requires review must be true or false.');
     fields.requiresReview = body.requiresReview;
   }
   if ('reviewerId' in body) {
-    if (body.reviewerId !== null && (typeof body.reviewerId !== 'string' || !body.reviewerId.trim()))
+    if (
+      body.reviewerId !== null &&
+      (typeof body.reviewerId !== 'string' || !body.reviewerId.trim())
+    )
       invalid('Choose a valid reviewer or leave the reviewer unassigned.');
     fields.reviewerId = body.reviewerId;
   }
   if ('taskIds' in body) {
-    if (!Array.isArray(body.taskIds) || body.taskIds.some((id) => typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)))
+    if (
+      !Array.isArray(body.taskIds) ||
+      body.taskIds.some((id) => typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id))
+    )
       invalid('Choose valid tasks for this milestone.');
     fields.taskIds = [...new Set(body.taskIds.map((id) => id.toLowerCase()))];
   }
@@ -210,35 +226,41 @@ function commentFields(body, members, previousMentions = []) {
   const requested = body.mentions ?? [];
   if (!Array.isArray(requested) || requested.length > 100) invalid('Invalid comment mentions.');
   const names = new Map(members.map(({ email, name }) => [email, name]));
-  const mentions = requested.map((mention) => {
-    if (!mention || typeof mention.memberId !== 'string' || !Number.isInteger(mention.start))
-      invalid('Invalid comment mention.');
-    const { memberId } = mention;
-    const start = mention.start - leadingSpace;
-    const namesForMember = [
-      names.get(memberId),
-      ...previousMentions.filter((item) => item.memberId === memberId).map(({ name }) => name),
-    ];
-    const name = namesForMember.find((item) =>
-      item && start >= 0 && content.startsWith(`@${item}`, start)
-      && !/[\p{L}\p{N}_]/u.test(content[start + item.length + 1] ?? ''),
-    );
-    if (!name) invalid('Choose a project member for each mention.');
-    return { memberId, name, start, end: start + name.length + 1 };
-  }).sort((a, b) => a.start - b.start);
+  const mentions = requested
+    .map((mention) => {
+      if (!mention || typeof mention.memberId !== 'string' || !Number.isInteger(mention.start))
+        invalid('Invalid comment mention.');
+      const { memberId } = mention;
+      const start = mention.start - leadingSpace;
+      const namesForMember = [
+        names.get(memberId),
+        ...previousMentions.filter((item) => item.memberId === memberId).map(({ name }) => name),
+      ];
+      const name = namesForMember.find(
+        (item) =>
+          item &&
+          start >= 0 &&
+          content.startsWith(`@${item}`, start) &&
+          !/[\p{L}\p{N}_]/u.test(content[start + item.length + 1] ?? ''),
+      );
+      if (!name) invalid('Choose a project member for each mention.');
+      return { memberId, name, start, end: start + name.length + 1 };
+    })
+    .sort((a, b) => a.start - b.start);
   if (mentions.some((mention, index) => index > 0 && mention.start < mentions[index - 1].end))
     invalid('Comment mentions cannot overlap.');
   return { text: content, mentions };
 }
 
-function promptRecordFields(body, partial = false) {
+function promptRecordFields(body, partial = false, library = true) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     invalid('Expected a prompt record object.');
 
   const fields = {};
   if ('briefing' in body || !partial) {
     const briefing = text(body.briefing, 'Briefing', 50000, true).trim();
-    if (!hasRealBriefing(briefing)) invalid('Enter briefing content, not only template headings.');
+    if (library && !hasRealBriefing(briefing))
+      invalid('Enter briefing content, not only template headings.');
     fields.briefing = briefing;
   }
   if ('tool' in body || !partial) {

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronIcon, CloseIcon, PlusIcon } from './kanbanIcons.jsx';
 import TaskCard from './TaskCard.jsx';
 import { STAGES } from '../../utils/kanban.js';
 import {
@@ -9,17 +10,21 @@ import {
 } from '../../utils/shortcuts.js';
 import { notify } from '../../utils/toasts.js';
 
-// SPRINT 3 - Receive permissions from KanbanPage to control
-// task creation, editing, assignment, deletion and drag-and-drop.
 const columnButtonClass =
   'kanban-button kanban-button-square text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
 
 const COLOUR_KEY = [
-  { swatch: 'bg-[var(--kanban-green)]', label: 'Feature, a future due date, or a stripe with no deadline warning' },
+  {
+    swatch: 'bg-[var(--kanban-green)]',
+    label: 'Feature, a future due date, or a stripe with no deadline warning',
+  },
   { swatch: 'bg-[var(--kanban-yellow)]', label: 'Due today or due soon' },
   { swatch: 'bg-[var(--kanban-red)]', label: 'Bug or overdue' },
   { swatch: 'bg-[var(--text-h)]', label: 'Completed or no due date' },
-  { swatch: 'bg-[var(--accent)]', label: 'Focus, valid drop targets, and other interactive highlights' },
+  {
+    swatch: 'bg-[var(--accent)]',
+    label: 'Focus, valid drop targets, and other interactive highlights',
+  },
   { swatch: 'kanban-priority-low bg-[var(--kanban-priority-ink)]', label: 'Low priority' },
   { swatch: 'kanban-priority-medium bg-[var(--kanban-priority-ink)]', label: 'Medium priority' },
   { swatch: 'kanban-priority-high bg-[var(--kanban-priority-ink)]', label: 'High priority' },
@@ -59,7 +64,10 @@ export function KanbanColourKey({ buttonClass, buttonRef, allowShortcuts = false
         if (event.pointerType === 'mouse') showPreview();
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) {
+        if (
+          event.pointerType === 'mouse' &&
+          !event.currentTarget.contains(document.activeElement)
+        ) {
           setDisplay((current) => (current === 'preview' ? 'closed' : current));
         }
       }}
@@ -83,7 +91,11 @@ export function KanbanColourKey({ buttonClass, buttonRef, allowShortcuts = false
       >
         Colour key
       </button>
-      <div id={id} hidden={!open} className="absolute right-0 top-full z-20 w-64 max-w-[calc(100vw-2rem)] pt-1">
+      <div
+        id={id}
+        hidden={!open}
+        className="absolute right-0 top-full z-20 w-64 max-w-[calc(100vw-2rem)] pt-1"
+      >
         <ul className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--text-h)] shadow-lg">
           {COLOUR_KEY.map(({ swatch, label }) => (
             <li key={label} className="flex items-baseline gap-2">
@@ -100,7 +112,9 @@ export function KanbanColourKey({ buttonClass, buttonRef, allowShortcuts = false
 function loadCollapsedColumns(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    return Array.isArray(saved) ? saved.filter((id) => STAGES.some((stage) => stage.id === id)) : [];
+    return Array.isArray(saved)
+      ? saved.filter((id) => STAGES.some((stage) => stage.id === id))
+      : [];
   } catch {
     return [];
   }
@@ -110,6 +124,7 @@ export default function KanbanBoard({
   projectId,
   tasks,
   members,
+  eligibleAssignees,
   now,
   onEdit,
   onCreate,
@@ -126,7 +141,7 @@ export default function KanbanBoard({
   canCreateTasks = false,
   canEditTask = () => false,
   canMoveTask = () => false,
-  canAssignTasks = false,
+  canAssignTask = () => false,
   canDeleteTasks = () => false,
 }) {
   const storageKey = `kanban.collapsed-columns.${projectId}`;
@@ -200,7 +215,6 @@ export default function KanbanBoard({
   }
 
   function startDrag(event, task) {
-    // SPRINT 3 - Prevent unauthorised users from dragging tasks they cannot move.
     if (busy || !canMoveTask(task)) {
       event.preventDefault();
       return;
@@ -250,7 +264,9 @@ export default function KanbanBoard({
             key={stage.id}
             aria-labelledby={`${columnId}-heading`}
             className={`min-w-0 rounded-lg ${collapsed ? 'min-h-14' : 'min-h-64'} ${
-              target === stage.id ? 'outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent-bg)]' : ''
+              target === stage.id
+                ? 'outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent-bg)]'
+                : ''
             }`}
             onDragOver={(event) => dragOver(event, stage.id)}
             onDragLeave={(event) => {
@@ -275,18 +291,7 @@ export default function KanbanBoard({
                   }
                   className={columnButtonClass}
                 >
-                  <svg
-                    aria-hidden="true"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className={collapsed ? '-rotate-90' : undefined}
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
+                  <ChevronIcon size={14} className={collapsed ? '-rotate-90' : undefined} />
                 </button>
                 <h2 id={`${columnId}-heading`} className="min-w-0 !m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
                   {stage.label}
@@ -312,18 +317,7 @@ export default function KanbanBoard({
                     title={`Add task to ${stage.label}`}
                     className={columnButtonClass}
                   >
-                    <svg
-                      aria-hidden="true"
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    >
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
+                    <PlusIcon size={18} />
                   </button>
                 )}
               </div>
@@ -345,6 +339,7 @@ export default function KanbanBoard({
                       <TaskCard
                         task={task}
                         members={members}
+                        eligibleAssignees={eligibleAssignees}
                         now={now}
                         busy={busy}
                         showDeadlineBadges={showDeadlineBadges}
@@ -357,7 +352,7 @@ export default function KanbanBoard({
                         onDragEnd={endDrag}
                         canEdit={canEditTask(task)}
                         canMove={canMoveTask(task)}
-                        canAssign={canAssignTasks}
+                        canAssign={canAssignTask(task)}
                         canDelete={canDeleteTasks(task)}
                       />
                       {feedback?.taskId === task.id && (
@@ -378,17 +373,7 @@ export default function KanbanBoard({
                               onDismissFeedback();
                             }}
                           >
-                            <svg
-                              aria-hidden="true"
-                              width="14"
-                              height="14"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                            >
-                              <path d="m6 6 12 12M18 6 6 18" />
-                            </svg>
+                            <CloseIcon size={14} />
                           </button>
                         </div>
                       )}

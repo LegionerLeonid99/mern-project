@@ -15,6 +15,8 @@ import {
 } from "../api/auth";
 import { notify } from "../utils/toasts";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
+// SPRINT 4 - Shared profile picture component.
+import UserAvatar from "./UserAvatar";
 import { formatDateTime } from "../utils/formatDate";
 import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
 import { openShortcutsModal } from "../utils/shortcuts";
@@ -696,15 +698,19 @@ function Header({ page, currentUserRole }) {
                 !e.key ||
                 e.key === "g10.session" ||
                 e.key === "g10.savedAccounts" ||
-                e.key === "g10.recentLogins"
+                e.key === "g10.recentLogins" ||
+                e.key.startsWith("cm6311_user_profile:")
             ) {
                 syncSaved();
             }
         };
         window.addEventListener("sessionchange", syncSaved);
+        // SPRINT 4 - Refresh account pictures after profile updates.
+        window.addEventListener("profilechange", syncSaved);
         window.addEventListener("storage", onStorage);
         return () => {
             window.removeEventListener("sessionchange", syncSaved);
+            window.removeEventListener("profilechange", syncSaved);
             window.removeEventListener("storage", onStorage);
         };
     }, []);
@@ -1165,12 +1171,12 @@ function Header({ page, currentUserRole }) {
                                                                     onClick={() => handleSwitchSaved(acctEmail)}
                                                                     className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] disabled:opacity-60 ${focusRing}`}
                                                                 >
-                                                                    <span
-                                                                        aria-hidden="true"
+                                                                    {/* SPRINT 4 - Display the account-specific profile picture. */}
+                                                                    <UserAvatar
+                                                                        name={acct.user.name || acctEmail}
+                                                                        picture={recentUsers.find((user) => user.email?.trim().toLowerCase() === acctEmail.trim().toLowerCase())?.picture ?? acct.user.picture}
                                                                         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
-                                                                    >
-                                                                        {initialsFor(acct.user.name, "UN", acctEmail)}
-                                                                    </span>
+                                                                    />
                                                                     <span className="min-w-0 flex-1">
                                                                         <span className="block truncate text-xs font-medium text-[var(--text-h)]">
                                                                             {isBusy ? "Switching…" : acct.user.name}
@@ -1208,12 +1214,12 @@ function Header({ page, currentUserRole }) {
                                                                 }
                                                                 className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-[var(--social-bg)] ${focusRing}`}
                                                             >
-                                                                <span
-                                                                    aria-hidden="true"
+                                                                {/* SPRINT 4 - Display the account-specific profile picture. */}
+                                                                <UserAvatar
+                                                                    name={u.name || u.email}
+                                                                    picture={u.picture}
                                                                     className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--code-bg)] text-[10px] font-semibold text-[var(--text-h)]"
-                                                                >
-                                                                    {initialsFor(u.name, "UN", u.email)}
-                                                                </span>
+                                                                />
                                                                 <span className="min-w-0 flex-1">
                                                                     <span className="block truncate text-xs font-medium text-[var(--text-h)]">
                                                                         {u.name}

@@ -84,7 +84,8 @@ async function withServer(projects, tasks, records, check) {
   const PromptRecordModel = {
     find: (query) => ({
       lean: async () => records.filter((record) =>
-        query.projectId.$in.includes(record.projectId) && query.taskId.$in.includes(record.taskId),
+        query.projectId.$in.includes(record.projectId) && query.taskId.$in.includes(record.taskId) &&
+        (!query.inLibrary || record.inLibrary !== query.inLibrary.$ne),
       ),
     }),
   };
@@ -111,6 +112,7 @@ test('route: returns the prompts of the projects the user is a member of, and no
   const tasks = [makeTask('1', A, { context: 'mine' }), makeTask('2', B, { context: 'secret' })];
   const records = [
     makeRecord('r1', '1', A, { briefing: 'Mine record' }),
+    makeRecord('current', '1', A, { briefing: 'Current task briefing', inLibrary: false }),
     makeRecord('r2', '2', B, { briefing: 'Secret record' }),
   ];
   return withServer(projects, tasks, records, (status, body) => {

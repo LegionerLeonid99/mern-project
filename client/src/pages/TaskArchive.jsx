@@ -1,25 +1,25 @@
 // client/src/pages/TaskArchive.jsx
 // The Task Archive of the project that is open (the one saved as activeProjectId).
 // Finished tasks can be archived here (all Done tasks at once), or one at a time with the Archive button
-// in the task dialog on the board (Fontaine's). They disappear from the Kanban board, but nothing is deleted,
-// and Restore puts a task back. Same layout and the same "which project is open" idea as the Prompt Library.
+// in the task dialog on the board (Fontaine's). They disappear from the Kanban board.
+// Each archived task can be restored to the board, or deleted for good (with its prompts and comments).
+// The server says which buttons a person may use (canRestore / canDelete), so an observer only sees the tasks.
+// Laid out like the Prompt Library: breadcrumb, title, and a panel with the search / filter / sort bar and a grid of cards.
 
 import { useEffect, useState } from 'react';
-import Breadcrumb from '../components/Breadcrumb';
+import ArchivedTaskCard from '../components/ArchivedTaskCard';
+import ConfirmNameDialog from '../components/ConfirmNameDialog';
+import PromptFilterBar from '../components/PromptFilterBar';
 import { api } from '../api/projects';
-import { formatDateTime } from '../utils/formatDate';
-import { STAGES } from '../utils/kanban';
-import { filterArchivedTasks } from '../utils/archiveView';
 import { notify } from '../utils/toasts.js';
-import './Projects.css'; // the page reuses the scoped styles of the Projects page
+import { usePreferences } from '../utils/preferences';
+import { SORT_FIELDS, archiveFilterGroups, filterArchivedTasks, sortArchivedTasks } from '../utils/archiveView';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 const buttonClass = `min-h-9 rounded-md border border-[var(--border-strong)] px-4 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] disabled:opacity-60 ${focusRing}`;
-
-const goTo = (hash) => () => {
-  window.location.hash = hash;
-};
+const link = `rounded-sm hover:text-[var(--text-h)] hover:underline ${focusRing}`;
+const note = 'm-0 px-4 py-6 text-xs text-[var(--text)]'; // the messages inside the panel
 
 // The project the other pages use. Projects.jsx saves it when a project is opened.
 function readActiveProject() {
@@ -54,12 +54,17 @@ export default function TaskArchive() {
 }
 
 function ArchivePage({ projectId, fallbackName }) {
-  const [data, setData] = useState(null); // { projectName, tasks, eligibleToArchive } from the server
+  const [data, setData] = useState(null); // { projectName, tasks, eligibleToArchive, canArchive } from the server
   const [loading, setLoading] = useState(Boolean(projectId));
-  const [busy, setBusy] = useState(false); // true while archiving or restoring, so buttons cannot be pressed twice
+  const [busy, setBusy] = useState(false); // true while a request runs, so buttons cannot be pressed twice
   const [error, setError] = useState('');
   const [message, setMessage] = useState(''); // read out by screen readers
   const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState({}); // like { type: 'bug', tool: 'Claude' }
+  const [sortBy, setSortBy] = useState('date');
+  const [sortDir, setSortDir] = useState('desc');
+  const [deleting, setDeleting] = useState(null); // the task the delete popup is open for
+  const [prefs] = usePreferences(); // fixed or fluid page width, like the Tasks pages
 
   // Load the archive once when the page opens.
   useEffect(() => {
@@ -76,19 +81,22 @@ function ArchivePage({ projectId, fallbackName }) {
     return () => controller.abort();
   }, [projectId]);
 
-  // Runs an archive or restore request, then loads the archive again so the page matches the server.
+  // After a change we load the archive again so the page matches the server.
   // taskschange makes the dashboard and the other task pages refresh their numbers.
+  const afterChange = async (successMessage) => {
+    setData(await api(`/${projectId}/archive`));
+    setMessage(successMessage);
+    notify(successMessage);
+    window.dispatchEvent(new Event('taskschange'));
+    window.dispatchEvent(new Event('projectschange'));
+  };
+
   const run = async (request, successMessage) => {
     setError('');
     setBusy(true);
     try {
       const result = await request();
-      setData(await api(`/${projectId}/archive`));
-      const successText = typeof successMessage === 'function' ? successMessage(result) : successMessage;
-      setMessage(successText);
-      notify(successText);
-      window.dispatchEvent(new Event('taskschange'));
-      window.dispatchEvent(new Event('projectschange'));
+      await afterChange(typeof successMessage === 'function' ? successMessage(result) : successMessage);
     } catch (err) {
       setError(err.message);
       notify(err.message, 'error');
@@ -100,97 +108,148 @@ function ArchivePage({ projectId, fallbackName }) {
   const archiveDoneTasks = () =>
     run(
       () => api(`/${projectId}/archive`, { method: 'POST' }),
-      (result) => `Archived ${result.archivedCount} ${result.archivedCount === 1 ? 'task' : 'tasks'}.`
+      (result) => `Archived ${result.archivedCount} ${result.archivedCount === 1 ? 'task' : 'tasks'}.`,
     );
 
   const restoreTask = (task) =>
     run(() => api(`/${projectId}/archive/${task.taskId}/restore`, { method: 'PATCH' }), `${task.title} restored to the board.`);
 
+  // Deleting runs inside the confirm popup, which shows the error itself, so this one throws on failure.
+  const deleteTask = async () => {
+    await api(`/${projectId}/archive/${deleting.taskId}`, { method: 'DELETE' });
+    await afterChange(`${deleting.title} deleted.`);
+    setDeleting(null);
+  };
+
+  const changeFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
+  const clearFilters = () => {
+    setSearch('');
+    setFilters({});
+  };
+
   const projectName = data ? data.projectName : fallbackName;
-  const visible = data ? filterArchivedTasks(data.tasks, search) : [];
-  const statusLabel = (status) => STAGES.find((stage) => stage.id === status)?.label || status;
+  const hasFilters = Boolean(search.trim()) || Object.values(filters).some(Boolean);
+  const visible = data
+    ? sortArchivedTasks(filterArchivedTasks(data.tasks, { search, ...filters }), sortBy, sortDir)
+    : [];
+  const shownCount = hasFilters && data ? `${visible.length} of ${data.tasks.length}` : data ? data.tasks.length : 0;
+  const trail = [
+    { label: 'Your work', href: '#home' },
+    { label: 'Projects', href: '#projects' },
+    { label: projectName, href: '#kanban' },
+  ];
 
   return (
-    <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
-      <Breadcrumb
-        trail={[
-          { label: 'Home', onClick: goTo('#home') },
-          { label: 'Projects', onClick: goTo('#projects') },
-          { label: projectName, onClick: goTo('#kanban') },
-          { label: 'Task Archive' },
-        ]}
-      />
+    <div className="p-4 md:p-6">
+      <section
+        aria-labelledby="archive-heading"
+        className={`mx-auto w-full space-y-6 text-left ${prefs.layoutWidth === 'fluid' ? 'max-w-full' : 'max-w-6xl'}`}
+      >
+        <div className="space-y-3">
+          <nav aria-label="Task archive breadcrumb">
+            <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+              {trail.map((item) => (
+                <li key={item.label} className="flex items-center gap-1.5">
+                  <a href={item.href} className={link}>{item.label}</a>
+                  <span aria-hidden="true">/</span>
+                </li>
+              ))}
+              <li>
+                <span aria-current="page" className="font-semibold text-[var(--text-h)]">Task archive</span>
+              </li>
+            </ol>
+          </nav>
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1>Task archive</h1>
-        {data && (
-          <button type="button" onClick={archiveDoneTasks} disabled={busy || data.eligibleToArchive === 0} className={buttonClass}>
-            Archive completed tasks ({data.eligibleToArchive})
-          </button>
-        )}
-      </div>
-      {data && (
-        <p className="project-meta">
-          Showing archived tasks for {projectName}. Archiving hides the Done tasks from the Kanban board. Nothing is deleted, and Restore brings a task back.
-        </p>
-      )}
-
-      {data && data.tasks.length > 0 && (
-        <div className="mt-5">
-          <label htmlFor="archive-search" className="sr-only">Search archived tasks by title or description</label>
-          <input
-            id="archive-search"
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search archived tasks"
-            className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[var(--text-h)] ${focusRing}`}
-          />
-        </div>
-      )}
-
-      {/* role="status" and role="alert" make screen readers announce changes */}
-      <p role="status" className="sr-only">{message}</p>
-      {error && <p role="alert" className="page-note text-[var(--danger)]">{error}</p>}
-
-      {!projectId && <p className="page-note">No project is open. Pick one on the Projects page first.</p>}
-      {loading && <p role="status" className="page-note">Loading the archive…</p>}
-      {data && data.tasks.length === 0 && (
-        <p className="page-note">
-          No archived tasks yet. Move tasks to Done on the Kanban board, then use "Archive completed tasks" to put them here.
-        </p>
-      )}
-      {data && data.tasks.length > 0 && visible.length === 0 && (
-        <p role="status" className="page-note">No archived tasks match "{search}".</p>
-      )}
-
-      <ul aria-label="Archived tasks" className="m-0 mt-6 list-none p-0">
-        {visible.map((task) => (
-          <li key={task.taskId} className="border-b border-[var(--border)] py-5 first:pt-0 last:border-b-0 last:pb-0">
-            <div className="flex items-center justify-between gap-4 border-b border-[var(--border-strong)] pb-1">
-              <span className="break-words text-base text-[var(--text-h)]">{task.title}</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => restoreTask(task)}
-                aria-label={`Restore ${task.title}`}
-                className={buttonClass}
-              >
-                Restore
-              </button>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 id="archive-heading" className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">
+                Task archive
+              </h1>
+              {data && (
+                <p className="mt-1 text-xs text-[var(--text)]">
+                  Archived tasks are hidden from the Kanban board. Restore brings a task back. Delete removes it for good, with its prompts and comments.
+                </p>
+              )}
             </div>
-            <p className="project-meta">
-              {statusLabel(task.status)} · {task.type === 'bug' ? 'Bug' : 'Feature'}
-              {task.archivedAt ? (
-                <>
-                  {' '}· Last changed <time dateTime={task.archivedAt}>{formatDateTime(task.archivedAt)}</time>
-                </>
-              ) : null}
-            </p>
-            {task.description && <p className="project-description">{task.description}</p>}
-          </li>
-        ))}
-      </ul>
+            {data && data.canArchive && (
+              <button type="button" onClick={archiveDoneTasks} disabled={busy || data.eligibleToArchive === 0} className={buttonClass}>
+                Archive completed tasks ({data.eligibleToArchive})
+              </button>
+            )}
+          </div>
+
+          {data && data.tasks.length > 0 && (
+            <div className="border-b border-[var(--border)]">
+              <h2 className="!m-0 -mb-px inline-flex min-h-10 items-center gap-2 border-b-2 border-[var(--text-h)] px-3 py-2 !text-xs !font-semibold text-[var(--text-h)]">
+                Archived tasks
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--social-bg)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums">
+                  {shownCount}
+                </span>
+              </h2>
+            </div>
+          )}
+
+          <div className="overflow-visible rounded-md border border-[var(--border)] bg-[var(--bg)]">
+            {data && data.tasks.length > 0 && (
+              <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--code-bg)] p-2.5 lg:flex-row lg:items-center">
+                <PromptFilterBar
+                  noun="archived tasks"
+                  idPrefix="archive"
+                  search={search}
+                  onSearch={setSearch}
+                  searchLabel="Search archived tasks by title or description"
+                  groups={archiveFilterGroups(data.tasks)}
+                  filters={filters}
+                  onFilter={changeFilter}
+                  onClear={clearFilters}
+                  sortFields={SORT_FIELDS}
+                  sortBy={sortBy}
+                  onSortBy={setSortBy}
+                  sortDir={sortDir}
+                  onSortDir={setSortDir}
+                />
+              </div>
+            )}
+
+            {/* role="status" and role="alert" make screen readers announce changes */}
+            <p role="status" className="sr-only">{message}</p>
+            {error && <p role="alert" className={`${note} text-[var(--danger)]`}>{error}</p>}
+
+            {!projectId && <p className={note}>No project is open. Pick one on the Projects page first.</p>}
+            {loading && <p role="status" className={note}>Loading the archive…</p>}
+            {data && data.tasks.length === 0 && (
+              <p className={note}>
+                No archived tasks yet. Move tasks to Done on the Kanban board, then use "Archive completed tasks" to put them here.
+              </p>
+            )}
+            {data && data.tasks.length > 0 && visible.length === 0 && (
+              <p role="status" className={note}>No archived tasks match your search and filters.</p>
+            )}
+
+            {visible.length > 0 && (
+              <ul aria-label="Archived tasks" className="m-0 grid list-none gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                {visible.map((task) => (
+                  <li key={task.taskId} className="flex min-w-0">
+                    <ArchivedTaskCard task={task} busy={busy} onRestore={restoreTask} onDelete={setDeleting} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        {deleting && (
+          <ConfirmNameDialog
+            title="Delete this task?"
+            message={`"${deleting.title}" will be deleted for good, together with its prompts and comments. This cannot be undone.`}
+            phrase="delete"
+            confirmLabel="Delete task"
+            danger
+            onConfirm={deleteTask}
+            onClose={() => setDeleting(null)}
+          />
+        )}
+      </section>
     </div>
   );
 }

@@ -10,6 +10,7 @@
  *   - c24059454 (5 commits)
  *   - c24059454 (3 commits)
  *   - Laurat Koki (1 commit)
+ *   - Aiysha Asif (1 commit)
  * Commit history:
  *   2026-11-20 c24059454: Merge origin/UserDashboardSprint2-Laurat into Daniil-Sprint2
  *   2026-11-20 Laurat Koki: Replace the G10/CM6311 placeholder brand with the Kardex logo and name in the sidebar, login page, and browser tab
@@ -20,6 +21,13 @@
  *   2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
  *   2026-11-15 c24059454: feat: implement split welcome panel and recent logins on login page
  *   2026-11-14 c24059454: feat: initialise Kanban board SPA client and Express server with UI components and pages
+ *
+ * SPRINT 4 - Profile picture integration. - Aiysha Asif
+ * - Display saved profile pictures on recent login cards.
+ * - Reuse the shared UserAvatar component.
+ * - Fall back to initials when no profile picture is available.
+ * - Synchronise recent login pictures with personal profile settings.
+ * - Preserve existing authentication and account-switching functionality.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -37,8 +45,10 @@ import {
 } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
 import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
-import { initialsFor } from "../utils/assignees";
 import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+
+// SPRINT 4 - Shared profile picture and initials component.
+import UserAvatar from "../components/UserAvatar";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -153,6 +163,9 @@ function readSwitchFromHash() {
  * - Provides "Forgot password?" link to `#forgot` route.
  * - Renders OAuth buttons that redirect to `/api/auth/:provider?mode=login`.
  * - Displays pop-in toast notifications (errors, success, info) in an aria-live region.
+ *
+ * SPRINT 4 - Recent login cards display saved profile pictures
+ * using the shared UserAvatar component.
  */
 function Login() {
     // Check for existing session or prefilled ?email=... switch-account target on initial render.
@@ -231,15 +244,27 @@ function Login() {
                 !e.key ||
                 e.key === "g10.session" ||
                 e.key === "g10.savedAccounts" ||
-                e.key === "g10.recentLogins"
+                e.key === "g10.recentLogins" ||
+
+                // SPRINT 4 - Refresh recent login pictures when
+                // account-specific profile information changes.
+                e.key.startsWith("cm6311_user_profile:")
             ) {
                 syncAccounts();
             }
         };
         window.addEventListener("sessionchange", syncAccounts);
+
+        // SPRINT 4 - Listen for profile picture updates.
+        window.addEventListener("profilechange", syncAccounts);
+
         window.addEventListener("storage", onStorage);
         return () => {
             window.removeEventListener("sessionchange", syncAccounts);
+
+            // SPRINT 4 - Clean up the profile change listener.
+            window.removeEventListener("profilechange", syncAccounts);
+
             window.removeEventListener("storage", onStorage);
         };
     }, []);
@@ -554,12 +579,14 @@ function Login() {
                                             : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
                                             }`}
                                     >
-                                        <span
-                                            aria-hidden="true"
+                                        {/* SPRINT 4 - Display the account's saved profile picture.
+                                            Fall back to initials when no picture is available.
+                                            Preserve the existing avatar size and theme styling. */}
+                                        <UserAvatar
+                                            name={user.name || user.email}
+                                            picture={user.picture}
                                             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[11px] font-semibold text-[var(--accent)]"
-                                        >
-                                            {initialsFor(user.name, "U", user.email)}
-                                        </span>
+                                        />
                                         <span className="min-w-0 flex-1">
                                             <span className="block truncate text-xs font-medium text-[var(--text-h)]">
                                                 {user.name}
