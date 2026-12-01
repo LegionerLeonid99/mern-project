@@ -44,6 +44,7 @@ import {
     verifyAndSwitchAccount,
 } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 // SPRINT 4 - Shared profile picture and initials component.
 import UserAvatar from "../components/UserAvatar";
@@ -109,15 +110,6 @@ const welcomeFeatures = [
 ];
 
 /**
- * Extract initials from a name or email for avatar display.
- * Used by recent-login cards to show user initials in the avatar circle.
- *
- * SPRINT 4 - Initials and profile picture rendering are now
- * handled by the shared UserAvatar component.
- * The original local getInitials function is no longer required.
- */
-
-/**
  * Format a last-login ISO timestamp into a human-readable relative string.
  * Used by recent-login cards to show "Active now", "2h ago", "Yesterday", etc.
  * @param {string} isoDate - ISO date string from the API (user.lastLoginAt).
@@ -136,21 +128,6 @@ function formatLastLogin(isoDate) {
     if (days === 1) return "Yesterday";
     if (days < 7) return `${days}d ago`;
     return new Date(isoDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-/**
- * Read the saved theme from localStorage or fall back to system preference.
- * Mirrors the same logic in Menu.jsx and Signup.jsx so theme stays consistent across pages.
- * @returns {"light"|"dark"}
- */
-function getInitialTheme() {
-    try {
-        const saved = localStorage.getItem("theme");
-        if (saved === "light" || saved === "dark") return saved;
-    } catch {
-        // ignore storage errors (private browsing, quota exceeded)
-    }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 /**
@@ -216,7 +193,8 @@ function Login() {
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
     const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
     const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
-    const [theme, setTheme] = useState(getInitialTheme);
+    const [prefs, updatePrefs] = usePreferences();
+    const theme = resolveEffectiveTheme(prefs.theme);
 
     // Auto-dismiss pop-in toast after 5 seconds.
     useEffect(() => {
@@ -278,21 +256,9 @@ function Login() {
         const controller = new AbortController();
         fetchOAuthProviders({ signal: controller.signal })
             .then((data) => setProviders(data))
-            .catch(() => {});
+            .catch(() => { });
         return () => controller.abort();
     }, []);
-
-    // Apply theme to document root and persist to localStorage.
-    // Runs on mount and whenever `theme` state changes.
-    // Sets `document.documentElement.dataset.theme` for CSS variable switching (light/dark).
-    useEffect(() => {
-        document.documentElement.dataset.theme = theme;
-        try {
-            localStorage.setItem("theme", theme);
-        } catch {
-            // ignore storage errors
-        }
-    }, [theme]);
 
     // Shared input class using CSS variables for theming (light/dark).
     // Uses --border-strong for border, --bg for background, --text-h for text, --accent for focus ring.
@@ -341,11 +307,10 @@ function Login() {
                     key={toast.id}
                     role={toast.type === "error" ? "alert" : "status"}
                     aria-live={toast.type === "error" ? "assertive" : "polite"}
-                    className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${
-                        toast.type === "error"
-                            ? "border-[#b42318]/50 border-l-4 border-l-[#b42318]"
-                            : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
-                    }`}
+                    className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${toast.type === "error"
+                        ? "border-[#b42318]/50 border-l-4 border-l-[#b42318]"
+                        : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
+                        }`}
                 >
                     <svg
                         viewBox="0 0 24 24"
@@ -357,11 +322,10 @@ function Login() {
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
-                        className={`mt-0.5 shrink-0 ${
-                            toast.type === "error"
-                                ? "text-[light-dark(#b42318,#f87171)]"
-                                : "text-[var(--accent)]"
-                        }`}
+                        className={`mt-0.5 shrink-0 ${toast.type === "error"
+                            ? "text-[var(--danger)]"
+                            : "text-[var(--accent)]"
+                            }`}
                     >
                         {toast.type === "error" ? (
                             <>
@@ -435,7 +399,7 @@ function Login() {
                 </div>
 
                 <p className="text-xs text-[var(--text)]">
-                    A Kanban tracker &amp; project task manager for CM6311 — Group 10.
+                    A Kanban tracker &amp; project task manager for KARDEX
                 </p>
             </aside>
 
@@ -456,7 +420,7 @@ function Login() {
                     </a>
                     <button
                         type="button"
-                        onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                        onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
                         aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
@@ -482,7 +446,7 @@ function Login() {
                         Welcome back
                     </h1>
                     <p className="mt-1 text-sm text-[var(--accent)]">
-                        Sign in to CM6311 — Group 10 Kanban workspace.
+                        Sign in to your KARDEX Kanban workspace.
                     </p>
                 </div>
 
@@ -546,11 +510,10 @@ function Login() {
                                         aria-pressed={isSelected}
                                         title={`${user.name} (${user.email})`}
                                         onClick={handleRecentClick}
-                                        className={`flex min-h-11 w-full items-center gap-2 rounded-md border py-2 pr-7 pl-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60 ${
-                                            isSelected
-                                                ? "border-[var(--accent)] bg-[var(--accent-bg)]"
-                                                : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
-                                        }`}
+                                        className={`flex min-h-11 w-full items-center gap-2 rounded-md border py-2 pr-7 pl-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60 ${isSelected
+                                            ? "border-[var(--accent)] bg-[var(--accent-bg)]"
+                                            : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
+                                            }`}
                                     >
                                         {/* SPRINT 4 - Display the account's saved profile picture.
                                             Fall back to initials when no picture is available.
@@ -623,7 +586,7 @@ function Login() {
                                 htmlFor="login-email"
                                 className="mb-1.5 block text-sm font-medium text-[var(--text-h)]"
                             >
-                                Email or Cardiff username
+                                Email
                             </label>
                             <input
                                 id="login-email"

@@ -89,7 +89,7 @@ const THEME_OPTIONS = [
  * - colorblind-safe: Deuteranopia/Protanopia-safe Kanban status tokens
  *                    (replaces red/green with blue, amber, magenta).
  * Only the IDs are stored in preferences; the actual CSS variable swaps happen
- * in index.css via [data-contrast-theme="..."] attribute selectors on <html>.
+ * in index.css via [data-contrast="..."] attribute selectors on <html>.
  * Stored as `prefs.contrastTheme` via usePreferences().
  */
 const CONTRAST_OPTIONS = [
@@ -263,7 +263,7 @@ function AccountProfileForm({ profile, onSave }) {
                         className={`min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm text-[var(--text-h)] ${focusRing}`}
                     />
                     {error && (
-                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[#b42318]">
+                        <p id={errorId} role="alert" className="mt-1 text-xs font-medium text-[var(--danger)]">
                             {error}
                         </p>
                     )}
@@ -394,9 +394,7 @@ function Preferences() {
     return (
         <section
             aria-labelledby={headingId}
-            className={`layout-container mx-auto w-full space-y-8 text-left ${
-                prefs.layoutWidth === "fluid" ? "max-w-full" : "max-w-6xl"
-            }`}
+            className="layout-container mx-auto w-full max-w-6xl space-y-8 text-left"
         >
             {/* ---- Section: Header & Breadcrumb ---- */}
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-5">
@@ -665,7 +663,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`relative flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`relative flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -733,7 +731,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -988,7 +986,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"
@@ -1051,7 +1049,7 @@ function Preferences() {
                             return (
                                 <label
                                     key={option.id}
-                                    className={`flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3.5 transition-colors ${
+                                    className={`flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--accent-border)] bg-[var(--accent-bg)]"
                                             : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]"

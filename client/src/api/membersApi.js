@@ -1,10 +1,4 @@
-import { authHeaders } from './auth'
-
-const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:5001'
-).replace(/\/$/, '')
+import { API_BASE, authHeaders } from './auth'
 
 // Use the same API structure as the existing task code.
 async function request(projectId, path, { method = 'GET', body, signal } = {}) {

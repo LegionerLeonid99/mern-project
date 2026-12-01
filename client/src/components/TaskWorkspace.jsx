@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { authHeaders } from "../api/auth";
 import { usePreferences } from "../utils/preferences";
+import { hasLoggedContext } from "../utils/kanban.js";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -262,7 +263,12 @@ function mapDbTask(t, todayIso) {
         // Whether this task has the Kanban task modal's "AI context" prompt
         // logged (see TaskModal.jsx's context/contextTool fields) — shown as
         // a badge in the row below, for AIContextPanel's "View all" link.
-        hasContext: !!(t.context && String(t.context).trim()),
+        // A brand-new task's context field starts out as the untouched
+        // CONTEXT_TEMPLATE (just the section headings), so a plain
+        // non-empty check would count it as "logged" before anyone wrote
+        // anything — hasLoggedContext() requires real content under (or
+        // outside) those headings.
+        hasContext: hasLoggedContext(t.context),
     };
 }
 

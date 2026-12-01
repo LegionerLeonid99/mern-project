@@ -2,11 +2,11 @@ import '../components/kanban/kanban.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import KanbanBoard, { KanbanColourKey } from '../components/kanban/KanbanBoard.jsx';
 import TaskModal from '../components/kanban/TaskModal.jsx';
-import { TaskPriority, TaskType } from '../components/kanban/TaskCard.jsx';
+import { TaskDeadlineBadge, TaskPriority, TaskTypeBadge } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import { canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
-import { dateParts, deadlineState, getDeadline } from '../utils/deadline.js';
+import { dateParts, deadlineState } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
 import { getSession } from '../api/auth.js';
 import { filterTasks, hasTaskFilters } from '../utils/taskFilters.js';
@@ -20,23 +20,25 @@ const VIEWS = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'milestones', label: 'Milestones' },
 ];
-const headerButtonClass = 'inline-flex h-8 rounded-md border border-[var(--border-strong)] text-[13px] font-semibold sm:h-9';
+const headerButtonClass = 'kanban-button kanban-button-bordered font-semibold';
 const filledButtonClass = 'kanban-primary kanban-filled-button';
 const MONTH_LABEL = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 const DATE_LABEL = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const deadlineTextClass = {
-  done: 'text-[var(--kanban-due-safe)]',
-  overdue: 'text-[var(--kanban-due-overdue)]',
-  today: 'text-[var(--kanban-due-warning)]',
-  soon: 'text-[var(--kanban-due-warning)]',
+const calendarDeadlineLabel = {
+  done: 'Completed',
+  overdue: 'Overdue',
+  today: 'Due today',
+  soon: 'Due soon',
+  none: 'No due date',
 };
 
-function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit = false }) {
+function MilestoneDialog({ milestone, tasks, reviewers, onSave, onDelete, onClose, canEdit = false }) {
   const dialogRef = useDialog();
   const id = useId();
   const pending = useRef(false);
   const cancelRef = useRef(null);
+  const reviewerSelectRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
@@ -46,11 +48,16 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
     description: milestone?.description ?? '',
     targetDate: milestone?.targetDate ?? '',
     taskIds: milestone?.taskIds ?? [],
+    definitionOfDone: milestone?.definitionOfDone ?? '',
+    requiresReview: milestone?.requiresReview ?? true,
+    reviewerId: milestone?.effectiveReviewer?.id ?? null,
   });
   const taskOptions = new Map((milestone?.linkedTasks ?? []).map((task) => [task._id, task]));
   for (const task of tasks) taskOptions.set(task.id, task);
-  const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text-h)]';
-  const actionClass = `${headerButtonClass} items-center px-3 disabled:opacity-50`;
+  const formClass = 'w-full rounded-md border bg-[var(--bg)] px-3 text-sm text-[var(--text-h)]';
+  const fieldClass = `${formClass} kanban-field`;
+  const textareaClass = `${formClass} kanban-large-field py-2`;
+  const actionClass = `${headerButtonClass} items-center px-2.5 disabled:opacity-50`;
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
   }, [confirming]);
@@ -100,9 +107,21 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
     >
       <form onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy} className="min-w-0 space-y-4">
-          <h2 id={`${id}-heading`}>
-            {confirming ? 'Delete milestone' : milestone ? (canEdit ? 'Edit milestone' : 'View milestone') : 'Add milestone'}
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={`${id}-heading`}>
+              {confirming ? 'Delete milestone' : milestone ? (canEdit ? 'Edit milestone' : 'View milestone') : 'Add milestone'}
+            </h2>
+            {!confirming && (
+              <button
+                type="button"
+                onClick={cancel}
+                aria-label="Close milestone dialog"
+                className="kanban-button kanban-button-square text-2xl leading-none text-[var(--text)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
+          </div>
           {confirming ? (
             <p className="break-words text-sm">
               Delete <strong>{milestone.title}</strong> permanently? Project tasks will be kept.
@@ -124,19 +143,20 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
                     setDraft({ ...draft, title: event.target.value });
                     setTitleError('');
                   }}
-                  className={formClass}
+                  className={fieldClass}
                 />
               </label>
               {titleError && <p id={`${id}-title-error`} role="alert" className="text-sm">{titleError}</p>}
               <label className="block space-y-1 text-sm">
                 <span>Description (optional)</span>
                 <textarea
-                  rows={3}
+                  rows={4}
                   maxLength={10000}
                   value={draft.description}
+                  placeholder="Describe the goal of this milestone"
                   readOnly={!canEdit}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                  className={formClass}
+                  className={`${textareaClass} kanban-placeholder`}
                 />
               </label>
               <label className="block space-y-1 text-sm">
@@ -146,15 +166,69 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
                   value={draft.targetDate}
                   disabled={!canEdit}
                   onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
-                  className={formClass}
+                  className={fieldClass}
                 />
               </label>
+              <div className="space-y-1">
+                <label className="block space-y-1 text-sm">
+                  <span>Definition of Done (optional)</span>
+                  <textarea
+                    rows={4}
+                    maxLength={1000}
+                    value={draft.definitionOfDone}
+                    readOnly={!canEdit}
+                    onChange={(event) => setDraft({ ...draft, definitionOfDone: event.target.value })}
+                    className={textareaClass}
+                  />
+                </label>
+                <label className="flex min-h-8 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.requiresReview}
+                    disabled={!canEdit}
+                    onChange={(event) => setDraft({ ...draft, requiresReview: event.target.checked })}
+                  />
+                  Requires review
+                </label>
+                <div className="space-y-1 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor={`${id}-reviewer`}>Reviewer (optional)</label>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        disabled={!draft.reviewerId}
+                        className="min-h-6 rounded-sm px-1 text-xs text-[var(--text)] enabled:hover:text-[var(--text-h)] disabled:opacity-50"
+                        onClick={() => {
+                          setDraft({ ...draft, reviewerId: null });
+                          reviewerSelectRef.current?.focus();
+                        }}
+                      >
+                        Clear Reviewer
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    id={`${id}-reviewer`}
+                    ref={reviewerSelectRef}
+                    value={draft.reviewerId ?? ''}
+                    disabled={!canEdit}
+                    onChange={(event) => setDraft({ ...draft, reviewerId: event.target.value || null })}
+                    className={fieldClass}
+                  >
+                    <option value="" disabled>Select a reviewer</option>
+                    {reviewers.map(({ id, name }) => <option key={id} value={id}>{name || id}</option>)}
+                  </select>
+                </div>
+              </div>
               <fieldset className="min-w-0">
                 <legend className="mb-1 text-sm font-semibold">Related tasks</legend>
+                {canEdit && milestone?.missingTaskCount > 0 && (
+                  <p className="mb-2 text-sm">Some linked tasks were deleted. Saving removes those links.</p>
+                )}
                 {taskOptions.size === 0 ? (
                   <p className="text-sm text-[var(--text)]">No tasks available in this project.</p>
                 ) : (
-                  <ul className="max-h-44 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] px-2">
+                  <ul className="kanban-large-field overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] px-2">
                     {Array.from(taskOptions, ([taskId, task]) => (
                       <li key={taskId}>
                         <label className="flex min-h-9 items-center gap-2 px-1 py-1 text-sm">
@@ -191,7 +265,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
                   setError('');
                   setConfirming(true);
                 }}
-                className={`${actionClass} mr-auto text-[var(--kanban-bug)]`}
+                className={`${actionClass} mr-auto text-[var(--text-h)]`}
               >
                 Delete
               </button>
@@ -201,7 +275,7 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
             </button>
             {canEdit && (
               <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
-                {busy ? (confirming ? 'Deleting…' : 'Saving…') : confirming ? 'Delete milestone' : 'Save milestone'}
+                {busy ? (confirming ? 'Deleting…' : 'Saving…') : confirming ? 'Delete milestone' : 'Save'}
               </button>
             )}
           </div>
@@ -211,27 +285,178 @@ function MilestoneDialog({ milestone, tasks, onSave, onDelete, onClose, canEdit 
   );
 }
 
-function ProjectMilestones({ projectId, tasks, canEdit = false }) {
+function MilestoneReviewDialog({ milestone, reopen, onSubmit, onClose }) {
+  const dialogRef = useDialog();
+  const headingId = useId();
+  const lock = useRef(false);
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const action = reopen ? 'Confirm reopen' : 'Confirm achieved';
+  const actionClass = `${headerButtonClass} justify-center px-3 disabled:opacity-50`;
+
+  async function submit(event) {
+    event.preventDefault();
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit(milestone._id, reopen
+        ? { status: 'incomplete' }
+        : { status: 'complete', reviewerNotes: notes });
+      onClose();
+    } catch (failure) {
+      setError(failure.message);
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={headingId}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!lock.current) onClose();
+      }}
+      className="prototype-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-[var(--code-bg)] p-5 text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+    >
+      <form onSubmit={submit} aria-busy={busy}>
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          <h2 id={headingId}>{reopen ? 'Reopen milestone' : action}</h2>
+          <p className="break-words text-sm">{milestone.title}</p>
+          {reopen ? (
+            <p className="text-sm">Reopening this milestone clears its achievement record and reviewer notes.</p>
+          ) : (
+            <label className="block space-y-1 text-sm">
+              <span>Reviewer notes (optional)</span>
+              <textarea
+                autoFocus
+                rows={3}
+                maxLength={2000}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                className="w-full rounded-md border bg-[var(--bg)] px-3 py-2"
+              />
+            </label>
+          )}
+          {error && <p role="alert" className="text-sm">{error}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button autoFocus={reopen} type="button" onClick={onClose} className={actionClass}>Cancel</button>
+            <button type="submit" className={`${actionClass} ${filledButtonClass}`}>
+              {busy ? 'Saving…' : action}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </dialog>
+  );
+}
+
+const milestoneProgressClass = 'block h-2 appearance-none overflow-hidden rounded-full bg-[var(--milestone-track,var(--border))] [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-[var(--milestone-track,var(--border))] [&::-webkit-progress-value]:bg-current';
+
+const milestoneBadgeTones = {
+  neutral: 'var(--text-h)',
+  success: 'var(--kanban-due-safe)',
+  warning: 'var(--kanban-due-warning)',
+  danger: 'var(--kanban-bug)',
+};
+
+function MilestoneBadge({ children, tone = 'neutral' }) {
+  const lowPriority = tone === 'low';
+  return (
+    <span
+      style={lowPriority ? undefined : { '--kanban-deadline-accent': milestoneBadgeTones[tone] }}
+      className={lowPriority ? 'kanban-badge kanban-priority-badge kanban-priority-low' : 'kanban-badge kanban-deadline-label'}
+    >
+      {children}
+    </span>
+  );
+}
+
+function milestoneShortDate(date, now, { includeYear = false } = {}) {
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: includeYear || date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  });
+}
+
+function milestoneDayDifference(date, reference) {
+  // Compare local calendar dates as UTC days so daylight saving does not change the count.
+  return (Date.parse(localDate(date)) - Date.parse(localDate(reference))) / 86_400_000;
+}
+
+function milestoneDayCount(days) {
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+function milestoneDaysRemaining(target, now) {
+  const days = milestoneDayDifference(target.date, now);
+  return days === 0 ? 'Today' : `${milestoneDayCount(Math.abs(days))} ${days < 0 ? 'overdue' : 'left'}`;
+}
+
+function MilestoneConclusion({ achieved, achievedOn, completedAt, target, targetDate, now }) {
+  if (achieved) {
+    const daysLate = achievedOn && target ? milestoneDayDifference(achievedOn, target.date) : 0;
+    return (
+      <p title={target && `Target date: ${DATE_LABEL.format(target.date)}`}>
+        Achieved{achievedOn && <> <time dateTime={completedAt}>{milestoneShortDate(achievedOn, now, { includeYear: true })}</time></>}
+        {daysLate > 0 && (
+          <span className="text-[var(--kanban-due-warning)]"> · {milestoneDayCount(daysLate)} late</span>
+        )}
+      </p>
+    );
+  }
+  if (!target) return <p>No target date</p>;
+
+  const daysLeft = milestoneDayDifference(target.date, now);
+  return (
+    <p title={DATE_LABEL.format(target.date)}>
+      {daysLeft < 0 ? (
+        <span className="text-[var(--kanban-due-overdue)]">{milestoneDayCount(-daysLeft)} overdue</span>
+      ) : daysLeft === 0 ? (
+        <>Due <time dateTime={targetDate}>today</time></>
+      ) : (
+        <>Due <time dateTime={targetDate}>{milestoneShortDate(target.date, now)}</time> · {milestoneDayCount(daysLeft)} left</>
+      )}
+    </p>
+  );
+}
+
+function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
   const [result, setResult] = useState({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState('');
-  const [completionPending, setCompletionPending] = useState(null);
-  const [completionError, setCompletionError] = useState(null);
-  const completionLock = useRef(false);
+  const [review, setReview] = useState(null);
+  const [expandedTasks, setExpandedTasks] = useState(() => new Set());
+  const taskListId = useId();
+  const afterReviewFocus = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
     api.loadMilestones(projectId, controller.signal).then(
-      (items) => {
-        if (!controller.signal.aborted) setResult({ status: 'success', items });
+      ({ items, reviewers }) => {
+        if (!controller.signal.aborted) setResult({ status: 'success', items, reviewers });
       },
       (failure) => {
-        if (!controller.signal.aborted) setResult({ status: 'error', message: failure.message });
+        if (!controller.signal.aborted) {
+          setResult((current) => ({ ...current, status: 'error', message: failure.message }));
+        }
       },
     );
     return () => controller.abort();
-  }, [projectId, attempt]);
+  }, [projectId, attempt, tasks]);
+
+  useEffect(() => {
+    if (!review && afterReviewFocus.current) {
+      afterReviewFocus.current.focus();
+      afterReviewFocus.current = null;
+    }
+  }, [review]);
 
   async function saveMilestone(id, fields) {
     const saved = await api.saveMilestone(projectId, id, fields);
@@ -239,47 +464,36 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
       ...current,
       items: id ? current.items.map((item) => item._id === id ? saved : item) : [...current.items, saved],
     }));
-    setNotice(id ? 'Milestone updated.' : 'Milestone created.');
+    setAttempt((value) => value + 1);
+    setNotice(fields.status === 'complete' ? 'Milestone achieved.' :
+      fields.status === 'incomplete' ? 'Milestone reopened.' : id ? 'Milestone updated.' : 'Milestone created.');
   }
 
   async function deleteMilestone(id) {
     await api.deleteMilestone(projectId, id);
     setResult((current) => ({ ...current, items: current.items.filter((item) => item._id !== id) }));
+    setAttempt((value) => value + 1);
     setNotice('Milestone deleted.');
   }
 
-  async function changeCompletion(milestone, complete) {
-    if (completionLock.current) return;
-    const { _id } = milestone;
-    completionLock.current = true;
-    setCompletionPending(_id);
-    setCompletionError(null);
-    setNotice('');
-    try {
-      await saveMilestone(_id, {
-        status: complete ? 'complete' : 'incomplete',
-      });
-    } catch (error) {
-      setCompletionError({ id: _id, message: error.message });
-    } finally {
-      completionLock.current = false;
-      setCompletionPending(null);
-    }
-  }
-
-  const buttonClass = `${headerButtonClass} items-center px-3`;
-  const total = result.items?.length ?? 0;
-  const completed = result.items?.filter((milestone) => milestone.status === 'complete').length ?? 0;
-  const percent = total ? Math.round((completed / total) * 100) : 0;
+  const buttonClass = `${headerButtonClass} items-center px-2.5`;
+  const items = [...(result.items ?? [])].sort((first, second) =>
+    (first.targetDate || '9999-99-99').localeCompare(second.targetDate || '9999-99-99') ||
+    (first.createdAt ?? '').localeCompare(second.createdAt ?? ''),
+  );
+  const projectTasks = new Map(items.flatMap(({ linkedTasks }) => linkedTasks.map((task) => [task._id, task])));
+  const achievedCount = items.filter(({ status }) => status === 'complete').length;
+  const completedTaskCount = [...projectTasks.values()].filter(({ status }) => status === 'done').length;
+  const now = new Date();
 
   return (
     <section aria-label="Project milestones">
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className={`${items.length > 0 ? 'mb-1.5' : 'mb-4'} flex items-center justify-between gap-3`}>
         <div>
           <h3 className="text-base font-semibold">Milestones</h3>
           {result.status === 'success' && (
             <p className="text-sm tabular-nums text-[var(--text)]">
-              {completed} of {total} milestones complete ({percent}%)
+              {achievedCount} of {items.length} milestones achieved
             </p>
           )}
         </div>
@@ -291,19 +505,27 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
               setEditing({ milestone: null });
             }}
             disabled={result.status !== 'success'}
-            className={`${buttonClass} ${filledButtonClass} disabled:opacity-50`}
+            aria-label="Add milestone"
+            title="Add milestone"
+            className={`${headerButtonClass} ${filledButtonClass} kanban-button-square disabled:opacity-50 sm:w-auto sm:px-2.5`}
           >
-            Add Milestone
+            <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+            <span className="hidden sm:inline">Add Milestone</span>
           </button>
         )}
       </div>
-      {result.status === 'success' && (
-        <progress
-          aria-label="Project milestone completion"
-          max={100}
-          value={percent}
-          className="mb-4 block h-2 w-full appearance-none overflow-hidden rounded-full bg-[var(--border)] [&::-moz-progress-bar]:bg-[var(--kanban-green)] [&::-webkit-progress-bar]:bg-[var(--border)] [&::-webkit-progress-value]:bg-[var(--kanban-green)]"
-        />
+      {result.status === 'success' && items.length > 0 && (
+        <div className="mb-4 space-y-1.5">
+          <progress
+            aria-label="Project milestone progress"
+            max={items.length}
+            value={achievedCount}
+            className={`w-full text-[var(--kanban-green)] ${milestoneProgressClass}`}
+          />
+          <p className="text-xs tabular-nums text-[var(--text)]">
+            {completedTaskCount} of {projectTasks.size} linked tasks completed
+          </p>
+        </div>
       )}
       <p role="status" className="sr-only">{notice}</p>
       {result.status === 'loading' && <p role="status" className="text-sm">Loading milestones…</p>}
@@ -323,80 +545,236 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
         </div>
       )}
       {result.status === 'success' && (
-        result.items.length ? (
+        items.length ? (
           <ul className="space-y-3">
-            {result.items.map((milestone) => {
-              const target = dateParts(milestone.targetDate);
-              const linkedTasks = milestone.linkedTasks ?? [];
+            {items.map((milestone) => {
+              const {
+                _id, title, targetDate, linkedTasks, achievedTaskIds, definitionOfDone,
+                effectiveReviewer, requiresReview, reviewerNotes, completedAt, missingTaskCount,
+              } = milestone;
+              const target = dateParts(targetDate);
               const done = linkedTasks.filter((task) => task.status === 'done').length;
-              const complete = milestone.status === 'complete';
-              const updating = completionPending === milestone._id;
+              const achieved = milestone.status === 'complete';
+              const achievedOn = completedAt ? new Date(completedAt) : null;
+              const changed = achieved && (done !== linkedTasks.length || Boolean(completedAt &&
+                (achievedTaskIds.length !== linkedTasks.length ||
+                  linkedTasks.some((task) => !achievedTaskIds.includes(task._id)))));
+              const orderedTasks = [...linkedTasks].sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done'));
+              const canReview = achieved ? milestone.canWithdraw : milestone.canConfirm;
+              const missingReviewer = requiresReview && !effectiveReviewer;
+              const noTasks = linkedTasks.length === 0;
+              const overdue = !achieved && target && milestoneDayDifference(target.date, now) < 0;
+              const showTasks = expandedTasks.has(_id);
+              const panelId = `${taskListId}-${_id}`;
+              let reviewHint;
+              if (!canReview) {
+                if (missingReviewer) reviewHint = 'Assign a reviewer first.';
+                else if (!achieved && missingTaskCount) reviewHint = 'Remove deleted task links first.';
+                else if (!achieved && done < linkedTasks.length) reviewHint = 'Finish all linked tasks first.';
+                else reviewHint = 'Only the assigned reviewer can perform this action.';
+              }
+
               return (
                 <li
-                  key={milestone._id}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)]"
+                  key={_id}
+                  className={`cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3 [overflow-wrap:anywhere]${canEdit ? ' hover:bg-[var(--accent-bg)]' : ''}`}
+                  style={{ '--milestone-track': 'light-dark(color-mix(in srgb, var(--border-strong) 35%, var(--border)), var(--border))' }}
+                  onClick={(event) => {
+                    if (event.target.closest('button, summary, [data-milestone-task-scroll]')) return;
+                    event.currentTarget.querySelector('[data-milestone-details]')?.focus();
+                    setEditing({ milestone });
+                  }}
                 >
-                  <div className={`relative grid gap-3 rounded-t-lg p-4 [overflow-wrap:anywhere] sm:p-5 ${updating ? '' : 'hover:bg-[var(--accent-bg)]'}`}>
-                    <button
-                      type="button"
-                      aria-label={`${canEdit ? 'Edit' : 'View'} ${milestone.title}`}
-                      className="absolute inset-0 z-10 w-full rounded-t-lg"
-                      disabled={updating}
-                      onClick={() => {
-                        setNotice('');
-                        setEditing({ milestone });
-                      }}
-                    />
-                    <div className="flex items-start justify-between gap-4">
-                      <h4 className="min-w-0 text-base font-semibold">{milestone.title}</h4>
-                      <span
-                        aria-hidden="true"
-                        className={`min-h-6 shrink-0 text-sm font-medium text-[var(--text)] ${updating ? 'opacity-50' : ''}`}
-                      >
-                        {canEdit ? 'Edit' : 'View'}
-                      </span>
-                    </div>
-                    {milestone.description && <p className="whitespace-pre-wrap text-sm text-[var(--text)]">{milestone.description}</p>}
-                    <p className="text-sm text-[var(--text)]">
-                      {complete ? 'Complete' : 'Incomplete'}
-                      {target && <> · Target: <time dateTime={milestone.targetDate}>{DATE_LABEL.format(target.date)}</time></>}
-                    </p>
-                    <div className="space-y-1">
-                      <h5 className="text-sm font-semibold tabular-nums text-[var(--text-h)]">
-                        Related tasks · {done}/{linkedTasks.length} done
-                      </h5>
-                      {linkedTasks.length ? (
-                        <ul className="space-y-1 text-sm text-[var(--text)]">
-                          {linkedTasks.map((task) => (
-                            <li key={task._id}>
-                              {task.title} · {STAGES.find((stage) => stage.id === task.status)?.label ?? task.status}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="text-sm text-[var(--text)]">No related tasks</p>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <h4 className="min-w-0 text-sm font-semibold leading-snug text-[var(--text-h)]">{title}</h4>
+                    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                      <MilestoneBadge tone={achieved ? 'success' : done > 0 ? 'low' : 'neutral'}>
+                        {achieved ? 'Achieved' : done > 0 ? 'In progress' : 'Not started'}
+                      </MilestoneBadge>
+                      {overdue && <MilestoneBadge tone="danger">Overdue</MilestoneBadge>}
+                      {missingReviewer && <MilestoneBadge tone="danger">Missing reviewer</MilestoneBadge>}
+                      {noTasks && <MilestoneBadge tone="danger">No tasks</MilestoneBadge>}
+                      {changed && (
+                        <MilestoneBadge tone="warning">Task changed after achieved</MilestoneBadge>
                       )}
+                      <button
+                        type="button"
+                        data-milestone-details
+                        aria-label={`${canEdit ? 'Edit' : 'View'} milestone ${title}`}
+                        title={canEdit ? 'Edit milestone' : 'View milestone'}
+                        className="flex size-6 shrink-0 items-center justify-center rounded-sm text-[var(--text)] hover:bg-[var(--code-bg)]"
+                        onClick={() => setEditing({ milestone })}
+                      >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          {canEdit ? (
+                            <path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
+                          ) : (
+                            <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Zm12.5 0a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z" />
+                          )}
+                        </svg>
+                      </button>
                     </div>
                   </div>
-                  <label className="block border-t border-[var(--border)] px-4 py-2 has-[:enabled]:cursor-pointer sm:px-5">
-                    <span className="flex min-h-9 min-w-0 items-center gap-2 text-sm text-[var(--text-h)] [overflow-wrap:anywhere]">
-                      <input
-                        type="checkbox"
-                        aria-label={`Mark ${milestone.title} complete`}
-                        checked={complete}
-                        disabled={!canEdit || completionPending !== null}
-                        onChange={(event) => changeCompletion(milestone, event.target.checked)}
-                        className="size-4 shrink-0 accent-[var(--kanban-green)]"
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text)]">
+                    <MilestoneConclusion
+                      achieved={achieved}
+                      achievedOn={achievedOn}
+                      completedAt={completedAt}
+                      target={target}
+                      targetDate={targetDate}
+                      now={now}
+                    />
+                  </div>
+
+                  {definitionOfDone && (
+                    <p className="mt-1.5 line-clamp-2 text-xs text-[var(--text-h)]">
+                      <span className="mr-1.5 font-medium">Done when</span>
+                      {definitionOfDone}
+                    </p>
+                  )}
+
+                  <div className="mt-1 text-xs text-[var(--text-h)]">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        aria-controls={panelId}
+                        aria-expanded={showTasks}
+                        className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        onClick={() => setExpandedTasks((current) => {
+                          const next = new Set(current);
+                          if (next.has(_id)) next.delete(_id);
+                          else next.add(_id);
+                          return next;
+                        })}
+                      >
+                        {showTasks ? 'Hide tasks' : 'Show tasks'}
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={showTasks ? 'rotate-180' : undefined}>
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                      <span className="shrink-0 tabular-nums text-[var(--text)]">{done}/{linkedTasks.length} tasks</span>
+                      <progress
+                        aria-label={`Linked task progress for ${title}`}
+                        aria-valuetext={noTasks ? 'No linked tasks' : undefined}
+                        max={linkedTasks.length || 1}
+                        value={done}
+                        className={`min-w-0 flex-1 text-[var(--text)] ${milestoneProgressClass}`}
                       />
-                      <span>Mark {milestone.title} complete</span>
-                      <span role="status" className="w-12 shrink-0 whitespace-nowrap text-xs text-[var(--text)]">
-                        {updating ? 'Saving…' : ''}
-                      </span>
-                    </span>
-                    {completionError?.id === milestone._id && (
-                      <span role="alert" className="block text-sm">{completionError.message}</span>
+                    </div>
+                    <div id={panelId} hidden={!showTasks}>
+                      {orderedTasks.length ? (
+                        <div data-milestone-task-scroll className="cursor-auto overflow-x-auto" tabIndex={0} role="region" aria-label={`Linked tasks for ${title}`}>
+                          <table className="w-full whitespace-nowrap text-left">
+                            <thead className="sr-only">
+                              <tr>
+                                <th scope="col">Task</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Assignee</th>
+                                <th scope="col">Due date</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--border)]">
+                              {orderedTasks.map((task) => {
+                                const assignee = findMemberByAssignee(members, task.assigneeUserId);
+                                const assigneeLabel = assignee?.name || assignee?.email ||
+                                  (task.assigneeUserId?.includes('@') ? task.assigneeUserId : null);
+                                const due = dateParts(task.dueDate);
+                                return (
+                                  <tr key={task._id}>
+                                    <td className="py-1 pr-3">{task.title}{task.archived && ' (Archived)'}</td>
+                                    <td className="py-1 pr-3">{STAGES.find((stage) => stage.id === task.status)?.label ?? task.status}</td>
+                                    <td className="py-1 pr-3">{assigneeLabel ?? 'Unassigned'}</td>
+                                    <td className="py-1">
+                                      {due ? (
+                                        <>Due <time dateTime={task.dueDate} title={DATE_LABEL.format(due.date)}>{milestoneShortDate(due.date, now, { includeYear: true })}</time> · {milestoneDaysRemaining(due, now)}</>
+                                      ) : 'No due date'}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : <p className="pb-2">No linked tasks</p>}
+                    </div>
+                  </div>
+
+                  <div className="mt-1.5 border-t border-[var(--milestone-track)] pt-1.5 text-xs text-[var(--text)]">
+                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                      <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
+                        {requiresReview && (
+                          missingReviewer ? (
+                            <span className="inline-flex min-h-6 items-center gap-1 text-[var(--kanban-bug)]">
+                              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="m12 3 10 17H2L12 3Zm0 6v4m0 3h.01" />
+                              </svg>
+                              Missing reviewer
+                            </span>
+                          ) : (
+                            <span className="inline-flex min-h-6 items-center gap-1">
+                              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                                <circle cx="12" cy="7" r="4" />
+                                <path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2" />
+                              </svg>
+                              Reviewer: {effectiveReviewer.name || effectiveReviewer.id}
+                            </span>
+                          )
+                        )}
+                        {noTasks && (
+                          <span className="inline-flex min-h-6 items-center gap-1 text-[var(--kanban-bug)]">
+                            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                              <path d="m12 3 10 17H2L12 3Zm0 6v4m0 3h.01" />
+                            </svg>
+                            No linked tasks
+                          </span>
+                        )}
+                        {reviewerNotes && (
+                          <details className="group min-w-0 max-w-full sm:max-w-64">
+                            <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 rounded-sm [&::-webkit-details-marker]:hidden">
+                              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                                <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 8h10M7 12h6" />
+                              </svg>
+                              <span className="sr-only">Reviewer notes:</span>
+                              <span className="min-w-0 truncate group-open:whitespace-pre-wrap group-open:[overflow-wrap:anywhere]">{reviewerNotes}</span>
+                              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="ml-auto shrink-0 group-open:rotate-180">
+                                <path d="m6 9 6 6 6-6" />
+                              </svg>
+                            </summary>
+                          </details>
+                        )}
+                      </div>
+                      <div className="ml-auto flex flex-wrap items-start justify-end gap-x-3 gap-y-1">
+                        {canEdit && (
+                          <button
+                            type="button"
+                            aria-disabled={!canReview}
+                            title={reviewHint}
+                            className="min-h-6 rounded-sm px-1 hover:text-[var(--text-h)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                            onClick={(event) => {
+                              if (!canReview) return;
+                              setNotice('');
+                              setReview({
+                                milestone,
+                                reopen: achieved,
+                                fallback: event.currentTarget.closest('li')?.querySelector('[data-milestone-details]'),
+                              });
+                            }}
+                          >
+                            {achieved ? 'Reopen' : 'Confirm achieved'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {missingTaskCount > 0 && (
+                      <p className="mt-1">
+                        {missingTaskCount === 1 ? 'One linked task was deleted.' : `${missingTaskCount} linked tasks were deleted.`}
+                        {canEdit && ' Open Edit and save to remove deleted links.'}
+                      </p>
                     )}
-                  </label>
+
+                  </div>
                 </li>
               );
             })}
@@ -409,10 +787,22 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
         <MilestoneDialog
           milestone={editing.milestone}
           tasks={tasks}
+          reviewers={result.reviewers}
           onSave={saveMilestone}
           onDelete={deleteMilestone}
           onClose={() => setEditing(null)}
           canEdit={canEdit}
+        />
+      )}
+      {review && (
+        <MilestoneReviewDialog
+          milestone={review.milestone}
+          reopen={review.reopen}
+          onSubmit={async (id, fields) => {
+            await saveMilestone(id, fields);
+            afterReviewFocus.current = review.fallback;
+          }}
+          onClose={() => setReview(null)}
         />
       )}
     </section>
@@ -420,7 +810,8 @@ function ProjectMilestones({ projectId, tasks, canEdit = false }) {
 }
 
 function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
-  const dueColor = deadlineTextClass[deadlineState(task, now)] ?? 'text-[var(--text)]';
+  const state = deadlineState(task, now);
+  const dueLabel = calendarDeadlineLabel[state];
   return (
     <button
       type="button"
@@ -429,7 +820,7 @@ function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
       className="flex w-full flex-col items-start gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-1.5 text-left [overflow-wrap:anywhere] enabled:hover:bg-[var(--accent-bg)] disabled:opacity-50"
     >
       <span className="flex flex-wrap items-center gap-1">
-        <TaskType type={task.type} />
+        <TaskTypeBadge type={task.type} />
         <TaskPriority priority={task.priority} />
       </span>
       <span className="w-full text-xs font-semibold text-[var(--text-h)]">{task.title}</span>
@@ -444,7 +835,7 @@ function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
           {assignee || 'Unassigned'}
         </span>
       )}
-      <span className={`w-full text-xs ${dueColor}`}>{getDeadline(task, now).label}</span>
+      {dueLabel && <TaskDeadlineBadge state={state} label={dueLabel} />}
     </button>
   );
 }
@@ -543,12 +934,12 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
   }
 
   const controlClass = `${headerButtonClass} ${filledButtonClass} items-center justify-center hover:opacity-90`;
-  const arrowClass = `${controlClass} w-8 sm:w-9`;
+  const arrowClass = `${controlClass} kanban-button-square`;
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="w-full md:w-auto">
           <h3 id={headingId} className="text-base font-semibold" aria-live="polite">{monthLabel}</h3>
           <button
             type="button"
@@ -559,31 +950,26 @@ function ProjectCalendar({ tasks, members = [], projectNames, now, onEdit, onOpe
             {undatedTasks.length} matching {projectNames ? 'assigned' : 'incomplete'} {undatedTasks.length === 1 ? 'task has' : 'tasks have'} no due date.
           </button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={arrowClass} aria-label="Previous month" onClick={() => moveMonth(-1)}>
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-          </button>
-          <button type="button" className={`${controlClass} px-3`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
-          <button type="button" className={arrowClass} aria-label="Next month" onClick={() => moveMonth(1)}>
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
+        <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-start">
+          <div className="flex items-center gap-2">
+            <button type="button" className={arrowClass} aria-label="Previous month" onClick={() => moveMonth(-1)}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+            </button>
+            <button type="button" className={`${controlClass} px-2.5`} onClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}>Current month</button>
+            <button type="button" className={arrowClass} aria-label="Next month" onClick={() => moveMonth(1)}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          </div>
+          {onAddTask && (
+            <button type="button" disabled={busy} onClick={() => onAddTask()} aria-label="Add task" title="Add task" className={`${controlClass} kanban-button-square disabled:opacity-50 md:hidden`}>
+              <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          )}
         </div>
-      </div>
-      <div className="mb-3 flex justify-end md:hidden">
-        {onAddTask && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onAddTask()}
-            className={`${controlClass} px-3 disabled:opacity-50`}
-          >
-            Add task
-          </button>
-        )}
       </div>
       <div role="region" aria-label="Monthly calendar list" className="md:hidden">
         {mobileDateGroups.length ? (
@@ -771,7 +1157,7 @@ export function PersonalCalendar() {
       {result.status === 'error' && (
         <div className="space-y-2">
           <p role="alert" className="text-sm">{result.message}</p>
-          <button type="button" className={`${headerButtonClass} items-center px-3`} onClick={() => {
+          <button type="button" className={`${headerButtonClass} items-center px-2.5`} onClick={() => {
             setResult({ status: 'loading' });
             setAttempt((value) => value + 1);
           }}>Retry</button>
@@ -815,9 +1201,15 @@ function readView() {
     : 'board';
 }
 
+function ViewIcon({ view }) {
+  return <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {view === 'board' ? <><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="10" rx="1" /><rect x="17" y="4" width="4" height="13" rx="1" /></> : view === 'calendar' ? <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></> : <><path d="M5 21V4m0 1h11l-2 4 2 4H5" /></>}
+  </svg>;
+}
+
 function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
   const tabs = useRef([]);
-  const buttonClass = `${headerButtonClass} items-center justify-center px-3.5`;
+  const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-2.5`;
 
   function navigateTabs(event, index) {
     let next;
@@ -834,14 +1226,15 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
   }
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-3">
+    <div className="mb-3 flex flex-wrap items-center gap-3">
       <button
         type="button"
         disabled={busy || view === 'milestones'}
         onClick={onAddTask}
         className={`${buttonClass} ${filledButtonClass} enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50`}
       >
-        Add Task
+        <svg aria-hidden="true" className="size-4 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        <span className="sr-only sm:not-sr-only">Add Task</span>
       </button>
       <span aria-hidden="true" className="h-6 border-l border-[var(--border-strong)]" />
       <div role="tablist" aria-label="Project views" className="flex flex-wrap items-center gap-2">
@@ -857,9 +1250,10 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
             tabIndex={view === key ? 0 : -1}
             onClick={() => onSelectView(key)}
             onKeyDown={(event) => navigateTabs(event, index)}
-            className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--code-bg)]'}`}
+            className={`${buttonClass} kanban-view-button ${view === key ? filledButtonClass : 'bg-[var(--bg)] hover:bg-[var(--accent-bg)]'}`}
           >
-            {label}
+            <ViewIcon view={key} />
+            <span className="sr-only sm:not-sr-only">{label}</span>
           </button>
         ))}
       </div>
@@ -889,13 +1283,13 @@ function ProjectRoleBadge({ role }) {
     : roleKey.replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   return (
-    <span className={`kanban-role-badge kanban-role-${badgeType} inline-flex items-center rounded-md border p-1 font-mono text-xs/4`}>
+    <span className={`kanban-role-badge kanban-role-${badgeType} inline-flex items-center rounded-md border px-1 font-mono text-xs/[14px]`}>
       {label}
     </span>
   );
 }
 
-export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) {
+export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole, mobileProjectSwitcher }) {
   return (
     <header className="mb-6 space-y-3">
       {(showBreadcrumb || currentUserRole) && (
@@ -912,15 +1306,9 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) 
                   </a>
                 </li>
                 <li aria-hidden="true">/</li>
-                {projectName && (
-                  <>
-                    <li>{projectName}</li>
-                    <li aria-hidden="true">/</li>
-                  </>
-                )}
                 <li>
                   <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                    Kanban Board
+                    {projectName || 'Project'}
                   </span>
                 </li>
               </ol>
@@ -934,27 +1322,20 @@ export function KanbanHeading({ projectName, showBreadcrumb, currentUserRole }) 
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="!m-0 flex flex-wrap items-baseline gap-x-2 !text-2xl/8 !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]/9">
-            <span>Kanban Board</span>
-            {projectName && (
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span aria-hidden="true" className="mr-2 text-[var(--text)]">·</span>
-                {projectName}
-              </span>
-            )}
-          </h1>
+          <h1 className="!m-0 [overflow-wrap:anywhere] !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">{projectName || 'Project'}</h1>
           <p className="mt-1 text-xs text-[var(--text)]">
             Organise project tasks, track deadlines, and see work move through each stage.
           </p>
         </div>
+        {mobileProjectSwitcher}
       </div>
     </header>
   );
 }
 
-function ProjectSwitcher({ projectId, projects, onSelectProject }) {
+function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false }) {
   const [open, setOpen] = useState(false);
   const optionsId = useId();
   const wrapperRef = useRef(null);
@@ -989,14 +1370,24 @@ function ProjectSwitcher({ projectId, projects, onSelectProject }) {
         aria-expanded={open}
         aria-controls={optionsId}
         onClick={() => setOpen((value) => !value)}
-        className={`${headerButtonClass} ${filledButtonClass} items-stretch overflow-hidden shadow-2xs transition-opacity hover:opacity-90`}
+        aria-label={compact ? 'Switch project' : undefined}
+        title={compact ? 'Switch project' : undefined}
+        className={compact
+          ? 'kanban-button kanban-button-square rounded-full text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+          : `${headerButtonClass} ${filledButtonClass} items-stretch overflow-hidden shadow-2xs transition-opacity hover:opacity-90`}
       >
-        <span className="flex items-center px-3.5">Switch Projects</span>
-        <span className="flex w-9 shrink-0 items-center justify-center border-l border-[var(--border-strong)]">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </span>
+        {compact ? (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5" /></svg>
+        ) : (
+          <>
+            <span className="flex items-center px-2.5">Switch Projects</span>
+            <span className="flex w-[calc(var(--kanban-control-size)-2px)] shrink-0 items-center justify-center border-l border-[var(--border-strong)]">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
+          </>
+        )}
       </button>
       <ul
         id={optionsId}
@@ -1279,7 +1670,7 @@ function ProjectKanban({
     };
   }, []);
 
-  async function saveTask(fields) {
+  async function saveTask(fields, promptRecord = null, milestoneChanges = []) {
     if (!editing) {
       throw new Error('No task is currently selected.');
     }
@@ -1303,8 +1694,6 @@ function ProjectKanban({
         'status',
         'priority',
         'dueDate',
-        'context',
-        'contextTool',
       ];
 
       // SPRINT 3 - Only submit content changes when
@@ -1350,7 +1739,7 @@ function ProjectKanban({
         );
       }
 
-      if (Object.keys(permittedFields).length === 0) {
+      if (Object.keys(permittedFields).length === 0 && !promptRecord && !milestoneChanges.length) {
         setEditing(null);
         return previous;
       }
@@ -1362,27 +1751,51 @@ function ProjectKanban({
       }
     }
 
+    function updateSavedTask(task) {
+      setBoard((current) => ({
+        ...current,
+        tasks: current.tasks.some(({ id }) => id === task.id)
+          ? current.tasks.map((item) => item.id === task.id ? task : item)
+          : [...current.tasks, task],
+      }));
+    }
+
     return mutate(
-      () =>
-        previous
-          ? api.updateTask(
-              projectId,
-              previous.id,
-              permittedFields
-            )
-          : api.createTask(
-              projectId,
-              permittedFields
-            ),
+      async () => {
+        let task;
+        if (previous && Object.keys(permittedFields).length === 0) task = previous;
+        else task = previous
+          ? await api.updateTask(projectId, previous.id, permittedFields)
+          : await api.createTask(projectId, permittedFields);
+
+        if (promptRecord) {
+          const record = await api.saveTaskPromptRecord(projectId, task.id, null, promptRecord);
+          task = {
+            ...task,
+            context: record.briefing,
+            contextTool: record.tool || null,
+            contextUpdatedAt: record.updatedAt || record.createdAt,
+          };
+        }
+        if (milestoneChanges.length) {
+          try {
+            for (const { id, linked } of milestoneChanges) {
+              await api.setMilestoneTaskLink(projectId, id, task.id, linked);
+            }
+          } catch (issue) {
+            // Preserve the saved task ID so retrying the link cannot create another task.
+            if (active.current) {
+              updateSavedTask(task);
+              setEditing((current) => ({ ...current, task }));
+              window.dispatchEvent(new Event('taskschange'));
+            }
+            throw new Error(`Task saved. Could not update all milestone links. ${issue.message}`, { cause: issue });
+          }
+        }
+        return task;
+      },
       (task) => {
-        setBoard((current) => ({
-          ...current,
-          tasks: previous
-            ? current.tasks.map((item) =>
-                item.id === task.id ? task : item
-              )
-            : [...current.tasks, task],
-        }));
+        updateSavedTask(task);
 
         setFeedback({
           taskId: task.id,
@@ -1520,6 +1933,9 @@ function ProjectKanban({
 
   function archiveTask(id) {
     const selectedTask = board?.tasks.find((task) => String(task.id) === String(id));
+    if (selectedTask?.status !== 'done') {
+      return Promise.reject(new Error('Only completed tasks can be archived.'));
+    }
     if (!canEditTask(selectedTask)) {
       return Promise.reject(new Error('You do not have permission to archive this task.'));
     }
@@ -1589,7 +2005,7 @@ function ProjectKanban({
   if (!board) {
     return (
       <section
-        className="prototype-kanban"
+        className="prototype-kanban kanban-project-page"
         aria-label={`${projectName} Kanban`}
         aria-busy={!loadError}
       >
@@ -1625,7 +2041,7 @@ function ProjectKanban({
 
   return (
     <section
-      className="prototype-kanban"
+      className="prototype-kanban kanban-project-page"
       aria-label={`${projectName} Kanban`}
     >
       <a
@@ -1639,7 +2055,12 @@ function ProjectKanban({
         Skip to content
       </a>
 
-      <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} currentUserRole={currentUserRole} />
+      <KanbanHeading
+        projectName={projectName}
+        showBreadcrumb={showBreadcrumb}
+        currentUserRole={currentUserRole}
+        mobileProjectSwitcher={canSwitchProjects ? <div className="ml-auto shrink-0 sm:hidden"><ProjectSwitcher compact projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div> : null}
+      />
 
       <KanbanViewControls
         id={viewId}
@@ -1650,9 +2071,9 @@ function ProjectKanban({
       >
         {(view === 'board' || canSwitchProjects) && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-            {view === 'board' && <KanbanColourKey buttonClass={headerButtonClass} />}
+            {view === 'board' && <div className="hidden sm:block"><KanbanColourKey buttonClass={headerButtonClass} /></div>}
             {canSwitchProjects && (
-              <ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} />
+              <div className="hidden sm:block"><ProjectSwitcher projectId={projectId} projects={projects} onSelectProject={onSelectProject} /></div>
             )}
           </div>
         )}
@@ -1686,7 +2107,9 @@ function ProjectKanban({
         />
       )}
 
-      <TaskFilters filters={filters} members={members} onChange={setFilters} />
+      {view !== 'milestones' && (
+        <TaskFilters filters={filters} members={members} onChange={setFilters} compactSpacing={view === 'board'} />
+      )}
 
       <div role="status" aria-live="polite" className="sr-only">
         {saving ? 'Saving...' : ''}
@@ -1727,7 +2150,7 @@ function ProjectKanban({
           hidden={view !== 'board'}
           className="min-w-0"
         >
-          <div className="overflow-x-auto">
+          <div className="kanban-board-container">
             <KanbanBoard
               projectId={projectId}
               tasks={visibleTasks}
@@ -1773,7 +2196,7 @@ function ProjectKanban({
           hidden={view !== 'milestones'}
         >
           {view === 'milestones' && (
-            <ProjectMilestones projectId={projectId} tasks={board.tasks} canEdit={canCreateTasks} />
+            <ProjectMilestones projectId={projectId} tasks={board.tasks} members={members} canEdit={canCreateTasks} />
           )}
         </div>
       </div>
@@ -1781,6 +2204,8 @@ function ProjectKanban({
       {editing && (
         <TaskModal
           task={editing.task}
+          milestoneProjectId={projectId}
+          canLinkMilestones={canCreateTasks}
           initialStatus={editing.status}
           initialDueDate={editing.dueDate}
           stages={STAGES}

@@ -5,7 +5,7 @@ import { STAGES } from '../../utils/kanban.js';
 // SPRINT 3 - Receive permissions from KanbanPage to control
 // task creation, editing, assignment, deletion and drag-and-drop.
 const columnButtonClass =
-  'inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
+  'kanban-button kanban-button-square text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
 
 const COLOUR_KEY = [
   { swatch: 'bg-[var(--kanban-green)]', label: 'Feature, a future due date, or a stripe with no deadline warning' },
@@ -69,7 +69,7 @@ export function KanbanColourKey({ buttonClass }) {
         aria-describedby={open ? id : undefined}
         onFocus={showPreview}
         onClick={() => setDisplay((current) => (current === 'pinned' ? 'closed' : 'pinned'))}
-        className={`${buttonClass} items-center justify-center bg-[var(--bg)] px-3.5 text-[var(--text-h)] hover:bg-[var(--code-bg)]`}
+        className={`${buttonClass} items-center justify-center bg-[var(--bg)] px-2.5 text-[var(--text-h)] hover:bg-[var(--code-bg)]`}
       >
         Colour key
       </button>
@@ -185,7 +185,7 @@ export default function KanbanBoard({
   }
 
   return (
-    <div className="grid w-full min-w-0 grid-cols-1 gap-6 md:min-w-[960px] md:grid-cols-4">
+    <div className="kanban-board-grid">
       {STAGES.map((stage) => {
         const columnTasks = tasks.filter((task) => task.status === stage.id);
         const collapsed = collapsedColumns.includes(stage.id);
@@ -205,7 +205,7 @@ export default function KanbanBoard({
             }}
             onDrop={(event) => drop(event, stage.id)}
           >
-            <header className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+            <header className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-3 sm:mb-3 sm:pb-2">
               <div className="flex min-w-0 items-center gap-1">
                 <button
                   type="button"
@@ -233,7 +233,7 @@ export default function KanbanBoard({
                     <path d="m6 9 6 6 6-6" />
                   </svg>
                 </button>
-                <h3 id={`${columnId}-heading`} className="min-w-0 text-base font-semibold uppercase">
+                <h3 id={`${columnId}-heading`} className="min-w-0 text-[11px] font-semibold uppercase tracking-[0.6px]">
                   {stage.label}
                 </h3>
               </div>
@@ -280,11 +280,11 @@ export default function KanbanBoard({
             )}
             <div id={`${columnId}-cards`} hidden={collapsed}>
               {!columnTasks.length ? (
-                <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--text)]">
+                <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--text)] sm:p-4">
                   {hasFilters ? 'No matching tasks.' : 'No tasks yet.'}
                 </p>
               ) : (
-                <ul className="space-y-4">
+                <ul className="space-y-4 sm:space-y-3">
                   {columnTasks.map((task) => (
                     <li key={task.id}>
                       <TaskCard

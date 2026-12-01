@@ -20,11 +20,20 @@ function readStoredProjectId() {
 
 function writeActiveProject(project) {
   if (!project) return;
+  const nextId = String(project.id);
+  const nextName = project.name || '';
+  let changed = false;
   try {
-    localStorage.setItem('activeProjectId', project.id);
-    localStorage.setItem('activeProjectName', project.name);
+    changed =
+      localStorage.getItem('activeProjectId') !== nextId ||
+      localStorage.getItem('activeProjectName') !== nextName;
+    localStorage.setItem('activeProjectId', nextId);
+    localStorage.setItem('activeProjectName', nextName);
   } catch {
     // ignore storage errors
+  }
+  if (changed) {
+    window.dispatchEvent(new Event('activeprojectchange'));
   }
 }
 
@@ -128,7 +137,7 @@ export default function KanbanDemo() {
 
   if (!loaded) {
     return (
-      <section className="prototype-kanban" aria-label="Kanban Board" aria-busy="true">
+      <section className="prototype-kanban kanban-project-page" aria-label="Kanban Board" aria-busy="true">
         <KanbanHeading showBreadcrumb />
         <p role="status" className="my-3 text-sm text-[var(--text)]">
           Loading projects...
@@ -139,7 +148,7 @@ export default function KanbanDemo() {
 
   if (error) {
     return (
-      <section className="prototype-kanban" aria-label="Kanban Board">
+      <section className="prototype-kanban kanban-project-page" aria-label="Kanban Board">
         <KanbanHeading showBreadcrumb />
         <p role="alert" className="my-3 text-sm text-red-500">
           {error}

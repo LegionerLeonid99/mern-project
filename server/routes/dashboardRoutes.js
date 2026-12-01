@@ -18,9 +18,12 @@ function createDashboardRouter({
   getTaskModel,
   findMemberProjects,
   getActivityModel,
+  getCommentModel,
 } = {}) {
   const router = express.Router();
-  const hasInjectedDoubles = Boolean(getTaskModel || findMemberProjects || getActivityModel);
+  const hasInjectedDoubles = Boolean(
+    getTaskModel || findMemberProjects || getActivityModel || getCommentModel,
+  );
 
   // SPRINT 3 - All production dashboard endpoints require authentication.
   // Injected test doubles in dashboard.test.js run without auth middleware.
@@ -40,12 +43,15 @@ function createDashboardRouter({
       ];
       return Project.find(
         { $or: orClauses, archived: { $ne: true } },
-        '_id members',
+        '_id members name',
       ).lean();
     });
 
   const resolveActivityModel =
     getActivityModel || (() => require('../models/ActivityLog'));
+
+  const resolveCommentModel =
+    getCommentModel || (() => require('../kanban/models').TaskComment);
 
   function getActor(req) {
     if (req.user) {
@@ -237,6 +243,73 @@ function createDashboardRouter({
       createdAt: entry.createdAt,
       mine: entry.actorEmail === actor.email,
     }));
+
+    res.json({ ok: true, data });
+  });
+
+  // GET /api/dashboard/mentions
+  // Every comment, across every project the signed-in user belongs to,
+  // whose `mentions` array names them (see TaskComment's schema and the
+  // @-mention composer in TaskModal.jsx's comment section) — backs the
+  // dashboard's "For you" → "Mentions" tab.
+  router.get('/mentions', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor.email) return res.json({ ok: true, data: [] });
+
+    const projects = await resolveProjects(findMemberProjects ? actor.email : actor);
+    const permitted = filterPermittedProjects(projects, actor, 'view_tasks');
+    const projectIds = permitted.map((project) => String(project._id));
+
+    const TaskComment = resolveCommentModel();
+    if (!TaskComment || !projectIds.length) return res.json({ ok: true, data: [] });
+
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 100);
+    const comments = await TaskComment.find({
+      projectId: { $in: projectIds },
+      mentions: { $elemMatch: { memberId: actor.email } },
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    if (!comments.length) return res.json({ ok: true, data: [] });
+
+    // Comments only store a taskId, not the task's title — looked up here
+    // so each row has enough to show and to link straight back to that
+    // task. Project names come from `permitted` (already fetched above),
+    // not a second query.
+    const Task = resolveTaskModel();
+    const taskIds = [...new Set(comments.map((comment) => String(comment.taskId)))];
+    const tasks = Task
+      ? await Task.find({ _id: { $in: taskIds } }, 'title projectId').lean()
+      : [];
+    const taskById = new Map(tasks.map((task) => [String(task._id), task]));
+
+    const projectNameById = new Map(
+      permitted.map((project) => [String(project._id), project.name]),
+    );
+
+    const data = comments
+      .map((comment) => {
+        const task = taskById.get(String(comment.taskId));
+        // The task this comment was on has since been deleted — nothing
+        // left to link to, so drop the mention rather than show a dead row.
+        if (!task) return null;
+        const mention = comment.mentions.find((item) => item.memberId === actor.email);
+        return {
+          id: String(comment._id),
+          taskId: String(comment.taskId),
+          taskTitle: task.title,
+          projectId: comment.projectId,
+          projectName: projectNameById.get(comment.projectId) || 'Unknown project',
+          authorName: comment.authorName,
+          text: comment.text,
+          mentionStart: mention?.start ?? 0,
+          mentionEnd: mention?.end ?? 0,
+          createdAt: comment.createdAt,
+        };
+      })
+      .filter(Boolean);
 
     res.json({ ok: true, data });
   });

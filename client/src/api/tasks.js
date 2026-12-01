@@ -1,13 +1,5 @@
 import { DELIVERABLES } from '../utils/kanban.js';
-import { authHeaders } from './auth.js';
-
-// Matches every other api/* file's lookup order (VITE_API_BASE_URL, then
-// VITE_API_URL, then localhost:5001).
-const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:5001'
-).replace(/\/$/, '');
+import { API_BASE, authHeaders } from './auth.js';
 
 async function request(projectId, path, { signal, method = 'GET', body } = {}) {
   if (!projectId) throw new Error('A project ID is required.');
@@ -145,7 +137,8 @@ export async function saveDeliverable(projectId, type, links) {
 
 export async function loadMilestones(projectId, signal) {
   const milestones = await request(projectId, '/milestones', { signal });
-  if (!Array.isArray(milestones)) throw new Error('The server returned invalid milestones.');
+  if (!Array.isArray(milestones?.items) || !Array.isArray(milestones?.reviewers))
+    throw new Error('The server returned invalid milestones.');
   return milestones;
 }
 
@@ -156,6 +149,11 @@ export function saveMilestone(projectId, id, fields) {
 
 export function deleteMilestone(projectId, id) {
   return request(projectId, `/milestones/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function setMilestoneTaskLink(projectId, milestoneId, taskId, linked) {
+  const path = `/milestones/${encodeURIComponent(milestoneId)}/tasks/${encodeURIComponent(taskId)}`;
+  return request(projectId, path, { method: 'PATCH', body: { linked } });
 }
 
 export async function loadPersonalCalendar(signal) {

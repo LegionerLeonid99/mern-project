@@ -2,14 +2,143 @@
    Status accents use the same layout in light and dark themes. */
 .prototype-kanban,
 .prototype-dialog {
-  --kanban-green: light-dark(#4c795f, #00ed64);
+  --kanban-green: light-dark(#287a50, #00ed64);
   --kanban-yellow: light-dark(#8e6b2d, #fde047);
-  --kanban-red: light-dark(#a55359, #ff5f57);
+  --kanban-red: light-dark(#a43b47, #ff5f57);
   --kanban-feature: var(--kanban-green);
   --kanban-bug: var(--kanban-red);
   --kanban-due-safe: var(--kanban-green);
   --kanban-due-warning: var(--kanban-yellow);
   --kanban-due-overdue: var(--kanban-red);
+}
+
+@layer components {
+  :is(.prototype-kanban, .prototype-dialog) {
+    --kanban-control-size: 2.75rem;
+  }
+
+  .kanban-button,
+  .kanban-field {
+    height: var(--kanban-control-size);
+  }
+
+  .kanban-large-field {
+    height: calc(6rem + 2px);
+  }
+
+  .kanban-button {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 0.375rem;
+    font-size: 13px;
+  }
+
+  .kanban-button-bordered {
+    border: 1px solid var(--border-strong);
+  }
+
+  .kanban-dialog-action {
+    justify-content: center;
+    padding-inline: 0.75rem;
+    text-align: center;
+    font-weight: 500;
+  }
+
+  .kanban-dialog-action:enabled:hover {
+    background-color: var(--accent-bg);
+    color: var(--accent);
+  }
+
+  .kanban-dialog-action:disabled {
+    opacity: 0.5;
+  }
+
+  .kanban-record-card {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .kanban-record-action {
+    min-height: 1.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .kanban-record-action:enabled:hover {
+    color: var(--accent);
+  }
+
+  .kanban-record-action:disabled {
+    opacity: 0.5;
+  }
+
+  .kanban-badge {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid;
+    border-radius: 0.375rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    line-height: 1rem;
+    padding: 0.25rem 0.375rem;
+  }
+
+  @media (min-width: 40rem) {
+    .kanban-badge {
+      padding: 0.125rem 0.25rem;
+    }
+  }
+
+  .kanban-button-square {
+    width: var(--kanban-control-size);
+    flex-shrink: 0;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .kanban-board-container {
+    min-width: 0;
+    padding-bottom: 0.5rem;
+    container-name: kanban-board;
+    container-type: inline-size;
+  }
+
+  .kanban-board-grid {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+
+  @media (min-width: 768px) {
+    :is(.prototype-kanban, .prototype-dialog) {
+      --kanban-control-size: 1.75rem;
+    }
+  }
+
+  @media (width < 1024px) {
+    :root[data-large-tap-targets='true'] :is(.prototype-kanban, .prototype-dialog) {
+      --kanban-control-size: 44px;
+    }
+  }
+
+  @container kanban-board (min-width: 496px) {
+    .kanban-board-grid {
+      grid-template-columns: repeat(2, minmax(240px, 1fr));
+      gap: 1rem;
+    }
+  }
+
+  @container kanban-board (min-width: 1008px) {
+    .kanban-board-grid {
+      grid-template-columns: repeat(4, minmax(240px, 1fr));
+    }
+  }
 }
 
 :root[data-theme='dark'] :is(.prototype-kanban, .prototype-dialog) {
@@ -39,6 +168,11 @@
   max-width: 100%;
   padding: 24px;
   text-align: left;
+}
+@media (width < 768px) {
+  .prototype-kanban.kanban-project-page {
+    padding: 1rem;
+  }
 }
 :root[data-layout-width="fixed"] .prototype-kanban {
   max-width: 72rem;
@@ -84,6 +218,15 @@
   letter-spacing: normal;
   color: var(--text-h);
 }
+.prototype-dialog .kanban-section-divider {
+  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+:is(.prototype-kanban, .prototype-dialog) .kanban-placeholder::placeholder {
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  opacity: 1;
+}
 .prototype-kanban h3,
 .prototype-kanban h4 {
   color: var(--text-h);
@@ -119,13 +262,18 @@
 }
 .prototype-kanban .kanban-task-card {
   --kanban-card-stripe: var(--kanban-green);
-  box-shadow: inset 4px 0 0 var(--kanban-card-stripe);
+  --kanban-card-stripe-width: 4px;
+  box-shadow: inset var(--kanban-card-stripe-width) 0 0 var(--kanban-card-stripe);
 }
 :root[data-card-density='compact'] .prototype-kanban article.kanban-task-card {
   padding: 0 !important;
 }
 :root[data-card-density='compact'] .prototype-kanban .kanban-task-card-body {
-  padding: 0.625rem 0.625rem 0.5rem;
+  padding: 0.25rem 0.625rem;
+}
+.prototype-kanban .kanban-task-copy {
+  box-sizing: content-box;
+  padding-inline-start: var(--kanban-card-stripe-width);
 }
 .prototype-kanban .kanban-task-card:is(.kanban-task-bug, .kanban-deadline-overdue) {
   --kanban-card-stripe: var(--kanban-red);
@@ -133,22 +281,24 @@
 .prototype-kanban .kanban-task-card.kanban-deadline-done {
   --kanban-card-stripe: var(--kanban-green);
 }
-.prototype-kanban .kanban-task-card .kanban-deadline-label {
-  --kanban-deadline-accent: var(--text-h);
-  color: color-mix(in srgb, var(--kanban-deadline-accent) 90%, light-dark(black, white));
-  border-color: var(--kanban-deadline-accent);
-  background: color-mix(in srgb, var(--kanban-deadline-accent) 12%, transparent);
+.prototype-kanban .kanban-deadline-label {
+  color: color-mix(in srgb, var(--kanban-deadline-accent, var(--text-h)) 90%, light-dark(black, white));
+  border-color: var(--kanban-deadline-accent, var(--text-h));
+  background: color-mix(in srgb, var(--kanban-deadline-accent, var(--text-h)) 12%, transparent);
 }
-.prototype-kanban .kanban-task-card.kanban-deadline-later .kanban-deadline-label {
+.prototype-kanban .kanban-deadline-label.kanban-deadline-done {
+  --kanban-deadline-accent: var(--kanban-green);
+}
+.prototype-kanban .kanban-deadline-label.kanban-deadline-later {
   --kanban-deadline-accent: var(--kanban-feature);
 }
-.prototype-kanban .kanban-task-card.kanban-deadline-overdue .kanban-deadline-label {
+.prototype-kanban .kanban-deadline-label.kanban-deadline-overdue {
   --kanban-deadline-accent: var(--kanban-bug);
 }
 .prototype-kanban .kanban-task-card:is(.kanban-deadline-today, .kanban-deadline-soon) {
   --kanban-card-stripe: var(--kanban-yellow);
 }
-.prototype-kanban .kanban-task-card:is(.kanban-deadline-today, .kanban-deadline-soon) .kanban-deadline-label {
+.prototype-kanban .kanban-deadline-label:is(.kanban-deadline-today, .kanban-deadline-soon) {
   --kanban-deadline-accent: var(--kanban-yellow);
 }
 
@@ -159,6 +309,11 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: end;
   gap: 0.75rem;
+}
+@media (max-width: 639.98px) {
+  .prototype-kanban .task-filters-desktop {
+    display: none;
+  }
 }
 
 .prototype-kanban .kanban-priority-low {
@@ -214,13 +369,11 @@
 @media (min-width: 640px) {
   .prototype-kanban .task-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
   }
 }
 @media (min-width: 1024px) {
   .prototype-kanban .task-filters {
-    grid-template-columns: minmax(0, 1fr) 12rem 9rem 8rem 8rem;
-  }
-  .prototype-kanban .task-filters-with-priority {
     grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr)) auto;
   }
 }

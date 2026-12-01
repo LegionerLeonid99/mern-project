@@ -41,7 +41,6 @@ const STARTER_TEMPLATES = [
  */
 export default function NewUserSetupCard({
   onCreated,
-  onSkip,
   headingLevel = 'h2',
   compact = false,
 }) {
@@ -94,16 +93,6 @@ export default function NewUserSetupCard({
             Choose a starting point, invite your team, then open your board.
           </p>
         </div>
-
-        {onSkip && (
-          <button
-            type="button"
-            onClick={onSkip}
-            className={`min-h-9 shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] ${focusRing}`}
-          >
-            Skip for now
-          </button>
-        )}
       </div>
 
       {/* 3-step visual onboarding overview */}

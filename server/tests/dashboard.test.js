@@ -99,6 +99,117 @@ test('my-tasks: counts open tasks assigned to the current user, split by due dat
   assert.deepEqual(body.data, { total: 3, dueThisWeek: 1, overdue: 1, projectCount: 2 });
 });
 
+/**
+ * Creates a mock TaskComment model with a find().sort().limit().lean() chain
+ * that filters an in-memory comment array, mirroring the real schema's
+ * `mentions: [{ memberId, name, start, end }]` shape.
+ * @param {Object[]} comments
+ * @returns {Object} Mock model
+ */
+function makeCommentModel(comments) {
+  return {
+    find: (query) => ({
+      sort: () => ({
+        limit: (n) => ({
+          lean: async () =>
+            comments
+              .filter(
+                (comment) =>
+                  query.projectId.$in.includes(comment.projectId) &&
+                  comment.mentions.some((m) => m.memberId === query.mentions.$elemMatch.memberId),
+              )
+              .slice(0, n),
+        }),
+      }),
+    }),
+  };
+}
+
+/**
+ * Creates a mock Task model with a find().lean() chain (no .select(), unlike
+ * makeTaskModel above) for the /mentions route's task-title lookup.
+ * @param {Object[]} tasks - Array of { _id, title, projectId }
+ * @returns {Object} Mock model
+ */
+function makeMentionTaskModel(tasks) {
+  return {
+    find: (query) => ({
+      lean: async () => tasks.filter((task) => query._id.$in.includes(task._id)),
+    }),
+  };
+}
+
+test('mentions: returns comments mentioning the current user, with task title and project name attached', async (t) => {
+  // Test intent: Verifies GET /api/dashboard/mentions finds comments across the
+  // user's own projects whose `mentions` array names them, enriches each with
+  // its task's title and its project's name (both needed since the comment
+  // itself only stores ids), and excludes comments in projects the user isn't
+  // a member of and comments that don't mention them at all.
+  const comments = [
+    {
+      _id: 'c1',
+      projectId: 'p1',
+      taskId: 't1',
+      authorName: 'Chidi',
+      text: 'Hey @Demo can you check this?',
+      mentions: [{ memberId: 'demo@example.com', name: 'Demo', start: 4, end: 9 }],
+      createdAt: new Date().toISOString(),
+    },
+    {
+      _id: 'c2',
+      projectId: 'p1',
+      taskId: 't1',
+      authorName: 'Grace',
+      text: 'Not mentioning anyone here.',
+      mentions: [],
+      createdAt: new Date().toISOString(),
+    },
+    {
+      _id: 'c3',
+      projectId: 'p3',
+      taskId: 't3',
+      authorName: 'Darwin',
+      text: '@Demo this is in a project you are not in.',
+      mentions: [{ memberId: 'demo@example.com', name: 'Demo', start: 0, end: 5 }],
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  const tasks = [{ _id: 't1', title: 'Design dashboard wireframes', projectId: 'p1' }];
+  const router = createDashboardRouter({
+    getCommentModel: () => makeCommentModel(comments),
+    getTaskModel: () => makeMentionTaskModel(tasks),
+    findMemberProjects: async () => [{ _id: 'p1', name: 'CM6311 Group Project' }],
+  });
+  const server = await startServer(router);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/dashboard/mentions`);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.data.length, 1);
+  assert.equal(body.data[0].id, 'c1');
+  assert.equal(body.data[0].taskTitle, 'Design dashboard wireframes');
+  assert.equal(body.data[0].projectName, 'CM6311 Group Project');
+  assert.equal(body.data[0].authorName, 'Chidi');
+});
+
+test('mentions: returns an empty list when the TaskComment model does not exist yet or the user has no projects', async (t) => {
+  const router = createDashboardRouter({
+    getCommentModel: () => null,
+    findMemberProjects: async () => [],
+  });
+  const server = await startServer(router);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/dashboard/mentions`);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data, []);
+});
+
 test('my-tasks: returns all zeros when the user has no projects or the Task model does not exist yet', async (t) => {
   // Test intent: Verifies edge cases return zeros instead of crashing:
   // - Task model not registered (getTaskModel returns null)
