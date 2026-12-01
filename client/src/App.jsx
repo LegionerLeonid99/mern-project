@@ -3,6 +3,8 @@ import Menu from './components/Menu'
 import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
+import ToastHost from './components/ToastHost'
+import MentionToastWatcher from './components/MentionToastWatcher'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
@@ -225,6 +227,7 @@ function App() {
           </div>
         </main>
         {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+        <ToastHost />
       </div>
     )
   }
@@ -246,6 +249,10 @@ function App() {
       </div>
       <Footer />
       {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+      <ToastHost />
+      {/* Only mounted here, not on the chrome-free auth screens below — those
+          are for signed-out users, so there's nothing yet to watch for. */}
+      <MentionToastWatcher />
     </div>
   )
 }
