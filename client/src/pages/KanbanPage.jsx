@@ -5,6 +5,7 @@ import TaskModal from '../components/kanban/TaskModal.jsx';
 import { TaskDeadlineBadge, TaskPriority, TaskTypeBadge } from '../components/kanban/TaskCard.jsx';
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
+import MilestoneCardText from '../components/kanban/MilestoneCardText.jsx';
 import { canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
 import { dateParts, deadlineState } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
@@ -549,7 +550,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
           <ul className="space-y-3">
             {items.map((milestone) => {
               const {
-                _id, title, targetDate, linkedTasks, achievedTaskIds, definitionOfDone,
+                _id, title, targetDate, linkedTasks, achievedTaskIds, description, definitionOfDone,
                 effectiveReviewer, requiresReview, reviewerNotes, completedAt, missingTaskCount,
               } = milestone;
               const target = dateParts(targetDate);
@@ -627,12 +628,8 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                     />
                   </div>
 
-                  {definitionOfDone && (
-                    <p className="mt-1.5 line-clamp-2 text-xs text-[var(--text-h)]">
-                      <span className="mr-1.5 font-medium">Done when</span>
-                      {definitionOfDone}
-                    </p>
-                  )}
+                  {description && <MilestoneCardText label="Description" text={description} />}
+                  {definitionOfDone && <MilestoneCardText label="Done when" text={definitionOfDone} />}
 
                   <div className="mt-1 text-xs text-[var(--text-h)]">
                     <div className="flex items-center gap-3">

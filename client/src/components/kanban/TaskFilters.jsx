@@ -48,8 +48,8 @@ export default function TaskFilters({ filters, members = [], projects, onChange,
   const panelId = useId();
   const chips = activeChips(filters, members, projects);
   const bottomSpacing = compactSpacing ? 'mb-3 sm:mb-2' : 'mb-4';
-  return <>
-    <section aria-label="Find tasks" className={`${bottomSpacing} space-y-3 sm:hidden`}>
+  return <div className="task-filters-container">
+    <section aria-label="Find tasks" className={`task-filters-compact ${bottomSpacing} space-y-3`}>
       <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--code-bg)]">
         <div className="flex h-11 items-center gap-3 px-3 py-0">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.6px]">Filters</h3>
@@ -68,9 +68,9 @@ export default function TaskFilters({ filters, members = [], projects, onChange,
       </div>}
       <input aria-label="Search task titles" type="search" placeholder="Search tasks…" value={filters.search} onChange={(event) => onChange({ ...filters, search: event.target.value })} className={`${control} w-full text-[var(--text-h)]`} />
     </section>
-    <fieldset role="search" aria-label="Find tasks" className={`task-filters task-filters-desktop ${bottomSpacing} hidden min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-2.5 disabled:opacity-50 sm:grid`}>
+    <fieldset role="search" aria-label="Find tasks" className={`task-filters ${bottomSpacing} min-w-0 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-2.5 disabled:opacity-50`}>
       <FilterFields filters={filters} members={members} projects={projects} onChange={onChange} />
       <button type="button" disabled={!hasTaskFilters(filters)} onClick={() => onChange(EMPTY_FILTERS)} className={`${control} whitespace-nowrap disabled:opacity-40`}>Clear filters</button>
     </fieldset>
-  </>;
+  </div>;
 }

@@ -134,9 +134,10 @@
     }
   }
 
-  @container kanban-board (min-width: 1008px) {
+  /* Four-column minimum: four 200px columns plus three 1rem gaps. */
+  @container kanban-board (min-width: calc(4 * 200px + 3 * 1rem)) {
     .kanban-board-grid {
-      grid-template-columns: repeat(4, minmax(240px, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
 }
@@ -302,17 +303,24 @@
   --kanban-deadline-accent: var(--kanban-yellow);
 }
 
+.prototype-kanban .task-filters-container {
+  container: task-filters / inline-size;
+}
+
 .prototype-kanban .task-filters {
   width: 100%;
   min-inline-size: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: none;
+  grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr)) auto;
   align-items: end;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
-@media (max-width: 639.98px) {
-  .prototype-kanban .task-filters-desktop {
+@container task-filters (min-width: 900px) {
+  .prototype-kanban .task-filters-compact {
     display: none;
+  }
+  .prototype-kanban .task-filters {
+    display: grid;
   }
 }
 
@@ -366,18 +374,6 @@
   border-color: var(--kanban-role-ink);
   background: var(--kanban-role-bg);
 }
-@media (min-width: 640px) {
-  .prototype-kanban .task-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
-  }
-}
-@media (min-width: 1024px) {
-  .prototype-kanban .task-filters {
-    grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr)) auto;
-  }
-}
-
 /* Native controls must fit their grid track regardless of the selected value. */
 .prototype-kanban .task-filters :is(input:not([type='checkbox']), select) {
   width: 100%;
