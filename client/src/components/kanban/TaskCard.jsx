@@ -17,6 +17,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 */
 import { useEffect, useId, useRef, useState } from 'react';
+import ExpandableTaskText from './ExpandableTaskText.jsx';
 import { loadTaskComments, loadTaskPromptRecords } from '../../api/tasks.js';
 import { deadlineState, getDeadline } from '../../utils/deadline.js';
 import { canonicalAssigneeEmail, findMemberByAssignee, memberEmail } from '../../utils/kanban.js';
@@ -206,46 +207,6 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
   );
 }
 
-function TaskDescription({ description }) {
-  const id = useId();
-  const textRef = useRef(null);
-  const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-
-  useEffect(() => {
-    const text = textRef.current;
-    const observer = new ResizeObserver(() => {
-      const lineHeight = Number.parseFloat(window.getComputedStyle(text).lineHeight);
-      setOverflows(text.scrollHeight > Math.ceil(lineHeight * 3));
-    });
-    observer.observe(text);
-    return () => observer.disconnect();
-  }, [description]);
-
-  return (
-    <div className="min-w-0">
-      <p
-        id={id}
-        ref={textRef}
-        className={`text-[13px] leading-relaxed text-[var(--text)] sm:leading-normal ${expanded ? '' : 'line-clamp-3'}`}
-      >
-        {description}
-      </p>
-      {overflows && (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={id}
-          className="relative z-[2] min-h-6 rounded-sm text-[13px] font-bold text-[var(--text)] hover:text-[var(--accent)]"
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? 'Show less' : 'Show more'}
-        </button>
-      )}
-    </div>
-  );
-}
-
 // SPRINT 3 - Receive task-specific RBAC permissions from KanbanBoard.
 export default function TaskCard({
   task,
@@ -324,11 +285,11 @@ export default function TaskCard({
       const content = Promise.all([
         loadTaskComments(task.projectId, task.id),
         loadTaskPromptRecords(task.projectId, task.id),
-      ]).then(([{ comments }, { records }]) => {
+      ]).then(([{ comments }, { records, currentBriefing }]) => {
         if (!Array.isArray(comments) || !Array.isArray(records)) {
           throw new Error('The server returned invalid task history.');
         }
-        return taskContextMarkdown(task, { comments, records, members });
+        return taskContextMarkdown(task, { comments, records, members, currentBriefing });
       });
       if (typeof ClipboardItem === 'function' && clipboard.write) {
         const blob = content.then((markdown) => new Blob([markdown], { type: 'text/plain' }));
@@ -389,8 +350,8 @@ export default function TaskCard({
               </div>
             </div>
           </div>
-          <h4 className="m-0 text-sm font-semibold leading-snug">{task.title}</h4>
-          {task.description && <TaskDescription description={task.description} />}
+          <ExpandableTaskText as="h4" label="task title" lines={2} text={task.title} className="m-0 text-sm font-semibold leading-snug" />
+          {task.description && <ExpandableTaskText as="p" label="task description" lines={3} text={task.description} className="text-[13px] leading-relaxed text-[var(--text)] sm:leading-normal" />}
         </div>
         {(assignmentOnly || readOnly) && (
           <div className="flex flex-wrap items-center gap-2">

@@ -10,6 +10,9 @@ const {
   promptRecordFields,
 } = require('./validation');
 const { logActivity } = require('../utils/activityLog');
+const { libraryRecordsOnly } = require('./promptRecordFilters');
+const { canReassignTask } = require('./taskAssignment');
+const { issueInitialBriefingGrant, allowsInitialBriefing } = require('./initialBriefingGrant');
 
 // SPRINT 3 - Authentication and Role-Based Access Control.
 const { requireAuth } = require('../middleware/auth');
@@ -20,6 +23,7 @@ const {
 } = require('../middleware/projectPermissions');
 
 const DEMO_ACTOR = { email: 'demo@example.com', name: 'Demo User' };
+const REASSIGN_DENIED = 'Only the current assignee or a project manager or owner can reassign this task.';
 
 function actorFromReq(req) {
   return req.user ? { email: req.user.email, name: req.user.name } : DEMO_ACTOR;
@@ -239,19 +243,6 @@ function createKanbanRouter({
     if ('archived' in fields) {
       return res.status(400).json({ error: 'Use the project board to archive tasks.' });
     }
-    if ('assigneeUserId' in fields) {
-      if (!canAssign) {
-        return forbidden(res, 'You do not have permission to change task assignments.');
-      }
-      const assigneeEmail = canonicalAssignee(project, fields.assigneeUserId);
-      if (assigneeEmail === undefined) {
-        return res.status(400).json({
-          error: 'The assignee must be a registered member of this project.',
-        });
-      }
-      fields.assigneeUserId = assigneeEmail;
-    }
-
     const query = {
       _id: taskId,
       projectId,
@@ -260,6 +251,17 @@ function createKanbanRouter({
     };
     const previous = await Task.findOne(query).lean();
     if (!previous) return res.status(404).json({ error: 'Task not found in this project.' });
+
+    if ('assigneeUserId' in fields) {
+      if (!canReassignTask(role, previous.assigneeUserId, keys)) {
+        return forbidden(res, REASSIGN_DENIED);
+      }
+      const assigneeEmail = canonicalAssignee(project, fields.assigneeUserId);
+      if (assigneeEmail === undefined) {
+        return res.status(400).json({ error: 'The assignee must be a registered member of this project.' });
+      }
+      fields.assigneeUserId = assigneeEmail;
+    }
 
     if (
       ('context' in fields && fields.context !== previous.context) ||
@@ -406,6 +408,7 @@ function createKanbanRouter({
       projectId: req.params.projectId,
     }).lean();
     if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
+    req.promptRecordTask = task;
     req.promptRecordScope = {
       projectId: req.params.projectId,
       taskId: req.params.taskId,
@@ -415,6 +418,12 @@ function createKanbanRouter({
 
   function canCreatePromptRecords(req) {
     return hasPermission(req.currentMember?.role, 'create_tasks');
+  }
+
+  function canEditCurrentBriefing(req, task = req.promptRecordTask) {
+    const assignee = task.assigneeUserId;
+    return canPerform(req, 'edit_all_tasks') || (canPerform(req, 'edit_own_tasks') &&
+      assignee != null && assignmentKeys(req.project, req.user).includes(String(assignee)));
   }
 
   function isProjectOwner(req) {
@@ -454,13 +463,14 @@ function createKanbanRouter({
   function editablePromptRecordQuery(req) {
     return {
       ...req.promptRecordScope,
+      ...libraryRecordsOnly,
       _id: req.params.promptRecordId,
       ...(isProjectOwner(req) ? {} : { authorId: String(req.user._id) }),
     };
   }
 
   async function promptRecordsNewestFirst(scope) {
-    return TaskPromptRecord.find(scope).sort({ createdAt: -1, _id: -1 }).lean();
+    return TaskPromptRecord.find({ ...scope, ...libraryRecordsOnly }).sort({ createdAt: -1, _id: -1 }).lean();
   }
 
   function samePromptRecord(record, fields) {
@@ -489,9 +499,18 @@ function createKanbanRouter({
     .route('/tasks/:taskId/prompt-records')
     .all(requirePermission('view_tasks'), loadPromptRecordTask)
     .get(async (req, res) => {
-      const records = await promptRecordsNewestFirst(req.promptRecordScope);
+      const [records, currentBriefing] = await Promise.all([
+        promptRecordsNewestFirst(req.promptRecordScope),
+        TaskPromptRecord.findOne({ ...req.promptRecordScope, inLibrary: false }).lean(),
+      ]);
       res.json({
         records: records.map((record) => promptRecordResponse(record, req)),
+        currentBriefing: currentBriefing ? {
+          briefing: currentBriefing.briefing,
+          tool: currentBriefing.tool,
+          outcome: currentBriefing.outcome,
+          note: currentBriefing.note,
+        } : null,
         canCreate: canCreatePromptRecords(req),
       });
     })
@@ -500,19 +519,59 @@ function createKanbanRouter({
         return forbidden(res, 'You do not have permission to save prompt records.');
       }
       const fields = promptRecordFields(req.body);
-      const [latest] = await promptRecordsNewestFirst(req.promptRecordScope);
-      if (samePromptRecord(latest, fields)) {
-        return res.json(promptRecordResponse(latest, req));
-      }
-      const record = await TaskPromptRecord.create({
+      const clearCurrent = canEditCurrentBriefing(req);
+      const currentQuery = { ...req.promptRecordScope, inLibrary: false };
+      const [[latest], current] = await Promise.all([
+        promptRecordsNewestFirst(req.promptRecordScope),
+        clearCurrent ? TaskPromptRecord.findOne(currentQuery).lean() : null,
+      ]);
+      const duplicate = samePromptRecord(latest, fields);
+      const record = duplicate ? latest : await TaskPromptRecord.create({
         ...req.promptRecordScope,
         ...fields,
         authorId: String(req.user._id),
         authorName: req.user.name,
       });
       await syncTaskPromptMirror(req.promptRecordScope);
-      res.status(201).json(promptRecordResponse(record, req));
+      if (current) {
+        // A briefing updated while publishing belongs to the new editor's save.
+        await TaskPromptRecord.findOneAndDelete({ ...currentQuery, _id: current._id, updatedAt: current.updatedAt });
+      }
+      res.status(duplicate ? 200 : 201).json(promptRecordResponse(record, req));
     });
+
+  router.put('/tasks/:taskId/current-briefing', requirePermission('view_tasks'), loadPromptRecordTask, async (req, res) => {
+    const canEdit = canEditCurrentBriefing(req);
+    const initialGrant = req.body?.initialBriefingGrant;
+    if (!canEdit && (!initialGrant || !canCreatePromptRecords(req) || req.body.briefing === null)) {
+      return forbidden(res, 'You do not have permission to edit this task’s briefing.');
+    }
+
+    const query = { ...req.promptRecordScope, inLibrary: false };
+    if (req.body?.briefing === null) {
+      await TaskPromptRecord.findOneAndDelete(query);
+    } else {
+      const fields = promptRecordFields(req.body, false, false);
+      if (!canEdit && !allowsInitialBriefing(initialGrant, req.user._id, req.promptRecordScope, fields)) {
+        return forbidden(res, 'You do not have permission to edit this task’s briefing.');
+      }
+      const update = {
+        ...fields,
+        inLibrary: false,
+        authorId: String(req.user._id),
+        authorName: req.user.name,
+      };
+      // Writes must wait until the model's partial unique index is ready.
+      await TaskPromptRecord.init?.();
+      const record = await TaskPromptRecord.findOneAndUpdate(query,
+        canEdit ? { $set: update } : { $setOnInsert: update },
+        { upsert: true, new: true, runValidators: true });
+      if (!canEdit && !samePromptRecord(record, fields)) {
+        return res.status(409).json({ error: 'The task already has a different current briefing.' });
+      }
+    }
+    res.status(204).end();
+  });
 
   router
     .route('/tasks/:taskId/prompt-records/:promptRecordId')
@@ -546,6 +605,7 @@ function createKanbanRouter({
   // SPRINT 3 - Observers cannot create tasks.
   router.post('/tasks', requirePermission('create_tasks'), async (req, res) => {
     const fields = taskFields(req.body);
+    const initialBriefing = req.body.initialBriefing == null ? null : promptRecordFields(req.body.initialBriefing, false, false);
 
     if (fields.assigneeUserId && !canPerform(req, 'assign_tasks')) {
       return forbidden(res, 'You do not have permission to assign tasks.');
@@ -568,7 +628,13 @@ function createKanbanRouter({
       ...(fields.archived === true ? { archivedAt: now } : {}),
     });
 
-    res.status(201).json(task);
+    if (initialBriefing && !canEditCurrentBriefing(req, task)) {
+      const scope = { projectId: req.params.projectId, taskId: String(task._id) };
+      const response = typeof task.toJSON === 'function' ? task.toJSON() : task;
+      res.status(201).json({ ...response, initialBriefingGrant: issueInitialBriefingGrant(req.user._id, scope, initialBriefing) });
+    } else {
+      res.status(201).json(task);
+    }
     logTaskActivity(req, 'created', task);
   });
 
@@ -597,9 +663,10 @@ function createKanbanRouter({
       return res.status(400).json({ error: 'Only completed tasks can be archived.' });
     }
 
+    const viewerKeys = assignmentKeys(req.project, req.user);
     if (Object.hasOwn(fields, 'assigneeUserId')) {
-      if (!canAssign) {
-        return forbidden(res, 'You do not have permission to change task assignments.');
+      if (!canReassignTask(req.currentMember?.role, previous.assigneeUserId, viewerKeys)) {
+        return forbidden(res, REASSIGN_DENIED);
       }
       const assigneeEmail = canonicalAssignee(req.project, fields.assigneeUserId);
       if (assigneeEmail === undefined) {
@@ -610,7 +677,6 @@ function createKanbanRouter({
       fields.assigneeUserId = assigneeEmail;
     }
 
-    const viewerKeys = assignmentKeys(req.project, req.user);
     const previousAssignee =
       previous.assigneeUserId == null ? null : String(previous.assigneeUserId);
     const isAssignedToCurrentUser =

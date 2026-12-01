@@ -231,14 +231,14 @@ function commentFields(body, members, previousMentions = []) {
   return { text: content, mentions };
 }
 
-function promptRecordFields(body, partial = false) {
+function promptRecordFields(body, partial = false, library = true) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     invalid('Expected a prompt record object.');
 
   const fields = {};
   if ('briefing' in body || !partial) {
     const briefing = text(body.briefing, 'Briefing', 50000, true).trim();
-    if (!hasRealBriefing(briefing)) invalid('Enter briefing content, not only template headings.');
+    if (library && !hasRealBriefing(briefing)) invalid('Enter briefing content, not only template headings.');
     fields.briefing = briefing;
   }
   if ('tool' in body || !partial) {

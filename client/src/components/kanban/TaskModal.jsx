@@ -1,9 +1,28 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { TaskType } from './TaskCard.jsx';
 import useDialog from '../../utils/useKanbanDialog.js';
-import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail, TASK_PRIORITIES } from '../../utils/kanban.js';
-import { deleteTaskComment, loadMilestones, loadTaskComments, saveTaskComment } from '../../api/tasks.js';
+import { canonicalAssigneeEmail, CONTEXT_TEMPLATE, hasRealBriefing, memberEmail, TASK_PRIORITIES, TASK_TITLE_MAX_LENGTH } from '../../utils/kanban.js';
+
+const taskTitleValidationMessage = `Title must be non-empty text of at most ${TASK_TITLE_MAX_LENGTH} characters.`;
+import { deleteTaskComment, loadMilestones, loadTaskComments, saveCurrentBriefing, saveTaskComment, saveTaskPromptRecord } from '../../api/tasks.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
+
+const emptyBriefing = { briefing: CONTEXT_TEMPLATE, tool: '', outcome: '', note: '' };
+
+function briefingFields({ briefing, tool, outcome, note }) {
+  return {
+    briefing: briefing.trim() || CONTEXT_TEMPLATE.trim(),
+    tool: tool.trim() || null,
+    outcome: outcome || null,
+    note: note.trim(),
+  };
+}
+
+function currentBriefingFields(value) {
+  const fields = briefingFields(value);
+  return !fields.tool && !fields.outcome && !fields.note &&
+    fields.briefing === CONTEXT_TEMPLATE.trim() ? null : fields;
+}
 
 function readableDate(value) {
   if (!value) return 'Not available';
@@ -442,6 +461,7 @@ export default function TaskModal({
   initialStatus,
   initialDueDate = '',
   onSave,
+  confirmReassignment,
   onDelete,
   onArchive,
   onClose,
@@ -455,6 +475,7 @@ export default function TaskModal({
   const dialogRef = useDialog();
   const formId = useId();
   const submitting = useRef(false);
+  const publishOnSubmit = useRef(false);
   const [pending, setPending] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [milestones, setMilestones] = useState(null);
@@ -487,23 +508,41 @@ export default function TaskModal({
     assigneeUserId: task?.assigneeUserId ?? '',
     priority: task?.priority ?? '',
     dueDate: task ? task.dueDate ?? '' : initialDueDate,
-    context: task?.context || CONTEXT_TEMPLATE,
-    contextTool: task?.contextTool ?? '',
-    contextOutcome: '',
-    contextNote: '',
   }));
-  const [latestPromptRecord, setLatestPromptRecord] = useState(null);
-  const receiveLatestRecord = useCallback((record, prefill) => {
-    setLatestPromptRecord(record);
-    if (!prefill) return;
-    setDraft((current) => ({
-      ...current,
-      context: record?.briefing || CONTEXT_TEMPLATE,
-      contextTool: record?.tool || '',
-      contextOutcome: record?.outcome || '',
-      contextNote: record?.note || '',
-    }));
+  const [briefing, setBriefing] = useState(emptyBriefing);
+  const [creating] = useState(() => !task);
+  const persistedBriefing = useRef(task ? undefined : null);
+  const receiveCurrentBriefing = useCallback((record, published = false) => {
+    if (!published && persistedBriefing.current !== undefined) return;
+    const value = record ? {
+      briefing: record.briefing || CONTEXT_TEMPLATE,
+      tool: record.tool || '',
+      outcome: record.outcome || '',
+      note: record.note || '',
+    } : emptyBriefing;
+    persistedBriefing.current = currentBriefingFields(value);
+    setBriefing(value);
   }, []);
+
+  function updateBriefing(field, value) {
+    setBriefing((current) => ({ ...current, [field]: value }));
+  }
+
+  async function publishBriefing({ projectId, id }) {
+    const record = await saveTaskPromptRecord(projectId, id, null, briefingFields(briefing));
+    receiveCurrentBriefing(null, true);
+    return record;
+  }
+
+  async function publishExistingBriefing() {
+    if (submitting.current) throw new Error('Please wait for the current save to finish.');
+    submitting.current = true;
+    try {
+      return await publishBriefing(task);
+    } finally {
+      submitting.current = false;
+    }
+  }
 
   const [requestedAction, setAction] = useState(null);
   const [confirmation, setConfirmation] = useState('');
@@ -574,6 +613,18 @@ export default function TaskModal({
 
   }
 
+  function showTitleError(message) {
+    setError(message);
+    setSaveError('');
+    // Wait for the pending fieldset to be enabled again after an API error.
+    requestAnimationFrame(() => {
+      const dialog = dialogRef.current;
+      if (!dialog?.open) return;
+      dialog.scrollTop = 0;
+      dialog.querySelector('#task-title')?.focus();
+    });
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (submitting.current) return;
@@ -593,17 +644,34 @@ export default function TaskModal({
       return;
     }
 
-    if (!action && canEditContent && !draft.title.trim()) {
-      setError('Enter a task title.');
-      event.currentTarget.elements.title?.focus();
+    const title = draft.title.trim();
+    if (!action && canEditContent) {
+      const titleError = !title ? 'Enter a task title.' :
+        title.length > TASK_TITLE_MAX_LENGTH ? taskTitleValidationMessage : '';
+      if (titleError) {
+        showTitleError(titleError);
+        return;
+      }
+    }
+
+    const publish = !action && publishOnSubmit.current;
+    if (publish && !hasRealBriefing(briefing.briefing)) {
+      setSaveError('Enter briefing content, not only the template headings.');
       return;
     }
 
     submitting.current = true;
-    setPending(true);
-    setSaveError('');
 
     try {
+      if (!action && task && canAssign && confirmReassignment) {
+        const assignee = draft.assigneeUserId || null;
+        if (!await confirmReassignment(task, assignee)) {
+          setDraft((current) => ({ ...current, assigneeUserId: task.assigneeUserId ?? '' }));
+          return;
+        }
+      }
+      setPending(true);
+      setSaveError('');
       if (deleting) {
         await onDelete(task.id);
       } else if (archiving) {
@@ -612,7 +680,7 @@ export default function TaskModal({
         const permittedFields = {};
 
         if (canEditContent) {
-          permittedFields.title = draft.title.trim();
+          permittedFields.title = title;
           permittedFields.description = draft.description;
           permittedFields.type = draft.type;
           permittedFields.status = draft.status;
@@ -624,28 +692,30 @@ export default function TaskModal({
           permittedFields.assigneeUserId = draft.assigneeUserId || null;
         }
 
-        const promptRecord = hasRealBriefing(draft.context) && (
-          !latestPromptRecord ||
-          latestPromptRecord.briefing !== draft.context.trim() ||
-          (latestPromptRecord.tool || '') !== draft.contextTool.trim() ||
-          (latestPromptRecord.outcome || '') !== draft.contextOutcome ||
-          (latestPromptRecord.note || '') !== draft.contextNote
-        ) ? {
-            briefing: draft.context.trim(),
-            tool: draft.contextTool.trim() || null,
-            outcome: draft.contextOutcome || null,
-            note: draft.contextNote,
-          } : null;
+        const currentBriefing = currentBriefingFields(briefing);
+        const briefingChanged = (canEditContent || (creating && task?.initialBriefingGrant)) &&
+          persistedBriefing.current !== undefined &&
+          JSON.stringify(currentBriefing) !== JSON.stringify(persistedBriefing.current);
+        const saveBriefing = publish ? publishBriefing : briefingChanged ? async (savedTask) => {
+          const initialGrant = savedTask.initialBriefingGrant ?? task?.initialBriefingGrant;
+          await saveCurrentBriefing(savedTask.projectId, savedTask.id, currentBriefing, initialGrant);
+          persistedBriefing.current = currentBriefing;
+          return null;
+        } : null;
 
         const milestoneChanges = canLinkMilestones ? (milestones ?? []).flatMap(({ _id, taskIds }) => {
           const wasLinked = taskIds.includes(task?.id);
           const linked = milestoneSelections[_id] ?? wasLinked;
           return linked === wasLinked ? [] : [{ id: _id, linked }];
         }) : [];
-        await onSave(permittedFields, promptRecord, milestoneChanges);
+        await onSave(permittedFields, saveBriefing, milestoneChanges, !publish && briefingChanged ? currentBriefing : undefined);
       }
     } catch (issue) {
-      setSaveError(issue.message);
+      if (!action && canEditContent && issue.message === taskTitleValidationMessage) {
+        showTitleError(issue.message);
+      } else {
+        setSaveError(issue.message);
+      }
       if (Object.keys(milestoneSelections).length) setMilestoneAttempt((value) => value + 1);
     } finally {
       submitting.current = false;
@@ -757,27 +827,29 @@ export default function TaskModal({
               )}
 
               <div className="space-y-4 text-sm">
-                <label className="block" htmlFor="task-title">
-                  Title {canEditContent && '(required)'}
-                  <input
-                    autoFocus={canEditContent}
-                    required={canEditContent}
-                    id="task-title"
-                    name="title"
-                    value={draft.title}
-                    onChange={update}
-                    readOnly={!canEditContent}
-                    aria-invalid={!!error}
-                    aria-describedby={error ? 'task-title-error' : undefined}
-                    className={contentFieldClass}
-                  />
-                </label>
+                <div>
+                  <label className="block" htmlFor="task-title">
+                    Title {canEditContent && '(required)'}
+                    <input
+                      autoFocus={canEditContent}
+                      required={canEditContent}
+                      id="task-title"
+                      name="title"
+                      value={draft.title}
+                      onChange={update}
+                      readOnly={!canEditContent}
+                      aria-invalid={!!error}
+                      aria-describedby={error ? 'task-title-error' : undefined}
+                      className={contentFieldClass}
+                    />
+                  </label>
 
-                {error && (
-                  <p id="task-title-error" role="alert">
-                    {error}
-                  </p>
-                )}
+                  {error && (
+                    <p id="task-title-error" role="alert" className="mt-1">
+                      {error}
+                    </p>
+                  )}
+                </div>
 
                 <label className="block" htmlFor="task-description">
                   Description
@@ -904,16 +976,14 @@ export default function TaskModal({
                   key={task?.id || 'new'}
                   projectId={task?.projectId}
                   taskId={task?.id}
-                  briefing={draft.context}
-                  tool={draft.contextTool}
-                  outcome={draft.contextOutcome}
-                  note={draft.contextNote}
+                  {...briefing}
                   canEdit={canEditContent}
-                  onBriefingChange={(event) => setDraft((current) => ({ ...current, context: event.target.value }))}
-                  onToolChange={(tool) => setDraft((current) => ({ ...current, contextTool: tool }))}
-                  onOutcomeChange={(value) => setDraft((current) => ({ ...current, contextOutcome: value }))}
-                  onNoteChange={(event) => setDraft((current) => ({ ...current, contextNote: event.target.value }))}
-                  onLatestRecord={receiveLatestRecord}
+                  onBriefingChange={(event) => updateBriefing('briefing', event.target.value)}
+                  onToolChange={(tool) => updateBriefing('tool', tool)}
+                  onOutcomeChange={(value) => updateBriefing('outcome', value)}
+                  onNoteChange={(event) => updateBriefing('note', event.target.value)}
+                  onCurrentBriefing={receiveCurrentBriefing}
+                  onPublish={publishExistingBriefing}
                   contextClassName={contentTextareaClass}
                 />
               </div>
@@ -965,7 +1035,7 @@ export default function TaskModal({
               Archive task
             </button>
           )}
-          {canSave && !task && (
+          {canSave && creating && (
             <div className="flex w-full min-w-0 items-center justify-between gap-2">
               <button
                 type="button"
@@ -973,11 +1043,12 @@ export default function TaskModal({
                 disabled={pending}
                 className={`${createButtonClass} min-w-0`}
                 onClick={(event) => {
-                  if (!hasRealBriefing(draft.context)) {
-                    setSaveError('Enter briefing content, not only the template headings.');
-                    return;
+                  publishOnSubmit.current = true;
+                  try {
+                    event.currentTarget.form?.requestSubmit();
+                  } finally {
+                    publishOnSubmit.current = false;
                   }
-                  event.currentTarget.form?.requestSubmit();
                 }}
               >
                 Save to Prompt Library and Create Task
@@ -992,7 +1063,7 @@ export default function TaskModal({
               </button>
             </div>
           )}
-          {canSave && task && (
+          {canSave && !creating && (
             <div className="ml-auto flex items-center gap-2">
               <button type="button" disabled={pending} onClick={onClose} className={buttonClass}>
                 Cancel

@@ -8,6 +8,7 @@
 const express = require('express');
 const { summarisePrompts } = require('../utils/promptEntries');
 const { findProjectForMember } = require('../utils/projectAccess');
+const { libraryRecordsOnly } = require('../kanban/promptRecordFilters');
 
 function createPromptRouter({ ProjectModel, TaskModel, PromptRecordModel } = {}) {
   // mergeParams lets this router see :projectId from the path it is mounted on in index.js.
@@ -26,7 +27,7 @@ function createPromptRouter({ ProjectModel, TaskModel, PromptRecordModel } = {})
     const tasks = await Task.find({ projectId: String(project._id) }).lean();
     const taskIds = tasks.map((task) => task._id);
     const records = taskIds.length
-      ? await PromptRecord.find({ projectId: String(project._id), taskId: { $in: taskIds } }).lean()
+      ? await PromptRecord.find({ projectId: String(project._id), taskId: { $in: taskIds }, ...libraryRecordsOnly }).lean()
       : [];
     res.json({ ok: true, data: { projectName: project.name, ...summarisePrompts(tasks, records) } });
   });

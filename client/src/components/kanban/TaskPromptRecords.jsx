@@ -73,7 +73,7 @@ function PromptToolField({ tool, onChange, canEdit = true }) {
 }
 
 export default function TaskPromptRecords({ projectId, taskId, briefing, tool, outcome, note, canEdit,
-  onBriefingChange, onToolChange, onOutcomeChange, onNoteChange, onLatestRecord, contextClassName }) {
+  onBriefingChange, onToolChange, onOutcomeChange, onNoteChange, onCurrentBriefing, onPublish, contextClassName }) {
   const id = useId();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState({ status: taskId ? 'loading' : 'success', records: [] });
@@ -87,14 +87,15 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
     if (!taskId) return undefined;
     const controller = new AbortController();
     loadTaskPromptRecords(projectId, taskId, controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
       if (!Array.isArray(data?.records)) throw new Error('The server returned invalid prompt records.');
-      setResult({ status: 'success', records: data.records });
-      onLatestRecord(data.records[0] || null, true);
-    }, (issue) => {
+      setResult({ status: 'success', records: data.records, canCreate: data.canCreate });
+      onCurrentBriefing(data.currentBriefing);
+    }).catch((issue) => {
       if (issue.name !== 'AbortError') setResult({ status: 'error', records: [], message: issue.message });
     });
     return () => controller.abort();
-  }, [projectId, taskId, attempt, onLatestRecord]);
+  }, [projectId, taskId, attempt, onCurrentBriefing]);
 
   async function create() {
     if (!hasRealBriefing(briefing)) {
@@ -104,9 +105,8 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
     }
     setPending('create'); setError('');
     try {
-      const saved = await saveTaskPromptRecord(projectId, taskId, null, { briefing, tool: tool || null, outcome: outcome || null, note });
+      const saved = await onPublish();
       setResult((current) => ({ ...current, records: [saved, ...current.records.filter(({ id: recordId }) => recordId !== saved.id)] }));
-      onLatestRecord(saved, false);
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) { setError(issue.message); } finally { setPending(''); }
   }
@@ -124,7 +124,6 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
       const saved = await saveTaskPromptRecord(projectId, taskId, recordId, { ...edit, tool: edit.tool || null, outcome: edit.outcome || null });
       setResult((current) => {
         const records = current.records.map((record) => record.id === saved.id ? saved : record);
-        onLatestRecord(records[0] || null, records[0]?.id === saved.id);
         return { ...current, records };
       });
       setEditingId(null); setEdit(null);
@@ -138,7 +137,6 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
       await deleteTaskPromptRecord(projectId, taskId, recordId);
       setResult((current) => {
         const records = current.records.filter(({ id }) => id !== recordId);
-        onLatestRecord(records[0] || null, current.records[0]?.id === recordId);
         return { ...current, records };
       });
       setDeletingId(null);
@@ -146,15 +144,17 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
     } catch (issue) { setError(issue.message); } finally { setPending(''); }
   }
 
+  const canEditBriefing = canEdit && (!taskId || result.status === 'success') && pending !== 'create';
+
   return <section aria-labelledby={`${id}-title`} onKeyDown={(event) => {
-    if (event.key === 'Enter') { event.stopPropagation(); if (event.target.tagName !== 'TEXTAREA') event.preventDefault(); }
+    if (event.key === 'Enter') { event.stopPropagation(); if (event.target.tagName === 'INPUT') event.preventDefault(); }
   }} className="space-y-4 text-sm">
     <h3 id={`${id}-title`} className="text-base font-semibold text-[var(--text-h)]">AI Context / Briefing</h3>
     <label className="block" htmlFor={`${id}-briefing`}>Briefing {canEdit && '(required to save a record)'}
-      <textarea id={`${id}-briefing`} rows={4} value={briefing} onChange={onBriefingChange} readOnly={!canEdit} placeholder="Describe the background, constraints, prompt used, attempts, and next steps" className={contextClassName} />
+      <textarea id={`${id}-briefing`} rows={4} value={briefing} onChange={onBriefingChange} readOnly={!canEditBriefing} placeholder="Describe the background, constraints, prompt used, attempts, and next steps" className={contextClassName} />
     </label>
-    <PromptToolField tool={tool} onChange={onToolChange} canEdit={canEdit} />
-    <fieldset disabled={!canEdit} aria-labelledby={`${id}-outcome-label`} className="border-0 p-0">
+    <PromptToolField tool={tool} onChange={onToolChange} canEdit={canEditBriefing} />
+    <fieldset disabled={!canEditBriefing} aria-labelledby={`${id}-outcome-label`} className="border-0 p-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span id={`${id}-outcome-label`}>Outcome (optional)</span>
       <div id={`${id}-outcome`} tabIndex={-1} className="flex gap-2">
@@ -180,13 +180,18 @@ export default function TaskPromptRecords({ projectId, taskId, briefing, tool, o
       </div>
       </div>
     </fieldset>
-    <label className="block" htmlFor={`${id}-note`}>
-      <span className="sr-only">Outcome details</span>
-      <textarea id={`${id}-note`} rows={4} maxLength={5000} placeholder="Describe the outcome" value={note} onChange={onNoteChange} readOnly={!canEdit} className={textareaClass} />
-    </label>
+    <div className="space-y-1">
+      <label className="block" htmlFor={`${id}-note`}>
+        <span className="sr-only">Outcome details</span>
+        <textarea id={`${id}-note`} rows={4} maxLength={5000} placeholder="Describe the outcome" value={note} onChange={onNoteChange} readOnly={!canEditBriefing} className={textareaClass} />
+      </label>
+      {canEdit && (!taskId || result.canCreate) && (
+        <p className="text-xs text-[var(--text)]">Save keeps it here. Save to Prompt Library publishes it.</p>
+      )}
+    </div>
     {error && <p role="alert" className="text-[var(--kanban-bug)]">{error}</p>}
-    {taskId && canEdit && (
-      <button type="button" onClick={create} disabled={pending === 'create'} className={buttonClass}>
+    {taskId && canEdit && result.canCreate && (
+      <button type="button" onClick={create} disabled={!canEditBriefing} className={buttonClass}>
         Save to Prompt Library
       </button>
     )}

@@ -446,8 +446,7 @@ function Menu() {
         window.location.hash = hash;
     };
 
-    // Switches sidebar to project mode and lands on the project's calendar page
-    // (Kanban route Calendar tab); every project has one, so no per-project check needed.
+    // Switches the sidebar to project mode and opens the project's Kanban board.
     const selectProject = (project) => {
         projectOpenedRef.current = true;
         selectedProjectIdRef.current = String(project.id);
@@ -459,9 +458,9 @@ function Menu() {
         }
         recordProjectVisit(project.id, project.name);
         setSelectedProject(project);
-        setProjectTab("calendar");
-        setActive("calendar");
-        window.location.assign("#kanban?view=calendar");
+        setProjectTab("home");
+        setActive("home");
+        window.location.assign("#kanban");
     };
 
     const navigateProjectItem = (item) => {

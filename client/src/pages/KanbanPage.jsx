@@ -6,7 +6,9 @@ import { TaskDeadlineBadge, TaskPriority, TaskTypeBadge } from '../components/ka
 import TaskFilters from '../components/kanban/TaskFilters.jsx';
 import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import MilestoneCardText from '../components/kanban/MilestoneCardText.jsx';
-import { canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
+import ExpandableTaskText from '../components/kanban/ExpandableTaskText.jsx';
+import ReassignTaskDialog from '../components/kanban/ReassignTaskDialog.jsx';
+import { canReassignTask, canonicalAssigneeEmail, EMPTY_FILTERS, findMemberByAssignee, memberEmail, STAGES, localDate } from '../utils/kanban.js';
 import { dateParts, deadlineState } from '../utils/deadline.js';
 import * as api from '../api/tasks.js';
 import { getSession } from '../api/auth.js';
@@ -586,9 +588,9 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                     setEditing({ milestone });
                   }}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                    <h4 className="min-w-0 text-sm font-semibold leading-snug text-[var(--text-h)]">{title}</h4>
-                    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)_fit-content(66%)] items-start gap-x-2 sm:gap-x-4">
+                    <ExpandableTaskText as="h4" label="milestone title" lines={1} text={title} className="text-sm font-semibold leading-snug text-[var(--text-h)]" />
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                       <MilestoneBadge tone={achieved ? 'success' : done > 0 ? 'low' : 'neutral'}>
                         {achieved ? 'Achieved' : done > 0 ? 'In progress' : 'Not started'}
                       </MilestoneBadge>
@@ -661,8 +663,14 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                     </div>
                     <div id={panelId} hidden={!showTasks}>
                       {orderedTasks.length ? (
-                        <div data-milestone-task-scroll className="cursor-auto overflow-x-auto" tabIndex={0} role="region" aria-label={`Linked tasks for ${title}`}>
-                          <table className="w-full whitespace-nowrap text-left">
+                        <div data-milestone-task-scroll className="min-w-0 cursor-auto" role="region" aria-label={`Linked tasks for ${title}`}>
+                          <table className="w-full table-fixed text-left [overflow-wrap:anywhere]">
+                            <colgroup>
+                              <col />
+                              <col className="w-1/5" />
+                              <col className="w-1/4" />
+                              <col className="w-1/4" />
+                            </colgroup>
                             <thead className="sr-only">
                               <tr>
                                 <th scope="col">Task</th>
@@ -678,10 +686,13 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                                   (task.assigneeUserId?.includes('@') ? task.assigneeUserId : null);
                                 const due = dateParts(task.dueDate);
                                 return (
-                                  <tr key={task._id}>
-                                    <td className="py-1 pr-3">{task.title}{task.archived && ' (Archived)'}</td>
-                                    <td className="py-1 pr-3">{STAGES.find((stage) => stage.id === task.status)?.label ?? task.status}</td>
-                                    <td className="py-1 pr-3">{assigneeLabel ?? 'Unassigned'}</td>
+                                  <tr key={task._id} className="align-top">
+                                    <td className="py-1 pr-2 sm:pr-3">
+                                      <span className="block truncate" title={task.title}>{task.title}</span>
+                                      {task.archived && <span>(Archived)</span>}
+                                    </td>
+                                    <td className="py-1 pr-2 sm:pr-3">{STAGES.find((stage) => stage.id === task.status)?.label ?? task.status}</td>
+                                    <td className="py-1 pr-2 sm:pr-3">{assigneeLabel ?? 'Unassigned'}</td>
                                     <td className="py-1">
                                       {due ? (
                                         <>Due <time dateTime={task.dueDate} title={DATE_LABEL.format(due.date)}>{milestoneShortDate(due.date, now, { includeYear: true })}</time> · {milestoneDaysRemaining(due, now)}</>
@@ -820,7 +831,7 @@ function CalendarTaskCard({ task, assignee, projectName, now, onOpen, busy }) {
         <TaskTypeBadge type={task.type} />
         <TaskPriority priority={task.priority} />
       </span>
-      <span className="w-full text-xs font-semibold text-[var(--text-h)]">{task.title}</span>
+      <span className="line-clamp-2 w-full text-xs font-semibold text-[var(--text-h)]" title={task.title}>{task.title}</span>
       {projectName ? (
         <span className="w-full text-xs text-[var(--text)]">
           <span className="font-medium text-[var(--text-h)]">{projectName}</span>
@@ -1104,7 +1115,7 @@ export function PersonalCalendar() {
     return () => controller.abort();
   }, [attempt]);
 
-  async function saveTask(fields) {
+  async function saveTask(fields, saveBriefing) {
     try {
       const saved = await api.updatePersonalCalendarTask(editing.projectId, editing.id, fields);
       setResult((current) => ({
@@ -1113,6 +1124,7 @@ export function PersonalCalendar() {
           task.id !== saved.id ? [task] : saved.assignedToViewer ? [saved] : [],
         ),
       }));
+      if (saveBriefing) await saveBriefing(saved);
       setEditing(null);
       setNotice('Task updated.');
       window.dispatchEvent(new Event('taskschange'));
@@ -1470,6 +1482,8 @@ function ProjectKanban({
   const panelRef = useRef(null);
   const [editing, setEditing] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const [reassignment, setReassignment] = useState(null);
+  const reassignmentDecision = useRef(null);
   const [now, setNow] = useState(() => new Date());
 
   // SPRINT 4 - New assignments use email; legacy userId values remain readable until migration.
@@ -1486,7 +1500,6 @@ function ProjectKanban({
   const canCreateTasks = hasPermission('create_tasks');
   const canEditAllTasks = hasPermission('edit_all_tasks');
   const canEditOwnTasks = hasPermission('edit_own_tasks');
-  const canAssignTasks = hasPermission('assign_tasks');
 
   // SPRINT 3 - Separate deleting any task from deleting own tasks.
   const canDeleteTasks = hasPermission('delete_tasks');
@@ -1504,6 +1517,33 @@ function ProjectKanban({
         (currentUserEmail && canonicalAssigneeEmail(assignee, members) === currentUserEmail) ||
         (currentUserEmail && assignee.trim().toLowerCase() === currentUserEmail),
     );
+  }
+
+  function canAssignTask(task) {
+    return canReassignTask(permissions, task, isOwnTask);
+  }
+
+  useEffect(() => () => {
+    reassignmentDecision.current?.(false);
+    reassignmentDecision.current = null;
+  }, []);
+
+  function confirmReassignment(task, assigneeUserId) {
+    if (canEditAllTasks || !isOwnTask(task) || isOwnTask({ assigneeUserId })) return true;
+    if (reassignmentDecision.current) return false;
+
+    const recipient = findMemberByAssignee(members, assigneeUserId);
+    return new Promise((resolve) => {
+      reassignmentDecision.current = resolve;
+      setReassignment({ assigneeName: assigneeUserId ? (recipient?.name || assigneeUserId) : null });
+    });
+  }
+
+  function finishReassignment(confirmed) {
+    const resolve = reassignmentDecision.current;
+    reassignmentDecision.current = null;
+    setReassignment(null);
+    resolve?.(confirmed);
   }
 
   // SPRINT 3 - Managers can edit any task.
@@ -1540,6 +1580,7 @@ function ProjectKanban({
       ? canEditTask(editing.task)
       : canCreateTasks
     : false;
+  const canAssignModalTask = Boolean(editing && canAssignTask(editing.task));
 
   useEffect(() => {
     function syncView() {
@@ -1667,7 +1708,7 @@ function ProjectKanban({
     };
   }, []);
 
-  async function saveTask(fields, promptRecord = null, milestoneChanges = []) {
+  async function saveTask(fields, saveBriefing = null, milestoneChanges = [], currentBriefingChange) {
     if (!editing) {
       throw new Error('No task is currently selected.');
     }
@@ -1712,8 +1753,9 @@ function ProjectKanban({
 
       // SPRINT 3 - Assignment is independent of
       // permission to edit task content.
+      const canAssignPrevious = canAssignTask(previous);
       if (
-        canAssignTasks &&
+        canAssignPrevious &&
         Object.hasOwn(fields, 'assigneeUserId')
       ) {
         const oldAssignee = String(
@@ -1730,49 +1772,72 @@ function ProjectKanban({
         }
       }
 
-      if (!canEditTask(previous) && !canAssignTasks) {
+      if (!canEditTask(previous) && !canAssignPrevious) {
         throw new Error(
           'You do not have permission to edit this task.'
         );
       }
 
-      if (Object.keys(permittedFields).length === 0 && !promptRecord && !milestoneChanges.length) {
+      if (Object.keys(permittedFields).length === 0 && !saveBriefing && !milestoneChanges.length) {
         setEditing(null);
         return previous;
       }
     } else {
       permittedFields = { ...fields };
 
-      if (!canAssignTasks) {
+      if (!canAssignTask(null)) {
         delete permittedFields.assigneeUserId;
       }
     }
 
     function updateSavedTask(task) {
+      const boardTask = { ...task };
+      delete boardTask.initialBriefingGrant;
       setBoard((current) => ({
         ...current,
-        tasks: current.tasks.some(({ id }) => id === task.id)
-          ? current.tasks.map((item) => item.id === task.id ? task : item)
-          : [...current.tasks, task],
+        tasks: current.tasks.some(({ id }) => id === boardTask.id)
+          ? current.tasks.map((item) => item.id === boardTask.id ? boardTask : item)
+          : [...current.tasks, boardTask],
       }));
+    }
+
+    function preserveSavedTask(task) {
+      if (!active.current) return;
+      updateSavedTask(task);
+      setEditing((current) => ({
+        ...current,
+        task: { ...task, initialBriefingGrant: task.initialBriefingGrant ?? current.task?.initialBriefingGrant },
+      }));
+      window.dispatchEvent(new Event('taskschange'));
     }
 
     return mutate(
       async () => {
+        // Save before reassigning when the editor is about to lose their content-edit permission.
+        const saveBeforeReassignment = previous && currentBriefingChange !== undefined &&
+          Object.hasOwn(permittedFields, 'assigneeUserId') && canEditTask(previous) &&
+          !canEditTask({ ...previous, assigneeUserId: permittedFields.assigneeUserId });
+        if (saveBeforeReassignment) await saveBriefing(previous);
+
         let task;
         if (previous && Object.keys(permittedFields).length === 0) task = previous;
         else task = previous
           ? await api.updateTask(projectId, previous.id, permittedFields)
-          : await api.createTask(projectId, permittedFields);
+          : await api.createTask(projectId, permittedFields, currentBriefingChange);
 
-        if (promptRecord) {
-          const record = await api.saveTaskPromptRecord(projectId, task.id, null, promptRecord);
-          task = {
-            ...task,
-            context: record.briefing,
-            contextTool: record.tool || null,
-            contextUpdatedAt: record.updatedAt || record.createdAt,
-          };
+        if (saveBriefing && !saveBeforeReassignment) {
+          try {
+            const record = await saveBriefing(task);
+            if (record) task = {
+              ...task,
+              context: record.briefing,
+              contextTool: record.tool || null,
+              contextUpdatedAt: record.updatedAt || record.createdAt,
+            };
+          } catch (issue) {
+            preserveSavedTask(task);
+            throw new Error(`Task saved. Could not save the briefing. ${issue.message}`, { cause: issue });
+          }
         }
         if (milestoneChanges.length) {
           try {
@@ -1781,11 +1846,7 @@ function ProjectKanban({
             }
           } catch (issue) {
             // Preserve the saved task ID so retrying the link cannot create another task.
-            if (active.current) {
-              updateSavedTask(task);
-              setEditing((current) => ({ ...current, task }));
-              window.dispatchEvent(new Event('taskschange'));
-            }
+            preserveSavedTask(task);
             throw new Error(`Task saved. Could not update all milestone links. ${issue.message}`, { cause: issue });
           }
         }
@@ -1882,15 +1943,17 @@ function ProjectKanban({
   }
   async function assignTask(id, assigneeUserId) {
     if (lock.current) return;
-    if (!canAssignTasks) {
+    const currentTask = board?.tasks.find((task) => task.id === id);
+    if (!currentTask || !canAssignTask(currentTask)) {
       setFeedback({
         taskId: id,
         error: true,
-        message: 'You do not have permission to assign tasks.',
+        message: 'Only the current assignee or a project manager or owner can reassign this task.',
       });
       return;
     }
     try {
+      if (!await confirmReassignment(currentTask, assigneeUserId)) return;
       await mutate(
         () => api.updateTask(projectId, id, { assigneeUserId }),
         (task) => {
@@ -2080,7 +2143,7 @@ function ProjectKanban({
       {!canCreateTasks &&
         !canEditAllTasks &&
         !canEditOwnTasks &&
-        !canAssignTasks &&
+        !canAssignTask(null) &&
         !canDeleteTasks &&
         !canDeleteOwnTasks &&
         !canEditDeliverables && (
@@ -2166,7 +2229,7 @@ function ProjectKanban({
               canCreateTasks={canCreateTasks}
               canEditTask={canEditTask}
               canMoveTask={canMoveTask}
-              canAssignTasks={canAssignTasks}
+              canAssignTask={canAssignTask}
               canDeleteTasks={canDeleteTask}
             />
           </div>
@@ -2208,6 +2271,7 @@ function ProjectKanban({
           stages={STAGES}
           team={members}
           onSave={saveTask}
+          confirmReassignment={confirmReassignment}
           onDelete={deleteTask}
           onArchive={archiveTask}
           onClose={() => {
@@ -2216,14 +2280,15 @@ function ProjectKanban({
             }
           }}
           canEditContent={canEditModalContent}
-          canAssign={canAssignTasks}
+          canAssign={canAssignModalTask}
           canDelete={canDeleteTask(editing.task)}
           canSave={
             canEditModalContent ||
-            Boolean(editing.task && canAssignTasks)
+            Boolean(editing.task && canAssignModalTask)
           }
         />
       )}
+      {reassignment && <ReassignTaskDialog assigneeName={reassignment.assigneeName} onDecision={finishReassignment} />}
     </section>
   );
 }

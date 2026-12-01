@@ -27,7 +27,10 @@ test('summarisePrompts counts record tools and outcomes', () => {
 async function withServer(project, tasks, records, check) {
   const ProjectModel = { findById: () => ({ lean: async () => project }) };
   const TaskModel = { find: (query) => ({ lean: async () => tasks.filter((task) => task.projectId === query.projectId) }) };
-  const PromptRecordModel = { find: (query) => ({ lean: async () => records.filter((record) => record.projectId === query.projectId && query.taskId.$in.includes(record.taskId)) }) };
+  const PromptRecordModel = { find: (query) => ({ lean: async () => records.filter((record) =>
+    record.projectId === query.projectId && query.taskId.$in.includes(record.taskId) &&
+    (!query.inLibrary || record.inLibrary !== query.inLibrary.$ne),
+  ) }) };
   const app = express();
   app.use('/api/projects/:projectId/prompts', createPromptRouter({ ProjectModel, TaskModel, PromptRecordModel }));
   const server = app.listen(0, '127.0.0.1');
@@ -38,10 +41,14 @@ async function withServer(project, tasks, records, check) {
 
 test('route returns member records and refuses a non-member', async () => {
   const tasks = [makeTask('1')];
-  const records = [makeRecord('record-1', '1', { briefing: 'Route briefing' })];
+  const records = [
+    makeRecord('record-1', '1', { briefing: 'Route briefing' }),
+    makeRecord('current', '1', { briefing: 'Current task briefing', inLibrary: false }),
+  ];
   await withServer({ _id: PROJECT_ID, name: 'Alpha', members: [{ email: 'demo@example.com' }] }, tasks, records, async (base) => {
     const response = await fetch(`${base}/${PROJECT_ID}/prompts`); const body = await response.json();
     assert.equal(response.status, 200); assert.equal(body.data.prompts[0].briefing, 'Route briefing');
+    assert.equal(body.data.prompts.length, 1);
   });
   await withServer({ _id: PROJECT_ID, name: 'Alpha', members: [{ email: 'other@example.com' }] }, tasks, records, async (base) => {
     assert.equal((await fetch(`${base}/${PROJECT_ID}/prompts`)).status, 404);

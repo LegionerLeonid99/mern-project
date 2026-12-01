@@ -160,6 +160,7 @@ const taskPromptRecordSchema = new mongoose.Schema(
     authorId: { type: String, default: null },
     authorName: { type: String, required: true },
     briefing: { type: String, required: true, maxlength: 50000 },
+    inLibrary: { type: Boolean, default: true },
     tool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     outcome: { type: String, enum: PROMPT_OUTCOMES, default: null },
     note: { type: String, default: '', maxlength: 5000 },
@@ -168,6 +169,10 @@ const taskPromptRecordSchema = new mongoose.Schema(
   { timestamps: true, collection: 'taskPromptRecords' },
 );
 taskPromptRecordSchema.index({ projectId: 1, taskId: 1, createdAt: -1, _id: -1 });
+taskPromptRecordSchema.index({ projectId: 1, taskId: 1 }, {
+  unique: true,
+  partialFilterExpression: { inLibrary: false },
+});
 
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),

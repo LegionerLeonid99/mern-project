@@ -19,6 +19,16 @@ test('assignee helpers use lowercase email and resolve legacy userId without mat
   assert.equal(canonicalAssigneeEmail('user-1', members), 'member@example.com');
 });
 
+test('card Markdown labels the current briefing separately from Library history', () => {
+  const markdown = taskContextMarkdown({ title: 'Review' }, {
+    currentBriefing: { briefing: 'Current task briefing.', tool: 'Cursor', outcome: 'worked', note: 'Useful result.' },
+  });
+  assert.match(markdown, /Current task briefing \(not in the Prompt Library\)/);
+  assert.match(markdown, /Current task briefing\./);
+  assert.match(markdown, /Useful result\./);
+  assert.match(markdown, /Prompt Library history\n\nNo saved prompt records\./);
+});
+
 test('card Markdown exports task details, latest briefing, saved history, and comments', () => {
   const markdown = taskContextMarkdown({
     title: 'Review', description: 'Run the demo', type: 'bug', status: 'review',

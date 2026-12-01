@@ -114,7 +114,7 @@ export default function KanbanBoard({
   canCreateTasks = false,
   canEditTask = () => false,
   canMoveTask = () => false,
-  canAssignTasks = false,
+  canAssignTask = () => false,
   canDeleteTasks = () => false,
 }) {
   const storageKey = `kanban.collapsed-columns.${projectId}`;
@@ -302,7 +302,7 @@ export default function KanbanBoard({
                         onDragEnd={endDrag}
                         canEdit={canEditTask(task)}
                         canMove={canMoveTask(task)}
-                        canAssign={canAssignTasks}
+                        canAssign={canAssignTask(task)}
                         canDelete={canDeleteTasks(task)}
                       />
                       {feedback?.taskId === task.id && (

@@ -6,6 +6,7 @@
 const express = require('express');
 const { summariseAllPrompts } = require('../utils/promptEntries');
 const { actorEmail } = require('../utils/projectAccess');
+const { libraryRecordsOnly } = require('../kanban/promptRecordFilters');
 
 function createAllPromptsRouter({ ProjectModel, TaskModel, PromptRecordModel } = {}) {
   const router = express.Router();
@@ -28,6 +29,7 @@ function createAllPromptsRouter({ ProjectModel, TaskModel, PromptRecordModel } =
       ? await PromptRecord.find({
           projectId: { $in: projects.map((project) => String(project._id)) },
           taskId: { $in: taskIds },
+          ...libraryRecordsOnly,
         }).lean()
       : [];
     res.json({ ok: true, data: summariseAllPrompts(projects, tasks, records) });

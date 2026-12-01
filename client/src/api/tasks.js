@@ -97,11 +97,11 @@ export async function loadBoard(projectId, signal) {
   };
 }
 
-export async function createTask(projectId, fields) {
+export async function createTask(projectId, fields, initialBriefing) {
   return taskFromApi(
     await request(projectId, '/tasks', {
       method: 'POST',
-      body: fields,
+      body: initialBriefing ? { ...fields, initialBriefing } : fields,
     }),
   );
 }
@@ -192,6 +192,13 @@ export function deleteTaskComment(projectId, taskId, commentId) {
 
 export function loadTaskPromptRecords(projectId, taskId, signal) {
   return request(projectId, `/tasks/${encodeURIComponent(taskId)}/prompt-records`, { signal });
+}
+
+export function saveCurrentBriefing(projectId, taskId, fields, initialBriefingGrant) {
+  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/current-briefing`, {
+    method: 'PUT',
+    body: fields ? { ...fields, initialBriefingGrant } : { briefing: null },
+  });
 }
 
 export function saveTaskPromptRecord(projectId, taskId, recordId, fields) {

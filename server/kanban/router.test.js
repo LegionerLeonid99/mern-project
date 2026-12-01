@@ -123,7 +123,7 @@ function models() {
   const lean = (value) => ({ lean: async () => value });
   function projectRecords({ withTimestamps = false } = {}) {
     const records = [];
-    return {
+    const model = {
       ensureTaskNumbers: async () => {},
       find: (query) => ({ sort: () => lean(records.filter((item) => matches(item, query))) }),
       create: async (fields) => {
@@ -136,8 +136,9 @@ function models() {
         return task;
       },
       findOne: (query) => lean(records.find((item) => matches(item, query))),
-      findOneAndUpdate: async (query, update) => {
+      findOneAndUpdate: async (query, update, options) => {
         const task = records.find((item) => matches(item, query));
+        if (!task && options?.upsert) return model.create({ ...query, ...update.$setOnInsert, ...update.$set });
         if (task) {
           Object.assign(task, update.$set);
           if (update.$addToSet) task.taskIds = [...new Set([...(task.taskIds ?? []), update.$addToSet.taskIds])];
@@ -160,6 +161,7 @@ function models() {
         return { deletedCount };
       },
     };
+    return model;
   }
   return {
     Task: projectRecords(),
@@ -740,6 +742,51 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal(rescheduled.status, 200);
   assert.equal(rescheduled.data.assignedToViewer, true);
   assert.equal((await calendar(true)).data.tasks[0].dueDate, '2026-11-30');
+
+  await t.test('Kanban assignment follows task ownership and keeps assignees stored as email', async () => {
+    const contributor = 'author-test';
+    const created = await request(alpha, '/tasks', 'POST', {
+      title: 'Assignment permissions test', assigneeUserId: viewer._id,
+    }, contributor);
+    assert.equal(created.status, 201);
+    assert.equal(created.data.assigneeUserId, viewer.email);
+    const path = `/tasks/${created.data._id}`;
+    const calendarPath = `/assigned-tasks/${created.data._id}`;
+    const assign = (assigneeUserId, auth, route = path) =>
+      request(alpha, route, 'PATCH', { assigneeUserId }, auth);
+
+    const blocked = await assign(authorMember.email, contributor);
+    assert.equal(blocked.status, 403);
+    assert.match(blocked.data.error, /Only the current assignee/);
+    assert.equal((await assign(authorMember.email, contributor, calendarPath)).status, 404);
+    assert.equal((await assign(observerMember.email, 'observer-test')).status, 403);
+    assert.equal((await assign(observerMember.email, 'observer-test', calendarPath)).status, 403);
+
+    otherMember.role = 'project manager';
+    try {
+      const managerAssignment = await assign(authorMember.email, 'teammate-test');
+      assert.equal(managerAssignment.status, 200);
+      assert.equal(managerAssignment.data.assigneeUserId, authorMember.email);
+    } finally {
+      otherMember.role = 'owner';
+    }
+
+    const ownToOther = await assign(viewer.email, contributor);
+    assert.equal(ownToOther.status, 200);
+    assert.equal(ownToOther.data.assigneeUserId, viewer.email);
+    // The other owner can reassign a task they do not own individually.
+    assert.equal((await assign(authorMember.email, 'teammate-test')).status, 200);
+    const calendarUnassign = await assign(null, contributor, calendarPath);
+    assert.equal(calendarUnassign.status, 200);
+    assert.equal(calendarUnassign.data.assigneeUserId, null);
+    assert.equal(calendarUnassign.data.assignedToViewer, false);
+    assert.equal((await assign(authorMember.email, 'observer-test')).status, 403);
+    const assignUnassigned = await assign(viewer.email, contributor);
+    assert.equal(assignUnassigned.status, 200);
+    assert.equal(assignUnassigned.data.assigneeUserId, viewer.email);
+    assert.equal((await request(alpha, path, 'DELETE')).status, 204);
+  });
+
   const commentsPath = `/tasks/${first._id}/comments`;
   const anotherTaskPath = `/tasks/${other._id}/comments`;
   const outsiderPath = `/tasks/${privateTask._id}/comments`;
@@ -787,6 +834,7 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.deepEqual((await request(alpha, commentsPath, 'GET', undefined, true)).data.comments.map(({ id }) => id), [reply.data.id]);
 
   const promptRecordsPath = `/tasks/${first._id}/prompt-records`;
+  const currentBriefingPath = `/tasks/${first._id}/current-briefing`;
   const observerRecords = await request(alpha, promptRecordsPath, 'GET', undefined, 'observer-test');
   assert.equal(observerRecords.status, 200);
   assert.equal(observerRecords.data.canCreate, false);
@@ -798,6 +846,37 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal((await request(alpha, promptRecordsPath, 'POST', {
     briefing: '## Background\n\n## Constraints\n\n## Prompt Used',
   }, 'author-test')).status, 400);
+
+  await t.test('current briefing is shared with viewers and kept outside the Library and mirror', async () => {
+    const fields = { briefing: 'Current task briefing.', tool: 'Cursor', outcome: 'worked', note: 'Useful result.' };
+    assert.equal((await request(alpha, currentBriefingPath, 'PUT', fields, 'observer-test')).status, 403);
+    assert.equal((await request(alpha, currentBriefingPath, 'PUT', fields)).status, 204);
+    assert.equal((await request(alpha, currentBriefingPath, 'PUT', { ...fields, note: 'Updated result.' })).status, 204);
+    const { data } = await request(alpha, promptRecordsPath, 'GET', undefined, 'observer-test');
+    assert.deepEqual(data.records, []);
+    assert.deepEqual(data.currentBriefing, { ...fields, note: 'Updated result.' });
+    const stored = await kanbanModels.TaskPromptRecord.find({ taskId: first._id, inLibrary: false }).sort({}).lean();
+    assert.equal(stored.length, 1);
+    assert.equal((await request(alpha, `${promptRecordsPath}/${stored[0]._id}`, 'DELETE')).status, 404);
+    assert.equal((await request(alpha, '/tasks')).data.find(({ _id }) => _id === first._id).context, '');
+    assert.equal((await request(alpha, currentBriefingPath, 'PUT', { briefing: null })).status, 204);
+  });
+
+  await t.test('a contributor can initialize the briefing when creating an unassigned task', async () => {
+    const fields = { briefing: 'Initial briefing for an unassigned task.' };
+    const created = await request(alpha, '/tasks', 'POST', { title: 'Unassigned briefing task', initialBriefing: fields }, 'author-test');
+    assert.equal(created.status, 201);
+    const taskPath = `/tasks/${created.data._id}`;
+    const body = { ...fields, initialBriefingGrant: created.data.initialBriefingGrant };
+    assert.equal((await request(alpha, `${taskPath}/current-briefing`, 'PUT', fields, 'author-test')).status, 403);
+    assert.equal((await request(alpha, `${taskPath}/current-briefing`, 'PUT', { ...body, briefing: 'Different briefing' }, 'author-test')).status, 403);
+    assert.equal((await request(alpha, `${taskPath}/current-briefing`, 'PUT', body, 'author-test')).status, 204);
+    assert.equal((await request(alpha, `${taskPath}/current-briefing`, 'PUT', body, 'author-test')).status, 204);
+    const { data } = await request(alpha, `${taskPath}/prompt-records`);
+    assert.equal(data.currentBriefing.briefing, fields.briefing);
+    assert.deepEqual(data.records, []);
+    assert.equal((await request(alpha, taskPath, 'DELETE')).status, 204);
+  });
 
   await t.test('custom AI tool names survive prompt record creation, editing and reloading', async () => {
     const custom = await request(alpha, promptRecordsPath, 'POST', {
@@ -832,14 +911,16 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   assert.equal(firstPromptRecord.data.canEdit, true);
   assert.match(firstPromptRecord.data.briefing, /Original task context/);
   assert.equal(firstPromptRecord.data.note, 'Needed a second pass.');
+  assert.equal((await request(alpha, currentBriefingPath, 'PUT', { briefing: 'Clear this on duplicate.' })).status, 204);
   const duplicatePromptRecord = await request(alpha, promptRecordsPath, 'POST', {
     briefing: firstPromptRecord.data.briefing,
     tool: 'ChatGPT',
     outcome: 'partly',
     note: 'Needed a second pass.',
-  }, 'author-test');
+  });
   assert.equal(duplicatePromptRecord.status, 200);
   assert.equal(duplicatePromptRecord.data.id, firstPromptRecord.data.id);
+  assert.equal((await request(alpha, promptRecordsPath)).data.currentBriefing, null);
 
   const firstPromptRecordPath = `${promptRecordsPath}/${firstPromptRecord.data.id}`;
   const editedPromptRecord = await request(alpha, firstPromptRecordPath, 'PATCH', {
@@ -889,12 +970,18 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     true,
   )).status, 204);
 
+  assert.equal((await request(alpha, currentBriefingPath, 'PUT', { briefing: 'This is being published.' })).status, 204);
+  const published = await request(alpha, promptRecordsPath, 'POST', { briefing: 'This is being published.' });
+  assert.equal(published.status, 201);
+  assert.equal((await request(alpha, promptRecordsPath)).data.currentBriefing, null);
+
   const cascadedRecord = await request(alpha, promptRecordsPath, 'POST', {
     briefing: 'This record should be removed with its task.',
     tool: 'Cursor',
     outcome: 'worked',
   }, 'author-test');
   assert.equal(cascadedRecord.status, 201);
+  assert.equal((await request(alpha, currentBriefingPath, 'PUT', { briefing: 'Also deleted with the task.' })).status, 204);
   assert.equal((await request(alpha, `/tasks/${first._id}`, 'DELETE')).status, 204);
   const remainingPromptRecords = await kanbanModels.TaskPromptRecord
     .find({ projectId: alpha, taskId: first._id })

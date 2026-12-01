@@ -1,5 +1,14 @@
 import { initialsFor as baseInitialsFor } from './assignees.js';
 
+// Keep this in sync with task title validation in server/kanban/validation.js.
+export const TASK_TITLE_MAX_LENGTH = 200;
+
+export function canReassignTask(permissions, task, isOwnTask) {
+  return Array.isArray(permissions) && permissions.includes('assign_tasks') && (
+    !String(task?.assigneeUserId ?? '').trim() || permissions.includes('edit_all_tasks') || isOwnTask(task)
+  );
+}
+
 export const STAGES = [
   { id: 'todo', label: 'To Do' },
   { id: 'in-progress', label: 'In Progress' },
@@ -91,7 +100,7 @@ function briefingMarkdown(record) {
   ].join('\n');
 }
 
-export function taskContextMarkdown(task, { comments = [], records = [], members = [] } = {}) {
+export function taskContextMarkdown(task, { comments = [], records = [], members = [], currentBriefing = null } = {}) {
   const assignee = findMemberByAssignee(members, task.assigneeUserId);
   const status = STAGES.find(({ id }) => id === task.status)?.label;
   const priority = TASK_PRIORITIES.find(({ id }) => id === task.priority)?.label;
@@ -103,7 +112,7 @@ export function taskContextMarkdown(task, { comments = [], records = [], members
     `- **Due date:** ${task.dueDate || 'No due date'}`,
     `- **Created:** ${task.createdAt || task.createdDate || 'Not recorded'}`,
   ].join('\n');
-  const currentBriefing = records[0] ?? { briefing: task.context, tool: task.contextTool };
+  const latestLibraryBriefing = records[0] ?? { briefing: task.context, tool: task.contextTool };
   const history = records.map((record, index) => {
     const attribution = [record.authorName, record.createdAt].filter(Boolean).join(' · ');
     return [
@@ -121,7 +130,8 @@ export function taskContextMarkdown(task, { comments = [], records = [], members
     `# ${task.title.trim()}`,
     `## Description\n\n${task.description || 'No description.'}`,
     `## Task details\n\n${details}`,
-    `## AI Briefing\n\n${briefingMarkdown(currentBriefing)}`,
+    `## AI Briefing\n\n${briefingMarkdown(latestLibraryBriefing)}`,
+    ...(currentBriefing ? [`## Current task briefing (not in the Prompt Library)\n\n${briefingMarkdown(currentBriefing)}`] : []),
     `## Prompt Library history\n\n${history || 'No saved prompt records.'}`,
     `## Comments\n\n${discussion || 'No comments.'}`,
   ].join('\n\n');
