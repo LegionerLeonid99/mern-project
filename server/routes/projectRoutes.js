@@ -5,6 +5,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const ProjectPreference = require('../models/ProjectPreference');
+const { sortByMyOrder, favouriteIds } = require('../utils/projectOrder');
 const { EMAIL_PATTERN, cleanInvites } = require('../utils/inviteEmails');
 const { INVITATION_ROLES } = require('../utils/projectRoles');
 const { logActivity } = require('../utils/activityLog');
@@ -58,6 +60,16 @@ function findCurrentMember(project, req) {
       (id && member.userId && String(member.userId) === id) ||
       (email && member.email && member.email.trim().toLowerCase() === email),
   );
+}
+
+// The key of this person's own project preferences (see models/ProjectPreference.js).
+function preferenceKey(req) {
+  return userId(req) || userEmail(req);
+}
+
+// This person's favourites and positions, one row per project they set something for.
+async function getMyPreferences(req) {
+  return ProjectPreference.find({ userKey: preferenceKey(req) }).lean();
 }
 
 // Build a MongoDB query matching projects the authenticated user belongs to.
@@ -162,7 +174,7 @@ async function getTaskCounts(projects) {
 }
 
 // Turns a database project into the object the React page uses.
-function formatProject(project, counts, req) {
+function formatProject(project, counts, req, favourite = false) {
   const currentMember = findCurrentMember(project, req);
   const permissions = currentMember ? getPermissions(currentMember.role) : [];
 
@@ -173,6 +185,9 @@ function formatProject(project, counts, req) {
     createdAt: project.createdAt,
     lastVisitedAt: project.lastVisitedAt,
     archivedAt: project.archivedAt,
+
+    // Only this person's own choice: other members have their own favourites.
+    favourite,
 
     members: permissions.includes('view_members') ? project.members : [],
 
@@ -207,7 +222,8 @@ function formatProject(project, counts, req) {
 
 async function formatOne(project, req) {
   const counts = await getTaskCounts([project]);
-  return formatProject(project, counts.get(String(project._id)), req);
+  const preference = await ProjectPreference.findOne({ userKey: preferenceKey(req), projectId: project._id }).lean();
+  return formatProject(project, counts.get(String(project._id)), req, Boolean(preference && preference.favourite));
 }
 
 // Next position at the bottom of the active list (avoids order collisions when projects are archived).
@@ -236,13 +252,16 @@ router.get('/', async (req, res) => {
     createdAt: 1,
   });
 
-  const projects = filterAccessibleProjects(matchedProjects, req);
+  // Everyone has their own order and favourites. A project they never moved keeps its place after the ones they did.
+  const preferences = await getMyPreferences(req);
+  const favourites = favouriteIds(preferences);
+  const projects = sortByMyOrder(filterAccessibleProjects(matchedProjects, req), preferences);
   const counts = await getTaskCounts(projects);
 
   res.json({
     ok: true,
     data: projects.map((project) =>
-      formatProject(project, counts.get(String(project._id)), req),
+      formatProject(project, counts.get(String(project._id)), req, favourites.has(String(project._id))),
     ),
   });
 });
@@ -483,7 +502,9 @@ router.post('/:id/accept-invitation', async (req, res) => {
   });
 });
 
-// PATCH /api/projects/reorder : save a new order. Body: { ids: [id, id, ...] }
+// PATCH /api/projects/reorder : save the order of MY project list. Body: { ids: [id, id, ...] }
+// The order belongs to the person asking (ProjectPreference), so it changes nothing for the other members
+// and does not need the edit_project permission: anyone who can see a project can place it in their own list.
 router.patch('/reorder', async (req, res) => {
   const { ids } = req.body;
 
@@ -496,46 +517,55 @@ router.patch('/reorder', async (req, res) => {
     throw httpError(400, 'Project ids must not be duplicated.');
   }
 
-  const matched = await Project.find({
-    archived: { $ne: true },
-    ...myMembershipFilter(req),
-  }).sort({ order: 1, createdAt: 1 });
+  const matched = filterAccessibleProjects(
+    await Project.find({
+      archived: { $ne: true },
+      ...myMembershipFilter(req),
+    }).sort({ order: 1, createdAt: 1 }),
+    req,
+  );
 
-  const byId = new Map(matched.map((p) => [String(p._id), p]));
-  const projects = uniqueIds.map((id) => byId.get(id)).filter(Boolean);
-
-  if (projects.length !== uniqueIds.length) {
+  const mine = new Set(matched.map((p) => String(p._id)));
+  if (!uniqueIds.every((id) => mine.has(id))) {
     throw httpError(403, 'You cannot reorder projects you do not have access to.');
   }
 
-  projects.forEach((project) => {
-    checkPermission(project, req, 'edit_project');
-  });
-
-  await Promise.all(
-    uniqueIds.map((id, index) =>
-      Project.updateOne(
-        {
-          _id: id,
-          ...(userId(req)
-            ? {
-                members: {
-                  $elemMatch: {
-                    userId: userId(req),
-                    role: { $in: ['owner', 'project manager'] },
-                  },
-                },
-              }
-            : { 'members.email': userEmail(req) }),
-        },
-        { order: index },
-      ),
-    ),
+  // One row per project holds its place in this person's list (the favourite flag in the same row is kept).
+  await ProjectPreference.bulkWrite(
+    uniqueIds.map((id, index) => ({
+      updateOne: {
+        filter: { userKey: preferenceKey(req), projectId: id },
+        update: { $set: { position: index } },
+        upsert: true,
+      },
+    })),
   );
 
   res.json({
     ok: true,
     data: { ids: uniqueIds },
+  });
+});
+
+// PATCH /api/projects/:id/favourite : star or unstar a project for ME. Body: { favourite: true | false }
+// Only this person's own row changes, so it needs no edit rights and nobody else sees it.
+router.patch('/:id/favourite', async (req, res) => {
+  const { favourite } = req.body || {};
+  if (typeof favourite !== 'boolean') {
+    throw httpError(400, 'favourite must be true or false.');
+  }
+
+  const project = await findMyProject(req.params.id, req); // 404 for someone who is not a member
+
+  await ProjectPreference.updateOne(
+    { userKey: preferenceKey(req), projectId: project._id },
+    { $set: { favourite } },
+    { upsert: true },
+  );
+
+  res.json({
+    ok: true,
+    data: { id: String(project._id), favourite },
   });
 });
 
@@ -593,6 +623,8 @@ router.delete('/:id', async (req, res) => {
   }
 
   await project.deleteOne();
+  // The favourites and positions people saved for this project go with it.
+  await ProjectPreference.deleteMany({ projectId: project._id });
 
   res.json({
     ok: true,
