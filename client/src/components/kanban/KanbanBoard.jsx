@@ -114,6 +114,7 @@ export default function KanbanBoard({
   projectId,
   tasks,
   members,
+  eligibleAssignees,
   now,
   onEdit,
   onCreate,
@@ -286,6 +287,7 @@ export default function KanbanBoard({
                       <TaskCard
                         task={task}
                         members={members}
+                        eligibleAssignees={eligibleAssignees}
                         now={now}
                         busy={busy}
                         showDeadlineBadges={showDeadlineBadges}

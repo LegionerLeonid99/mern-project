@@ -77,18 +77,16 @@ function validDate(value) {
  * Fields validated:
  *   - title (req on create): string, max 200, trimmed.
  *   - description: string, max 10000.
- *   - context: string, max 50000.
  *   - status: enum STAGES, default 'todo'.
  *   - type: enum ['feature','bug'], default 'feature'.
  *   - assigneeUserId: string max 200 or null.
  *   - dueDate: YYYY-MM-DD string or null/empty (validated via validDate).
- *   - contextTool: optional AI tool name or null.
- * Excludes server-owned fields and update operators from the client payload.
+ * Excludes server-owned fields, including the Prompt Library mirror, and update operators.
  */
 function taskFields(body, partial = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('Expected a task object.');
   const result = {};
-  const limits = { title: 200, description: 10000, context: 50000 };
+  const limits = { title: 200, description: 10000 };
   for (const [key, limit] of Object.entries(limits)) {
     if (key in body || !partial)
       result[key] = text(
@@ -123,9 +121,6 @@ function taskFields(body, partial = false) {
     if (body.dueDate != null && body.dueDate !== '' && !validDate(body.dueDate))
       invalid('Enter a valid due date (YYYY-MM-DD).');
     result.dueDate = body.dueDate || null;
-  }
-  if ('contextTool' in body || !partial) {
-    result.contextTool = toolName(body.contextTool);
   }
   if ('archived' in body) {
     if (typeof body.archived !== 'boolean') invalid('Archived must be true or false.');

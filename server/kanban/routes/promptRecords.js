@@ -20,12 +20,17 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
     next();
   }
 
-  function canCreatePromptRecords(req) {
+  function canCreateTasks(req) {
     return hasPermission(req.currentMember?.role, 'create_tasks');
   }
 
   function isProjectOwner(req) {
     return req.currentMember?.role?.trim().toLowerCase() === 'owner';
+  }
+
+  function libraryRecordWriteScope(req) {
+    if (isProjectOwner(req)) return {};
+    return canCreateTasks(req) ? { authorId: String(req.user._id) } : null;
   }
 
   function promptRecordResponse(record, req) {
@@ -43,6 +48,7 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
       editedAt,
     } = record;
     const mine = Boolean(authorId) && authorId === String(req.user._id);
+    const writeScope = libraryRecordWriteScope(req);
     return {
       id: String(_id),
       authorName,
@@ -54,16 +60,18 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
       updatedAt,
       editedAt,
       mine,
-      canEdit: mine || isProjectOwner(req),
+      canEdit: writeScope !== null && (writeScope.authorId === undefined || mine),
     };
   }
 
   function editablePromptRecordQuery(req) {
+    const writeScope = libraryRecordWriteScope(req);
+    if (writeScope === null) return null;
     return {
       ...req.promptRecordScope,
       ...libraryRecordsOnly,
       _id: req.params.promptRecordId,
-      ...(isProjectOwner(req) ? {} : { authorId: String(req.user._id) }),
+      ...writeScope,
     };
   }
 
@@ -118,19 +126,18 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
               note: currentBriefing.note,
             }
           : null,
-        canCreate: canCreatePromptRecords(req),
+        canCreate: canEditCurrentBriefing(req),
       });
     })
     .post(async (req, res) => {
-      if (!canCreatePromptRecords(req)) {
+      if (!canEditCurrentBriefing(req)) {
         return forbidden(res, 'You do not have permission to save prompt records.');
       }
       const fields = promptRecordFields(req.body);
-      const clearCurrent = canEditCurrentBriefing(req);
       const currentQuery = { ...req.promptRecordScope, inLibrary: false };
       const [[latest], current] = await Promise.all([
         promptRecordsNewestFirst(req.promptRecordScope),
-        clearCurrent ? TaskPromptRecord.findOne(currentQuery).lean() : null,
+        TaskPromptRecord.findOne(currentQuery).lean(),
       ]);
       const duplicate = samePromptRecord(latest, fields);
       const record = duplicate
@@ -160,10 +167,7 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
     async (req, res) => {
       const canEdit = canEditCurrentBriefing(req);
       const initialGrant = req.body?.initialBriefingGrant;
-      if (
-        !canEdit &&
-        (!initialGrant || !canCreatePromptRecords(req) || req.body.briefing === null)
-      ) {
+      if (!canEdit && (!initialGrant || !canCreateTasks(req) || req.body.briefing === null)) {
         return forbidden(res, 'You do not have permission to edit this task’s briefing.');
       }
 
@@ -205,9 +209,11 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
     .route('/tasks/:taskId/prompt-records/:promptRecordId')
     .all(requirePermission('view_tasks'), loadPromptRecordTask)
     .patch(async (req, res) => {
+      const query = editablePromptRecordQuery(req);
+      if (!query) return res.status(404).json({ error: 'Editable prompt record not found.' });
       const fields = promptRecordFields(req.body, true);
       const record = await TaskPromptRecord.findOneAndUpdate(
-        editablePromptRecordQuery(req),
+        query,
         { $set: { ...fields, editedAt: new Date() } },
         { new: true, runValidators: true },
       );
@@ -216,7 +222,8 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
       res.json(promptRecordResponse(record, req));
     })
     .delete(async (req, res) => {
-      const record = await TaskPromptRecord.findOneAndDelete(editablePromptRecordQuery(req));
+      const query = editablePromptRecordQuery(req);
+      const record = query && (await TaskPromptRecord.findOneAndDelete(query));
       if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
       await syncTaskPromptMirror(req.promptRecordScope);
       res.status(204).end();

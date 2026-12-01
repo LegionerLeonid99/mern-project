@@ -8,8 +8,8 @@ import KanbanDialog, {
 import {
   canonicalAssigneeEmail,
   CONTEXT_TEMPLATE,
+  findMemberByAssignee,
   hasRealBriefing,
-  memberEmail,
   TASK_PRIORITIES,
   TASK_TITLE_MAX_LENGTH,
 } from '../../utils/kanban.js';
@@ -98,6 +98,7 @@ export default function TaskModal({
   task,
   stages,
   team,
+  eligibleAssignees,
   initialStatus,
   initialDueDate = '',
   onSave,
@@ -106,6 +107,7 @@ export default function TaskModal({
   onArchive,
   onClose,
   canEditContent = false,
+  canPublishForAssignee,
   canAssign = false,
   canDelete = false,
   canSave = false,
@@ -151,6 +153,8 @@ export default function TaskModal({
   }));
   const [briefing, setBriefing] = useState(emptyBriefing);
   const [creating] = useState(() => !task);
+  const canPublishOnCreate =
+    creating && canPublishForAssignee(canAssign ? draft.assigneeUserId : task?.assigneeUserId);
   const persistedBriefing = useRef(task ? undefined : null);
   const receiveCurrentBriefing = useCallback((record, published = false) => {
     if (!published && persistedBriefing.current !== undefined) return;
@@ -203,6 +207,8 @@ export default function TaskModal({
   const readOnly = !canEditContent && !canAssign;
   const selectedAssignee =
     canonicalAssigneeEmail(draft.assigneeUserId, team) || draft.assigneeUserId;
+  const showCurrentAssignee =
+    selectedAssignee && !eligibleAssignees.some(({ email }) => email === selectedAssignee);
 
   const taskNumberSuffix = task?.taskNumber ? ` #${String(task.taskNumber).padStart(2, '0')}` : '';
   const modalTitle = task
@@ -298,7 +304,7 @@ export default function TaskModal({
       }
     }
 
-    const publish = !action && publishOnSubmit.current;
+    const publish = !action && canPublishOnCreate && publishOnSubmit.current;
     if (publish && !hasRealBriefing(briefing.briefing)) {
       setSaveError('Enter briefing content, not only the template headings.');
       return;
@@ -566,17 +572,17 @@ export default function TaskModal({
                           className={assignmentFieldClass}
                         >
                           <option value="">Unassigned</option>
-                          {team.map((member) => (
-                            <option key={memberEmail(member)} value={memberEmail(member)}>
-                              {member.name}
+                          {eligibleAssignees.map(({ email, name }) => (
+                            <option key={email} value={email}>
+                              {name}
                             </option>
                           ))}
-                          {draft.assigneeUserId &&
-                            !canonicalAssigneeEmail(draft.assigneeUserId, team) && (
-                              <option value={draft.assigneeUserId} disabled>
-                                Previous assignee (unavailable)
-                              </option>
-                            )}
+                          {showCurrentAssignee && (
+                            <option value={selectedAssignee} disabled>
+                              {findMemberByAssignee(team, selectedAssignee)?.name ||
+                                'Previous assignee (unavailable)'}
+                            </option>
+                          )}
                         </select>
                       </label>
 
@@ -723,27 +729,29 @@ export default function TaskModal({
             )}
             {canSave && creating && (
               <div className="flex w-full min-w-0 items-center justify-between gap-2">
-                <button
-                  type="button"
-                  form={formId}
-                  disabled={pending}
-                  className={`${createButtonClass} min-w-0`}
-                  onClick={(event) => {
-                    publishOnSubmit.current = true;
-                    try {
-                      event.currentTarget.form?.requestSubmit();
-                    } finally {
-                      publishOnSubmit.current = false;
-                    }
-                  }}
-                >
-                  Save to Prompt Library and Create Task
-                </button>
+                {canPublishOnCreate && (
+                  <button
+                    type="button"
+                    form={formId}
+                    disabled={pending}
+                    className={`${createButtonClass} min-w-0`}
+                    onClick={(event) => {
+                      publishOnSubmit.current = true;
+                      try {
+                        event.currentTarget.form?.requestSubmit();
+                      } finally {
+                        publishOnSubmit.current = false;
+                      }
+                    }}
+                  >
+                    Save to Prompt Library and Create Task
+                  </button>
+                )}
                 <button
                   type="submit"
                   form={formId}
                   disabled={pending}
-                  className={`${createButtonClass} shrink-0`}
+                  className={`${createButtonClass} ml-auto shrink-0`}
                 >
                   Create task
                 </button>

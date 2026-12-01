@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const createKanbanRouter = require('./router');
-const { taskFields, deliverableLinks } = require('./validation');
+const { taskFields, deliverableLinks, promptRecordFields } = require('./validation');
 const mongoose = require('mongoose');
 const { Task, TaskPromptRecord } = require('./models');
 
@@ -73,22 +73,28 @@ test('task validation rejects invalid data and excludes client-controlled fields
     title: ' Task ',
     projectId: 'other',
     createdDate: '1900-01-01',
+    context: 'fake',
+    contextTool: '__proto__',
     contextUpdatedAt: 'fake',
     $set: {},
   });
   assert.equal(fields.title, 'Task');
   assert.equal(fields.projectId, undefined);
   assert.equal(fields.createdDate, undefined);
+  assert.equal(fields.context, undefined);
+  assert.equal(fields.contextTool, undefined);
   assert.equal(fields.contextUpdatedAt, undefined);
   assert.equal(taskFields({ title: 'Leap', dueDate: '2028-02-29' }).dueDate, '2028-02-29');
   assert.deepEqual(taskFields({ status: 'done' }, true), { status: 'done' });
 });
 
 test('AI tool names are trimmed and both schemas accept custom names', async () => {
-  assert.deepEqual(taskFields({ contextTool: '  Gemini  ' }, true), { contextTool: 'Gemini' });
-  assert.deepEqual(taskFields({ contextTool: null }, true), { contextTool: null });
-  for (const contextTool of [42, 'x'.repeat(81), 'all', 'none', '__proto__']) {
-    assert.throws(() => taskFields({ contextTool }, true), { status: 400 });
+  assert.deepEqual(promptRecordFields({ tool: '  Gemini  ' }, true), { tool: 'Gemini' });
+  assert.deepEqual(promptRecordFields({ tool: null }, true), { tool: null });
+  const maxLengthTool = 'x'.repeat(80);
+  assert.deepEqual(promptRecordFields({ tool: maxLengthTool }, true), { tool: maxLengthTool });
+  for (const tool of [42, 'x'.repeat(81), 'all', 'none', '__proto__']) {
+    assert.throws(() => promptRecordFields({ tool }, true), { status: 400 });
   }
   const task = new Task({
     projectId: 'project-a',
@@ -135,13 +141,14 @@ function models() {
       return record[key] === value;
     });
   const lean = (value) => ({ lean: async () => value });
-  function projectRecords({ withTimestamps = false } = {}) {
+  function projectRecords({ withTimestamps = false, defaults = {} } = {}) {
     const records = [];
     const model = {
       ensureTaskNumbers: async () => {},
       find: (query) => ({ sort: () => lean(records.filter((item) => matches(item, query))) }),
       create: async (fields) => {
         const task = {
+          ...defaults,
           ...fields,
           _id: (++sequence).toString(16).padStart(24, '0'),
           ...(withTimestamps && { createdAt: new Date(), editedAt: null }),
@@ -181,7 +188,7 @@ function models() {
     return model;
   }
   return {
-    Task: projectRecords(),
+    Task: projectRecords({ defaults: { context: '', contextTool: null, contextUpdatedAt: null } }),
     TaskComment: projectRecords({ withTimestamps: true }),
     TaskPromptRecord: projectRecords({ withTimestamps: true }),
     Milestone: projectRecords(),
@@ -295,6 +302,7 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     title: 'Write tests',
     context: 'Prompt and results',
     contextTool: 'ChatGPT',
+    contextUpdatedAt: '2000-01-01T00:00:00.000Z',
     projectId: 'b',
   });
   assert.equal(created.status, 201);
@@ -314,7 +322,9 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     );
     assert.equal((await request('a', '/tasks')).data[0].priority, priority);
   }
-  assert.ok(task.contextUpdatedAt);
+  assert.equal(task.context, '');
+  assert.equal(task.contextTool, null);
+  assert.equal(task.contextUpdatedAt, null);
   assert.equal((await request('a', '/tasks')).data.length, 1);
   const taskPath = `/tasks/${task._id}`;
   const invalidArchive = await request('a', taskPath, 'PATCH', { archived: 'yes' });
@@ -354,19 +364,48 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     404,
   );
   assert.equal((await request('b', `/tasks/${task._id}`, 'DELETE')).status, 404);
+  const libraryPath = `${taskPath}/prompt-records`;
+  const publishedMirrorRecord = await request('a', libraryPath, 'POST', {
+    briefing: 'Prompt and results',
+    tool: 'ChatGPT',
+  });
+  assert.equal(publishedMirrorRecord.status, 201);
+  const publishedAt = publishedMirrorRecord.data.updatedAt ?? publishedMirrorRecord.data.createdAt;
+  assert.ok(Number.isFinite(Date.parse(publishedAt)));
   for (const status of ['in-progress', 'review', 'done']) {
     const moved = await request('a', `/tasks/${task._id}`, 'PATCH', { status });
     assert.equal(moved.data.status, status);
     assert.equal(moved.data.context, 'Prompt and results');
-    assert.equal(moved.data.contextUpdatedAt, task.contextUpdatedAt);
+    assert.equal(moved.data.contextTool, 'ChatGPT');
+    assert.equal(moved.data.contextUpdatedAt, publishedAt);
   }
-  const updated = await request('a', `/tasks/${task._id}`, 'PATCH', {
-    title: 'Updated',
-    context: 'Next prompt',
-  });
+  const forgedMirror = {
+    context: 'Forged prompt',
+    contextTool: '__proto__',
+    contextUpdatedAt: null,
+  };
+  const mirrorOnly = await request('a', taskPath, 'PATCH', forgedMirror);
+  assert.equal(mirrorOnly.status, 400);
+  assert.equal(mirrorOnly.data.error, 'No editable task fields supplied.');
+  const updated = await request('a', taskPath, 'PATCH', { title: 'Updated', ...forgedMirror });
+  assert.equal(updated.status, 200);
   assert.equal(updated.data.title, 'Updated');
-  assert.equal(updated.data.context, 'Next prompt');
-  assert.ok(new Date(updated.data.contextUpdatedAt) >= new Date(task.contextUpdatedAt));
+  assert.equal(updated.data.context, 'Prompt and results');
+  assert.equal(updated.data.contextTool, 'ChatGPT');
+  assert.equal(updated.data.contextUpdatedAt, publishedAt);
+  const recordPath = `${libraryPath}/${publishedMirrorRecord.data.id}`;
+  assert.equal(
+    (await request('a', recordPath, 'PATCH', { briefing: 'Next prompt', tool: 'Gemini' })).status,
+    200,
+  );
+  const [afterLibraryEdit] = (await request('a', '/tasks')).data;
+  assert.equal(afterLibraryEdit.context, 'Next prompt');
+  assert.equal(afterLibraryEdit.contextTool, 'Gemini');
+  assert.equal((await request('a', recordPath, 'DELETE')).status, 204);
+  const [afterLibraryDelete] = (await request('a', '/tasks')).data;
+  assert.equal(afterLibraryDelete.context, '');
+  assert.equal(afterLibraryDelete.contextTool, null);
+  assert.equal(afterLibraryDelete.contextUpdatedAt, null);
   assert.equal((await request('a', '/tasks/not-an-id', 'DELETE')).status, 400);
   assert.equal((await request('a', '/deliverables')).data.length, 4);
   const links = [{ title: 'Demo build', url: 'https://example.com' }];
@@ -971,6 +1010,70 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   );
 
   await t.test(
+    'task assignee choices require task visibility and expose only eligible names and emails',
+    async () => {
+      const path = '/task-assignees';
+      assert.equal((await request(alpha, path, 'GET', undefined, false)).status, 401);
+      assert.equal((await request(outside, path)).status, 403);
+      const choices = await request(alpha, path, 'GET', undefined, 'observer-test');
+      assert.equal(choices.status, 200);
+      assert.deepEqual(
+        choices.data,
+        [member, otherMember, authorMember].map(({ email, name }) => ({ email, name })),
+      );
+      const priorRole = observerMember.role;
+      observerMember.role = '';
+      try {
+        assert.equal((await request(alpha, path, 'GET', undefined, 'observer-test')).status, 403);
+      } finally {
+        observerMember.role = priorRole;
+      }
+    },
+  );
+
+  await t.test(
+    'task creation and updates reject Observer assignments and allow recovery of existing assignments',
+    async () => {
+      const message = 'The assignee must have permission to work on project tasks.';
+      const rejectedCreate = await request(alpha, '/tasks', 'POST', {
+        title: 'Observer cannot be assigned',
+        assigneeUserId: observerMember.email,
+      });
+      assert.equal(rejectedCreate.status, 400);
+      assert.equal(rejectedCreate.data.error, message);
+
+      const legacy = await kanbanModels.Task.create({
+        projectId: alpha,
+        title: 'Legacy Observer assignment',
+        assigneeUserId: observerMember.email,
+      });
+      const path = `/tasks/${legacy._id}`;
+      const edited = await request(alpha, path, 'PATCH', { title: 'Editable by owner' });
+      assert.equal(edited.status, 200);
+      assert.equal(edited.data.assigneeUserId, observerMember.email);
+      const reassigned = await request(alpha, path, 'PATCH', {
+        assigneeUserId: authorMember.email,
+      });
+      assert.equal(reassigned.status, 200);
+      const rejectedUpdate = await request(alpha, path, 'PATCH', {
+        assigneeUserId: observerMember.userId,
+      });
+      assert.equal(rejectedUpdate.status, 400);
+      assert.equal(rejectedUpdate.data.error, message);
+      const unassigned = await request(
+        alpha,
+        path,
+        'PATCH',
+        { assigneeUserId: null },
+        'author-test',
+      );
+      assert.equal(unassigned.status, 200);
+      assert.equal(unassigned.data.assigneeUserId, null);
+      assert.equal((await request(alpha, path, 'DELETE')).status, 204);
+    },
+  );
+
+  await t.test(
     'Kanban assignment follows task ownership and keeps assignees stored as email',
     async () => {
       const contributor = 'author-test';
@@ -1110,6 +1213,37 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
 
   const promptRecordsPath = `/tasks/${first._id}/prompt-records`;
   const currentBriefingPath = `/tasks/${first._id}/current-briefing`;
+  await t.test('only current briefing editors can publish Library records', async () => {
+    const contributor = 'author-test';
+    const fields = { briefing: 'Ready to publish.' };
+    const before = await request(alpha, promptRecordsPath, 'GET', undefined, contributor);
+    assert.equal(before.data.canCreate, false);
+    assert.equal(
+      (await request(alpha, promptRecordsPath, 'POST', fields, contributor)).status,
+      403,
+    );
+    assert.equal(
+      (await request(alpha, `/tasks/${first._id}`, 'PATCH', { assigneeUserId: authorMember.email }))
+        .status,
+      200,
+    );
+    const after = await request(alpha, promptRecordsPath, 'GET', undefined, contributor);
+    assert.equal(after.data.canCreate, true);
+    const published = await request(alpha, promptRecordsPath, 'POST', fields, contributor);
+    assert.equal(published.status, 201);
+    assert.equal(
+      (
+        await request(
+          alpha,
+          `${promptRecordsPath}/${published.data.id}`,
+          'DELETE',
+          undefined,
+          contributor,
+        )
+      ).status,
+      204,
+    );
+  });
   const observerRecords = await request(
     alpha,
     promptRecordsPath,
@@ -1232,9 +1366,20 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
         (await request(alpha, `${taskPath}/current-briefing`, 'PUT', body, 'author-test')).status,
         204,
       );
-      const { data } = await request(alpha, `${taskPath}/prompt-records`);
+      const { data } = await request(
+        alpha,
+        `${taskPath}/prompt-records`,
+        'GET',
+        undefined,
+        'author-test',
+      );
       assert.equal(data.currentBriefing.briefing, fields.briefing);
       assert.deepEqual(data.records, []);
+      assert.equal(data.canCreate, false);
+      assert.equal(
+        (await request(alpha, `${taskPath}/prompt-records`, 'POST', fields, 'author-test')).status,
+        403,
+      );
       assert.equal((await request(alpha, taskPath, 'DELETE')).status, 204);
     },
   );
@@ -1345,6 +1490,37 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     authorList.data.records.map(({ id }) => id),
     [firstPromptRecord.data.id],
   );
+  await t.test(
+    'a downgraded author loses Library write access and the owner retains it',
+    async () => {
+      const contributor = 'author-test';
+      const priorRole = authorMember.role;
+      authorMember.role = 'observer';
+      try {
+        const records = await request(alpha, promptRecordsPath, 'GET', undefined, contributor);
+        assert.equal(records.data.canCreate, false);
+        assert.equal(records.data.records[0].mine, true);
+        assert.equal(records.data.records[0].canEdit, false);
+        assert.equal(
+          (await request(alpha, firstPromptRecordPath, 'PATCH', { note: 'Blocked' }, contributor))
+            .status,
+          404,
+        );
+        assert.equal(
+          (await request(alpha, firstPromptRecordPath, 'DELETE', undefined, contributor)).status,
+          404,
+        );
+        const ownerEdit = await request(alpha, firstPromptRecordPath, 'PATCH', {
+          note: 'Owner edit',
+        });
+        assert.equal(ownerEdit.status, 200);
+        assert.equal(ownerEdit.data.mine, false);
+        assert.equal(ownerEdit.data.canEdit, true);
+      } finally {
+        authorMember.role = priorRole;
+      }
+    },
+  );
   assert.equal(
     (await request(alpha, firstPromptRecordPath, 'DELETE', undefined, 'author-test')).status,
     204,
@@ -1421,14 +1597,43 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
       .status,
     204,
   );
-  assert.equal((await request(alpha, `/tasks/${first._id}`, 'DELETE')).status, 204);
-  const remainingPromptRecords = await kanbanModels.TaskPromptRecord.find({
-    projectId: alpha,
-    taskId: first._id,
-  })
-    .sort({ createdAt: -1, _id: -1 })
-    .lean();
-  assert.deepEqual(remainingPromptRecords, []);
+  await t.test('deleting a task deletes its comments and prompt records', async () => {
+    const scope = { projectId: alpha, taskId: first._id };
+    const unrelatedComment = await request(alpha, anotherTaskPath, 'POST', {
+      text: 'Keep this comment.',
+    });
+    assert.equal(unrelatedComment.status, 201);
+    assert.ok((await kanbanModels.TaskComment.find(scope).sort({}).lean()).length > 0);
+    assert.equal((await request(alpha, `/tasks/${first._id}`, 'DELETE')).status, 204);
+    assert.deepEqual(await kanbanModels.TaskPromptRecord.find(scope).sort({}).lean(), []);
+    assert.deepEqual(await kanbanModels.TaskComment.find(scope).sort({}).lean(), []);
+    const remainingComments = await request(alpha, anotherTaskPath);
+    assert.deepEqual(
+      remainingComments.data.comments.map(({ id }) => id),
+      [unrelatedComment.data.id],
+    );
+  });
+
+  await t.test(
+    'database conflicts use a generic message while route conflicts keep their message',
+    async (context) => {
+      context.mock.method(kanbanModels.Task, 'create', async () => {
+        throw Object.assign(new Error('E11000 duplicate key error collection: tasks'), {
+          code: 11000,
+        });
+      });
+      const duplicate = await request(alpha, '/tasks', 'POST', { title: 'Conflict' });
+      assert.equal(duplicate.status, 409);
+      assert.equal(duplicate.data.error, 'Data changed while saving. Reload and try again.');
+
+      context.mock.method(kanbanModels.Task, 'findOneAndUpdate', async () => null);
+      const conflict = await request(alpha, `/tasks/${emailCase._id}`, 'PATCH', {
+        archived: false,
+      });
+      assert.equal(conflict.status, 409);
+      assert.equal(conflict.data.error, 'Task archive status changed. Reload and try again.');
+    },
+  );
 
   ready = false;
   assert.equal((await request('a', '/tasks')).status, 503);

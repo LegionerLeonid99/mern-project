@@ -81,6 +81,7 @@ function ProjectKanban({
 }) {
   const [prefs] = usePreferences();
   const [board, setBoard] = useState(null);
+  const [eligibleAssignees, setEligibleAssignees] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -205,6 +206,15 @@ function ProjectKanban({
   useEffect(() => {
     active.current = true;
     const controller = new AbortController();
+
+    api.loadTaskAssignees(projectId, controller.signal).then(
+      (assignees) => {
+        if (!controller.signal.aborted) setEligibleAssignees(assignees);
+      },
+      () => {
+        if (!controller.signal.aborted) setEligibleAssignees([]);
+      },
+    );
 
     api
       .loadBoard(projectId, controller.signal)
@@ -789,6 +799,7 @@ function ProjectKanban({
               projectId={projectId}
               tasks={visibleTasks}
               members={members}
+              eligibleAssignees={eligibleAssignees}
               now={now}
               onEdit={edit}
               onMove={moveTask}
@@ -849,6 +860,7 @@ function ProjectKanban({
           initialDueDate={editing.dueDate}
           stages={STAGES}
           team={members}
+          eligibleAssignees={eligibleAssignees}
           onSave={saveTask}
           confirmReassignment={confirmReassignment}
           onDelete={deleteTask}
@@ -859,6 +871,7 @@ function ProjectKanban({
             }
           }}
           canEditContent={canEditModalContent}
+          canPublishForAssignee={(assigneeUserId) => canEditTask({ assigneeUserId })}
           canAssign={canAssignModalTask}
           canDelete={canDeleteTask(editing.task)}
           canSave={canEditModalContent || Boolean(editing.task && canAssignModalTask)}

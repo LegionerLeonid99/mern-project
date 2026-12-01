@@ -1,5 +1,5 @@
 // Project task operations, assignment, and task activity.
-const { requirePermission } = require('../../middleware/projectPermissions');
+const { hasPermission, requirePermission } = require('../../middleware/projectPermissions');
 const { STAGE_LABELS, taskFields, promptRecordFields } = require('../validation');
 const { issueInitialBriefingGrant } = require('../initialBriefingGrant');
 const { canReassignTask } = require('../taskAssignment');
@@ -12,7 +12,37 @@ const {
   REASSIGN_DENIED,
 } = require('../routeHelpers');
 
-function registerTasks(router, { Task, TaskPromptRecord, logTaskActivity }) {
+function isEligibleAssignee(member) {
+  return Boolean(member?.email?.trim()) && hasPermission(member.role, 'edit_own_tasks');
+}
+
+function taskAssigneeEmail(project, value) {
+  const email = canonicalAssignee(project, value);
+  if (email === null) return null;
+  if (email === undefined) {
+    throw Object.assign(new Error('The assignee must be a registered member of this project.'), {
+      status: 400,
+    });
+  }
+  const member = project.members.find((item) => item.email?.trim().toLowerCase() === email);
+  if (!isEligibleAssignee(member)) {
+    throw Object.assign(new Error('The assignee must have permission to work on project tasks.'), {
+      status: 400,
+    });
+  }
+  return email;
+}
+
+function registerTasks(router, { Task, TaskComment, TaskPromptRecord, logTaskActivity }) {
+  router.get('/task-assignees', requirePermission('view_tasks'), (req, res) => {
+    res.json(
+      req.project.members.filter(isEligibleAssignee).map(({ email, name }) => ({
+        email: email.trim().toLowerCase(),
+        name: name || email,
+      })),
+    );
+  });
+
   router.get('/tasks', requirePermission('view_tasks'), async (req, res) => {
     // $ne keeps older tasks visible when they have no archived field.
     const query = { projectId: req.params.projectId, archived: { $ne: true } };
@@ -31,20 +61,13 @@ function registerTasks(router, { Task, TaskPromptRecord, logTaskActivity }) {
       return forbidden(res, 'You do not have permission to assign tasks.');
     }
 
-    const assigneeEmail = canonicalAssignee(req.project, fields.assigneeUserId);
-    if (assigneeEmail === undefined) {
-      return res.status(400).json({
-        error: 'The assignee must be a registered member of this project.',
-      });
-    }
-    fields.assigneeUserId = assigneeEmail;
+    fields.assigneeUserId = taskAssigneeEmail(req.project, fields.assigneeUserId);
 
     const now = new Date();
     const task = await Task.create({
       ...fields,
       projectId: req.params.projectId,
       createdDate: now.toISOString().slice(0, 10),
-      contextUpdatedAt: fields.context || fields.contextTool ? now : null,
       ...(fields.archived === true ? { archivedAt: now } : {}),
     });
 
@@ -90,13 +113,7 @@ function registerTasks(router, { Task, TaskPromptRecord, logTaskActivity }) {
       if (!canReassignTask(req.currentMember?.role, previous.assigneeUserId, viewerKeys)) {
         return forbidden(res, REASSIGN_DENIED);
       }
-      const assigneeEmail = canonicalAssignee(req.project, fields.assigneeUserId);
-      if (assigneeEmail === undefined) {
-        return res.status(400).json({
-          error: 'The assignee must be a registered member of this project.',
-        });
-      }
-      fields.assigneeUserId = assigneeEmail;
+      fields.assigneeUserId = taskAssigneeEmail(req.project, fields.assigneeUserId);
     }
 
     const previousAssignee =
@@ -132,10 +149,6 @@ function registerTasks(router, { Task, TaskPromptRecord, logTaskActivity }) {
     // If nothing changed (including repeated archive: true), return the existing task unchanged.
     if (!assignmentChanged && !contentChanged) {
       return res.json(previous);
-    }
-
-    if (Object.hasOwn(changedFields, 'context') || Object.hasOwn(changedFields, 'contextTool')) {
-      changedFields.contextUpdatedAt = new Date();
     }
 
     const updateQuery = { ...baseQuery };
@@ -209,10 +222,11 @@ function registerTasks(router, { Task, TaskPromptRecord, logTaskActivity }) {
       });
     }
 
-    await TaskPromptRecord.deleteMany({
+    const taskScope = {
       projectId: req.params.projectId,
       taskId: req.params.taskId,
-    });
+    };
+    await Promise.all([TaskPromptRecord.deleteMany(taskScope), TaskComment.deleteMany(taskScope)]);
 
     res.status(204).end();
   });

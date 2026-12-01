@@ -105,7 +105,7 @@ function findAssignee(members, assigneeUserId) {
   return findMemberByAssignee(members, assigneeUserId);
 }
 
-function CardAssignee({ task, members, busy, canAssign, onAssign }) {
+function CardAssignee({ task, members, eligibleAssignees, busy, canAssign, onAssign }) {
   const id = useId();
   const trigger = useRef(null);
   const popover = useRef(null);
@@ -205,7 +205,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
         onToggle={(event) => setOpen(event.newState === 'open')}
         className="fixed inset-auto m-0 max-h-[min(14rem,calc(100dvh-1rem))] w-52 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-lg"
       >
-        {[{ email: '', name: 'Unassigned' }, ...members].map((member) => {
+        {[{ email: '', name: 'Unassigned' }, ...eligibleAssignees].map((member) => {
           const value = memberEmail(member);
           const label = member.name;
           return (
@@ -229,6 +229,7 @@ function CardAssignee({ task, members, busy, canAssign, onAssign }) {
 export default function TaskCard({
   task,
   members,
+  eligibleAssignees,
   now,
   onEdit,
   onAssign,
@@ -460,6 +461,7 @@ export default function TaskCard({
         <CardAssignee
           task={task}
           members={members}
+          eligibleAssignees={eligibleAssignees}
           busy={busy}
           canAssign={canAssign}
           onAssign={onAssign}

@@ -95,6 +95,17 @@ export async function loadBoard(projectId, signal) {
   };
 }
 
+export async function loadTaskAssignees(projectId, signal) {
+  const members = await request(projectId, '/task-assignees', { signal });
+  if (
+    !Array.isArray(members) ||
+    members.some((member) => typeof member?.email !== 'string' || typeof member.name !== 'string')
+  ) {
+    throw new Error('The server returned invalid task assignees.');
+  }
+  return members;
+}
+
 export async function createTask(projectId, fields, initialBriefing) {
   return taskFromApi(
     await request(projectId, '/tasks', {

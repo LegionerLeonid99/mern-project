@@ -65,7 +65,7 @@ function createKanbanRouter({
   registerComments(router, { Project, Task, TaskComment });
   registerProjectMembership(router, Project);
   registerPromptRecords(router, { Task, TaskPromptRecord });
-  registerTasks(router, { Task, TaskPromptRecord, logTaskActivity });
+  registerTasks(router, { Task, TaskComment, TaskPromptRecord, logTaskActivity });
   registerDeliverables(router, { Deliverable });
   registerMilestones(router, { Task, Milestone });
 
@@ -80,7 +80,7 @@ function createKanbanRouter({
         status === 500
           ? 'Could not save or load Kanban data. Please try again.'
           : status === 409
-            ? error.message || 'Data changed while saving. Reload and try again.'
+            ? 'Data changed while saving. Reload and try again.'
             : error.message,
     });
   });
