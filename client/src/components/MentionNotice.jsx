@@ -71,6 +71,18 @@ const MENTION_BLUE_BG = "rgba(51,79,215,0.1)";
  * exist yet on the very first measurement) via a MutationObserver on
  * <body>, and falls back to FALLBACK_TOP — just clear of the sticky
  * header — when no such pill is found at all.
+ *
+ * Deliberately `position: absolute`, not `fixed` — this notice is meant
+ * to behave like InvitationsBar itself (scroll away with the rest of the
+ * page once you scroll past it), not hover in place over whatever
+ * content ends up underneath it as the user scrolls. `getBoundingClientRect()`
+ * reports a position relative to the *viewport*, so it's converted to a
+ * position relative to the *document* by adding the current scroll
+ * offset (`window.scrollY`/`scrollX`) before it's used as this fixed-page
+ * `top`/`right`; with no positioned ancestor between this component and
+ * the page root, `position: absolute` is positioned against that same
+ * document, so it scrolls with everything else exactly like a normal
+ * block would.
  */
 export default function MentionNotice() {
   const [unreadCount, setUnreadCount] = useState(0);
@@ -160,7 +172,17 @@ export default function MentionNotice() {
   useEffect(() => {
     const measure = () => {
       const pill = document.querySelector("[data-invitations-pill]");
-      setTopOffset(pill ? pill.getBoundingClientRect().bottom + STACK_GAP : FALLBACK_TOP);
+      // getBoundingClientRect() is viewport-relative; add the current
+      // scroll offset to turn that into a document-relative position —
+      // this notice is `position: absolute` (scrolls with the page), not
+      // `fixed` (stays pinned to the viewport and hovers over whatever
+      // page content ends up underneath it as you scroll — see this
+      // component's doc comment for why that was wrong). The resulting
+      // `top` is a fixed point in the *document*, so it doesn't need
+      // recomputing on scroll — only when the measured pill's position
+      // in the document itself could have changed (resize, DOM changes).
+      const top = pill ? pill.getBoundingClientRect().bottom + window.scrollY + STACK_GAP : FALLBACK_TOP + window.scrollY;
+      setTopOffset(top);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -187,7 +209,7 @@ export default function MentionNotice() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed z-50"
+      className="absolute z-50"
       style={{
         top: topOffset,
         // Matches WelcomeStrip.jsx's own right-side padding
