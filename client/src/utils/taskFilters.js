@@ -7,10 +7,6 @@ export function hasTaskFilters(filters) {
   );
 }
 
-export function isOverdue(task, now = new Date()) {
-  return deadlineState(task, now) === 'overdue';
-}
-
 export function filterTasks(
   tasks,
   { search = '', assignee = '*', project = '*', type = 'all', priority = 'all', overdue = false, due = overdue ? 'overdue' : 'all' },

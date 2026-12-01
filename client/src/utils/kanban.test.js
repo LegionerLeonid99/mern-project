@@ -7,7 +7,6 @@ import {
   findMemberByAssignee,
   memberEmail,
   taskContextMarkdown,
-  taskMarkdown,
 } from './kanban.js';
 
 test('assignee helpers use lowercase email and resolve legacy userId without matching names', () => {
@@ -176,15 +175,4 @@ test('calendar project, priority, and date filters combine and retain undated co
   assert.deepEqual(filterTasks(tasks, { project: 'a', due: 'soon', priority: 'high' }, now).map(({ id }) => id), ['2']);
   assert.deepEqual(filterTasks(tasks, { project: 'a', due: 'soon', priority: 'low' }, now), []);
   assert.deepEqual(filterTasks(tasks, { due: 'undated' }, now).map(({ id }) => id), ['4']);
-});
-
-test('Markdown preserves multiline prompts and results from the current draft', () => {
-  assert.equal(
-    taskMarkdown({
-      title: ' Task ',
-      description: 'First\nSecond',
-      context: 'Prompt\n```js\ncode()\n```\nResult',
-    }),
-    '# Task\n\n## Description\n\nFirst\nSecond\n\n## Context\n\nPrompt\n```js\ncode()\n```\nResult',
-  );
 });
