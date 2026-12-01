@@ -29,9 +29,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const mongoose = require('mongoose');
 
 const User = require('../models/User');
 const Project = require('../models/Project');
+const ProjectPreference = require('../models/ProjectPreference');
 const { Task } = require('../kanban/models');
 
 const {
@@ -103,6 +105,15 @@ const VALID_PICTURE =
 
 async function withServer(t, check, options = {}) {
   loggedActivities.length = 0;
+
+  const origReadyDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  Object.defineProperty(mongoose.connection, 'readyState', {
+    configurable: true,
+    get: () => 1,
+  });
+
+  t.mock.method(ProjectPreference, 'find', () => ({ lean: async () => [] }));
+  t.mock.method(ProjectPreference, 'findOne', () => ({ lean: async () => null }));
 
   const owner = {
     userId: OWNER_ID,
@@ -681,6 +692,11 @@ async function withServer(t, check, options = {}) {
       calls,
     });
   } finally {
+    if (origReadyDescriptor) {
+      Object.defineProperty(mongoose.connection, 'readyState', origReadyDescriptor);
+    } else {
+      delete mongoose.connection.readyState;
+    }
     await new Promise((resolve) => {
       server.close(resolve);
       server.closeAllConnections();

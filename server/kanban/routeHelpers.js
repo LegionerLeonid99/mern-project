@@ -151,6 +151,7 @@ function createTaskActivityLogger(Project) {
 }
 
 module.exports = {
+  actorFromReq,
   assignmentKeys,
   canEditCurrentBriefing,
   canPerform,

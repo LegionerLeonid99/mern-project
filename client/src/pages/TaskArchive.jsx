@@ -11,6 +11,7 @@ import ArchivedTaskCard from '../components/ArchivedTaskCard';
 import ConfirmNameDialog from '../components/ConfirmNameDialog';
 import PromptFilterBar from '../components/PromptFilterBar';
 import { api } from '../api/projects';
+import { notify } from '../utils/toasts.js';
 import { usePreferences } from '../utils/preferences';
 import { SORT_FIELDS, archiveFilterGroups, filterArchivedTasks, sortArchivedTasks } from '../utils/archiveView';
 
@@ -85,6 +86,7 @@ function ArchivePage({ projectId, fallbackName }) {
   const afterChange = async (successMessage) => {
     setData(await api(`/${projectId}/archive`));
     setMessage(successMessage);
+    notify(successMessage);
     window.dispatchEvent(new Event('taskschange'));
     window.dispatchEvent(new Event('projectschange'));
   };
@@ -97,6 +99,7 @@ function ArchivePage({ projectId, fallbackName }) {
       await afterChange(typeof successMessage === 'function' ? successMessage(result) : successMessage);
     } catch (err) {
       setError(err.message);
+      notify(err.message, 'error');
     } finally {
       setBusy(false);
     }

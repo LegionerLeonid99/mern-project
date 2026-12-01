@@ -35,7 +35,7 @@ function ViewIcon({ view }) {
   );
 }
 
-function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children }) {
+function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, allowShortcuts = false, children }) {
   const tabs = useRef([]);
   const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-2.5`;
 
@@ -68,14 +68,24 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
         type="button"
         disabled={busy || view === 'milestones'}
         onClick={onAddTask}
+        aria-keyshortcuts={allowShortcuts ? 'n' : undefined}
+        title={allowShortcuts ? 'Add Task (N)' : undefined}
         className={`${buttonClass} ${filledButtonClass} enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50`}
       >
         <PlusIcon className="size-4 sm:hidden" />
         <span className="sr-only sm:not-sr-only">Add Task</span>
+        {allowShortcuts && (
+          <kbd
+            aria-hidden="true"
+            className="ml-1.5 hidden rounded border border-current/40 px-1 py-0.5 font-mono text-[10px] leading-none lg:inline-block"
+          >
+            N
+          </kbd>
+        )}
       </button>
       <span aria-hidden="true" className="h-6 border-l border-[var(--border-strong)]" />
       <div role="tablist" aria-label="Project views" className="flex flex-wrap items-center gap-2">
-        {VIEWS.map(({ id: key, label }, index) => (
+        {VIEWS.map(({ id: key, label, shortcut }, index) => (
           <button
             key={key}
             ref={(element) => {
@@ -86,6 +96,8 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
             id={`${id}-tab-${key}`}
             aria-controls={`${id}-panel-${key}`}
             aria-selected={view === key}
+            aria-keyshortcuts={allowShortcuts ? shortcut.toLowerCase() : undefined}
+            title={allowShortcuts ? `${label} (${shortcut})` : undefined}
             tabIndex={view === key ? 0 : -1}
             onClick={() => onSelectView(key)}
             onKeyDown={(event) => navigateTabs(event, index)}
@@ -93,6 +105,14 @@ function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, children 
           >
             <ViewIcon view={key} />
             <span className="sr-only sm:not-sr-only">{label}</span>
+            {allowShortcuts && (
+              <kbd
+                aria-hidden="true"
+                className="ml-1.5 hidden rounded border border-current/30 px-1 py-0.5 font-mono text-[10px] leading-none opacity-80 lg:inline-block"
+              >
+                {shortcut}
+              </kbd>
+            )}
           </button>
         ))}
       </div>
@@ -137,11 +157,12 @@ export function KanbanHeading({
   projectName,
   showBreadcrumb,
   currentUserRole,
+  githubRepo = null,
   mobileProjectSwitcher,
 }) {
   return (
     <header className="mb-6 space-y-3">
-      {(showBreadcrumb || currentUserRole) && (
+      {(showBreadcrumb || currentUserRole || githubRepo?.fullName) && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {showBreadcrumb && (
             <nav aria-label="Kanban breadcrumb">
@@ -162,6 +183,16 @@ export function KanbanHeading({
                 </li>
               </ol>
             </nav>
+          )}
+          {githubRepo?.fullName && (
+            <a
+              href={githubRepo.htmlUrl || `https://github.com/${githubRepo.fullName}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            >
+              GitHub · {githubRepo.fullName}
+            </a>
           )}
           {currentUserRole && (
             <div className="ml-auto flex items-center gap-2 text-xs text-[var(--text)]">
@@ -186,7 +217,15 @@ export function KanbanHeading({
   );
 }
 
-function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false }) {
+function ProjectSwitcher({
+  projectId,
+  projects,
+  onSelectProject,
+  onOpenGithubImport,
+  compact = false,
+  triggerRef,
+  allowShortcuts = false,
+}) {
   const [open, setOpen] = useState(false);
   const optionsId = useId();
   const wrapperRef = useRef(null);
@@ -216,13 +255,17 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false
       }}
     >
       <button
-        ref={buttonRef}
+        ref={(node) => {
+          buttonRef.current = node;
+          if (triggerRef) triggerRef.current = node;
+        }}
         type="button"
         aria-expanded={open}
         aria-controls={optionsId}
+        aria-keyshortcuts={allowShortcuts ? 's' : undefined}
         onClick={() => setOpen((value) => !value)}
         aria-label={compact ? 'Switch project' : undefined}
-        title={compact ? 'Switch project' : undefined}
+        title={compact ? 'Switch project' : allowShortcuts ? 'Switch Projects (S)' : undefined}
         className={
           compact
             ? 'kanban-button kanban-button-square rounded-full text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
@@ -275,6 +318,20 @@ function ProjectSwitcher({ projectId, projects, onSelectProject, compact = false
             </button>
           </li>
         ))}
+        {onOpenGithubImport && (
+          <li className="mt-1 border-t border-[var(--border)] pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onOpenGithubImport();
+              }}
+              className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-semibold text-[var(--accent)] hover:bg-[var(--social-bg)]"
+            >
+              + Import GitHub Issues…
+            </button>
+          </li>
+        )}
       </ul>
     </div>
   );

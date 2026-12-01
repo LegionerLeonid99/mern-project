@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
+import ImportGithubModal from '../components/ImportGithubModal.jsx';
 import NewUserSetupCard from '../components/NewUserSetupCard.jsx';
 import KanbanPage from './KanbanPage.jsx';
 import { KanbanHeading } from '../components/kanban/KanbanProjectHeader.jsx';
@@ -52,6 +53,7 @@ export default function KanbanDemo() {
   const [projects, setProjects] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState(readStoredProjectId);
+  const [showGithubImport, setShowGithubImport] = useState(false);
   const [error, setError] = useState('');
 
   const loadProjects = useCallback(async (signal) => {
@@ -156,7 +158,7 @@ export default function KanbanDemo() {
     return (
       <section className="prototype-kanban kanban-project-page" aria-label="Kanban Board">
         <KanbanHeading showBreadcrumb />
-        <p role="alert" className="my-3 text-sm text-red-500">
+        <p role="alert" className="my-3 text-sm text-[var(--danger)]">
           {error}
         </p>
         <button
@@ -205,15 +207,30 @@ export default function KanbanDemo() {
     }));
 
   return (
-    <KanbanPage
-      projectId={activeProjectId}
-      projectName={activeProjectName}
-      members={projectMembers}
-      projects={projects}
-      onSelectProject={handleSelectProject}
-      permissions={permissions}
-      currentUserRole={currentUserRole}
-      showBreadcrumb
-    />
+    <>
+      <KanbanPage
+        projectId={activeProjectId}
+        projectName={activeProjectName}
+        members={projectMembers}
+        projects={projects}
+        onSelectProject={handleSelectProject}
+        permissions={permissions}
+        currentUserRole={currentUserRole}
+        githubRepo={activeDbProject.githubRepo || null}
+        onOpenGithubImport={() => setShowGithubImport(true)}
+        showBreadcrumb
+      />
+      {showGithubImport && (
+        <ImportGithubModal
+          onImported={({ project }) => {
+            setProjects((current) => [...current.filter((item) => item.id !== project.id), project]);
+            writeActiveProject(project);
+            setSelectedId(project.id);
+            setShowGithubImport(false);
+          }}
+          onClose={() => setShowGithubImport(false)}
+        />
+      )}
+    </>
   );
 }

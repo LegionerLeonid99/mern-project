@@ -1,3 +1,7 @@
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { openShortcutsModal } from "../utils/shortcuts";
+import { VicePagerControl } from "./ViceModeEffects";
+
 // Utility footer: Attio-style hairline + secondary surface (var(--code-bg)).
 // Navigation lives exclusively in Menu.jsx; footer stays minimal at the bottom.
 const iconProps = {
@@ -17,19 +21,54 @@ const linkClass =
     "flex min-h-9 items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] font-[450] text-[var(--text)] transition-colors hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
 
 function Footer() {
+    const [prefs] = usePreferences();
+    const isViceMode = resolveEffectiveTheme(prefs.theme) === "vice";
     const backToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
     return (
-        <footer className="shrink-0 border-t border-[var(--border)] bg-[var(--code-bg)] text-left">
+        <footer className="kardex-shell-footer shrink-0 border-t border-[var(--border)] bg-[var(--code-bg)] text-left">
             {/* Refined for mobile: a single compact row (stacked rows took ~3 lines).
                 Action labels collapse to icon-only buttons below sm; the links/buttons
                 keep min-h-9 (>=36px) tap targets and aria-labels for icon-only mode. */}
             <div className="flex items-center justify-between gap-2 px-4 py-2 sm:gap-3 sm:px-6 sm:py-3 md:px-8">
-                <p className="text-[13px] tabular-nums text-[var(--text)]">
-                    © 2026 KARDEX
-                </p>
+                <div className="flex items-center gap-2.5">
+                    <p className="text-[13px] tabular-nums text-[var(--text)]">
+                        © 2026 KARDEX
+                    </p>
+                    {isViceMode && (
+                        <span className="hidden rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase text-[var(--accent-bright)] sm:inline-block">
+                            LEONIDA // VICE MODE
+                        </span>
+                    )}
+                </div>
 
                 <div className="flex items-center gap-1">
+                    {isViceMode && <VicePagerControl />}
+
+                    <button
+                        type="button"
+                        onClick={openShortcutsModal}
+                        className={linkClass}
+                        aria-haspopup="dialog"
+                        aria-label="Open keyboard shortcuts"
+                        aria-keyshortcuts={prefs.allowShortcuts ? "?" : undefined}
+                        title={prefs.allowShortcuts ? "Keyboard shortcuts (?)" : "Keyboard shortcuts"}
+                    >
+                        <svg {...iconProps} aria-hidden="true">
+                            <rect x="2" y="5" width="20" height="14" rx="2" />
+                            <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6" />
+                        </svg>
+                        <span className="hidden sm:inline">Shortcuts</span>
+                        {prefs.allowShortcuts && (
+                            <kbd
+                                aria-hidden="true"
+                                className="hidden rounded border border-[var(--border-strong)] bg-[var(--bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)] md:inline-block"
+                            >
+                                ?
+                            </kbd>
+                        )}
+                    </button>
+
                     <a
                         className={linkClass}
                         href={REPO_URL}

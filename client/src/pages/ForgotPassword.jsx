@@ -20,7 +20,8 @@
 import { useEffect, useRef, useState } from "react";
 import { forgotPassword, getSession } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Shared Tailwind class string for form inputs.
@@ -66,6 +67,8 @@ function ForgotPassword() {
   const [busy, setBusy] = useState(false);
   // Status message for errors or progress; announced to screen readers via aria-live.
   const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const emailInputRef = useRef(null);
   // UI state machine: null = email form; { email, token } = "link ready" panel.
   // token is the raw single-use reset token returned by the server (only for known emails).
   const [sent, setSent] = useState(null);
@@ -94,16 +97,30 @@ function ForgotPassword() {
    */
   const submit = async (e) => {
     e.preventDefault();
-    setBusy(true);
-    setStatus("Preparing your reset link…");
-    try {
-      const data = await forgotPassword(email);
-      // Server returns { sent: true, resetToken?: string }.
-      // resetToken is only present when the email matches an existing account.
-      setSent({ email: email.trim().toLowerCase(), token: data.resetToken || null });
+    const trimmed = email.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setStatus("");
-    } catch (error) {
-      setStatus(error.message || "Could not start the reset. Please try again.");
+      setError("Please enter a valid email address.");
+      emailInputRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setStatus("Sending reset email…");
+    try {
+      const data = await forgotPassword(trimmed);
+      // Server returns { sent: true, emailSent, devFallback, resetToken? }.
+      // Only show the on-screen fallback link in local dev when SMTP is not configured.
+      setSent({
+        email: trimmed.toLowerCase(),
+        token: data.devFallback && data.resetToken ? data.resetToken : null,
+        emailSent: Boolean(data.emailSent),
+      });
+      setStatus("");
+    } catch (err) {
+      setStatus("");
+      setError(err.message || "Could not start the reset. Please try again.");
+      emailInputRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -151,16 +168,20 @@ function ForgotPassword() {
           href={getSession()?.token ? "#home" : "#login"}
           className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-          <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+          <img
+            src={theme === "vice" ? kardexViceLogo : kardexLogo}
+            alt=""
+            className="h-6 w-6 shrink-0 rounded-sm object-cover"
+          />
+          <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
         </a>
         <button
           type="button"
-          onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+          aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          {theme === "dark" ? (
+          {isDarkLikeTheme(theme) ? (
             <svg {...iconProps} aria-hidden="true">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -176,16 +197,15 @@ function ForgotPassword() {
       {/* Card container using theme tokens for light/dark support */}
       <div className="w-full rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]">
           <h1 className="text-2xl font-semibold text-[var(--text-h)]">
-            {sent ? "Reset link ready" : "Forgot your password?"}
+            {sent ? "Check your inbox" : "Forgot your password?"}
           </h1>
 
           {/* --- EMAIL FORM (sent === null) --- */}
           {!sent ? (
             <>
               <p className="mt-2 text-sm text-[var(--text)]">
-                Enter the email your account was created with. Because this project
-                has no email service yet, the reset link is generated on screen —
-                it stays valid for one hour and works once.
+                Enter the email your account was created with and we will send
+                a single-use password reset link valid for one hour.
               </p>
               <form className="mt-5 flex flex-col gap-4" onSubmit={submit} noValidate>
                 <div>
@@ -194,14 +214,25 @@ function ForgotPassword() {
                   </label>
                   <input
                     id="forgot-email"
+                    ref={emailInputRef}
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError("");
+                    }}
                     placeholder="you@example.com"
                     autoComplete="email"
                     required
+                    aria-invalid={error ? "true" : undefined}
+                    aria-describedby={error ? "forgot-email-error" : undefined}
                     className={inputClass}
                   />
+                  {error && (
+                    <p id="forgot-email-error" role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">
+                      {error}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col gap-2">
                   <button
@@ -209,7 +240,7 @@ function ForgotPassword() {
                     disabled={busy}
                     className="min-h-10 rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-wait disabled:opacity-60"
                   >
-                    {busy ? "Preparing…" : "Create reset link"}
+                    {busy ? "Sending…" : "Send reset email"}
                   </button>
                   <a
                     href="#login"
@@ -225,8 +256,8 @@ function ForgotPassword() {
             <>
               <p className="mt-2 text-sm text-[var(--text)]">
                 {sent.token
-                  ? `A new reset link was generated for ${sent.email}. The old link no longer works.`
-                  : `If ${sent.email} has an account, its reset link is ready. If nothing appeared, double-check the address.`}
+                  ? `Local Dev Inbox captured the email for ${sent.email}, and your dev reset link is shown below.`
+                  : `If ${sent.email} has an account, we sent a password reset link. Check your inbox (and spam folder).`}
               </p>
 
               {sent.token && (
@@ -259,7 +290,7 @@ function ForgotPassword() {
 
               <button
                 type="button"
-                onClick={() => { setSent(null); setCopied(false); setStatus(""); }}
+                onClick={() => { setSent(null); setCopied(false); setStatus(""); setError(""); }}
                 className="mt-4 inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
                 Use a different email
@@ -267,6 +298,14 @@ function ForgotPassword() {
             </>
           )}
 
+          {error && sent && (
+            <p
+              role="alert"
+              className="mt-4 text-sm font-medium text-[var(--danger)]"
+            >
+              {error}
+            </p>
+          )}
           {/* Status line — role="status" + aria-live="polite" for screen readers */}
           <p
             role="status"

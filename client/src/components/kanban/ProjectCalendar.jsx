@@ -160,9 +160,9 @@ function ProjectCalendar({
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="w-full md:w-auto">
-          <h3 id={headingId} className="text-base font-semibold" aria-live="polite">
+          <h2 id={headingId} className="!m-0 !text-base !font-semibold !tracking-normal" aria-live="polite">
             {monthLabel}
-          </h3>
+          </h2>
           <button
             type="button"
             aria-haspopup="dialog"
@@ -247,9 +247,9 @@ function ProjectCalendar({
                   key={dateKey}
                   className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3"
                 >
-                  <h4 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
+                  <h3 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
                     <time dateTime={dateKey}>{DATE_LABEL.format(date)}</time>
-                  </h4>
+                  </h3>
                   <ul className="mt-3 space-y-2">
                     {dayTasks.map((task) => (
                       <li key={task.id}>

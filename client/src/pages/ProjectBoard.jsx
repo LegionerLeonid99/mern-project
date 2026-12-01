@@ -64,6 +64,7 @@ export default function ProjectBoard({ project, onBack }) {
         members={toBoardMembers(project.members)}
         permissions={permissions}
         currentUserRole={currentUserRole}
+        githubRepo={project.githubRepo || null}
       />
     </div>
   );

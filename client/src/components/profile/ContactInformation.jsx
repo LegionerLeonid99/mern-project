@@ -5,6 +5,7 @@
 function ContactInformation({
   email,
   newEmail,
+  errors = {},
   onEmailChange,
   currentPassword,
   onPasswordChange,
@@ -26,10 +27,11 @@ function ContactInformation({
             id="myprofile-current-email"
             type="email"
             value={email || ''}
+            aria-describedby="myprofile-current-email-help"
             readOnly
           />
 
-          <p className="myprofile-help">
+          <p id="myprofile-current-email-help" className="myprofile-help">
             Your current account email address.
           </p>
         </div>
@@ -49,11 +51,18 @@ function ContactInformation({
             placeholder="Enter a new email address"
             autoComplete="email"
             maxLength={254}
+            aria-invalid={errors.newEmail ? 'true' : undefined}
+            aria-describedby={errors.newEmail ? 'myprofile-new-email-error myprofile-new-email-help' : 'myprofile-new-email-help'}
           />
 
-          <p className="myprofile-help">
+          <p id="myprofile-new-email-help" className="myprofile-help">
             Leave empty if you do not wish to change your email.
           </p>
+          {errors.newEmail && (
+            <p id="myprofile-new-email-error" role="alert" className="mt-1 text-xs font-medium text-[var(--danger)]">
+              {errors.newEmail}
+            </p>
+          )}
         </div>
 
         {/* The password is only needed when changing the email. */}
@@ -72,11 +81,19 @@ function ContactInformation({
               }
               placeholder="Enter your current password"
               autoComplete="current-password"
+              aria-required="true"
+              aria-invalid={errors.currentPassword ? 'true' : undefined}
+              aria-describedby={errors.currentPassword ? 'myprofile-email-password-error myprofile-email-password-help' : 'myprofile-email-password-help'}
             />
 
-            <p className="myprofile-help">
+            <p id="myprofile-email-password-help" className="myprofile-help">
               Confirm your password to change your email address.
             </p>
+            {errors.currentPassword && (
+              <p id="myprofile-email-password-error" role="alert" className="mt-1 text-xs font-medium text-[var(--danger)]">
+                {errors.currentPassword}
+              </p>
+            )}
           </div>
         )}
       </div>

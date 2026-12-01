@@ -1,6 +1,6 @@
 /**
  * server/utils/oauth.js
- * Purpose: OAuth 2.0 helpers for Cardiff GitLab (git.cardiff.ac.uk) and GitHub.
+ * Purpose: OAuth 2.0 helpers for GitHub.
  * Handles provider config, PKCE-like state tokens, exchange codes, and profile fetching.
  *
  * Where it fits:
@@ -16,7 +16,7 @@
  *   Contributors: c24059454 (1 commit)
  */
 // server/utils/oauth.js
-// OAuth 2.0 helpers for Cardiff GitLab (git.cardiff.ac.uk) and GitHub.
+// OAuth 2.0 helpers for GitHub.
 // Uses Node's built-in fetch and short-lived in-memory state/exchange stores.
 // Created by c24059454 on 2026-11-19 (branch Daniil-Sprint2, commit "feat: add OAuth authentication support for GitHub and Cardiff GitLab")
 
@@ -47,10 +47,10 @@ function pruneExpired(map) {
 
 /**
  * Builds the OAuth provider configuration object from environment variables.
- * Supports 'gitlab' (Cardiff GitLab at git.cardiff.ac.uk) and 'github'.
- * Reads CLIENT_URL, SERVER_URL, GITLAB_BASE_URL, GITLAB_CLIENT_ID, GITLAB_CLIENT_SECRET,
- * GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET from process.env with sensible defaults.
- * @param {string} provider - 'gitlab' or 'github'
+ * Supports 'github'.
+ * Reads CLIENT_URL, SERVER_URL, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET from process.env
+ * with sensible defaults.
+ * @param {string} provider - 'github'
  * @returns {Object|null} Config object with URLs, credentials, and metadata; null if unknown provider
  */
 function getOAuthConfig(provider) {
@@ -58,30 +58,6 @@ function getOAuthConfig(provider) {
   const serverUrl = (
     process.env.SERVER_URL || `http://localhost:${process.env.PORT || 5001}`
   ).replace(/\/$/, '');
-
-  if (provider === 'gitlab') {
-    const baseUrl = (process.env.GITLAB_BASE_URL || 'https://git.cardiff.ac.uk').replace(
-      /\/$/,
-      ''
-    );
-    const clientId = (process.env.GITLAB_CLIENT_ID || '').trim();
-    const clientSecret = (process.env.GITLAB_CLIENT_SECRET || '').trim();
-    return {
-      provider: 'gitlab',
-      baseUrl,
-      clientId,
-      clientSecret,
-      clientUrl,
-      serverUrl,
-      redirectUri: `${serverUrl}/api/auth/gitlab/callback`,
-      authorizeUrl: `${baseUrl}/oauth/authorize`,
-      tokenUrl: `${baseUrl}/oauth/token`,
-      userUrl: `${baseUrl}/api/v4/user`,
-      scope: 'read_user',
-      label: baseUrl.includes('git.cardiff.ac.uk') ? 'Cardiff GitLab' : 'GitLab',
-      configured: Boolean(clientId && clientSecret),
-    };
-  }
 
   if (provider === 'github') {
     const clientId = (process.env.GITHUB_CLIENT_ID || '').trim();
@@ -98,7 +74,7 @@ function getOAuthConfig(provider) {
       tokenUrl: 'https://github.com/login/oauth/access_token',
       userUrl: 'https://api.github.com/user',
       emailsUrl: 'https://api.github.com/user/emails',
-      scope: 'read:user user:email',
+      scope: (process.env.GITHUB_OAUTH_SCOPE || '').trim() || 'read:user user:email',
       label: 'GitHub',
       configured: Boolean(clientId && clientSecret),
     };
@@ -237,6 +213,87 @@ function normalizeOAuthName(rawName, email) {
 }
 
 /**
+ * Normalizes an OAuth provider's username/login into a valid User.handle (max 40 chars, [A-Za-z0-9_.-]).
+ * @param {string} rawHandle - Login/username from provider profile
+ * @returns {string} Normalized handle or empty string
+ */
+function normalizeOAuthHandle(rawHandle) {
+  return String(rawHandle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/[^A-Za-z0-9_.-]/g, '')
+    .slice(0, 40);
+}
+
+/**
+ * Validates and normalizes an HTTPS OAuth avatar URL (max 2048 chars, no credentials).
+ * @param {string} rawUrl - Avatar URL from provider profile
+ * @returns {string} Normalized HTTPS URL or empty string
+ */
+function normalizeOAuthAvatarUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol !== 'https:' ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Normalizes a GitHub login/username into a valid Kardex handle (<= 40 chars, [A-Za-z0-9_.-]).
+ * @param {string} rawHandle - Handle or login from OAuth provider
+ * @returns {string} Sanitized handle or ''
+ */
+function normalizeOAuthHandle(rawHandle) {
+  return String(rawHandle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/[^A-Za-z0-9_.-]/g, '')
+    .slice(0, 40);
+}
+
+/**
+ * Validates and normalizes a GitHub HTTPS avatar URL.
+ * Accepts only https:// URLs without credentials hosted on github.com or *.githubusercontent.com.
+ * @param {string} rawUrl - Avatar URL from OAuth provider
+ * @returns {string} Normalized URL or ''
+ */
+function normalizeOAuthAvatarUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return '';
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return '';
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    return '';
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host !== 'avatars.githubusercontent.com' &&
+    !host.endsWith('.githubusercontent.com') &&
+    host !== 'github.com'
+  ) {
+    return '';
+  }
+  return parsed.toString();
+}
+
+/**
  * Safely parses JSON from a fetch Response, returning {} on failure.
  * Prevents crashes from non-JSON error responses (HTML error pages, etc.).
  * @param {Response} response - Fetch Response object
@@ -252,11 +309,9 @@ async function readJsonSafe(response) {
 
 /**
  * Exchanges the authorization code for an access token and fetches the user profile.
- * Handles GitLab (read_user scope) and GitHub (read:user user:email) differently.
- * For GitLab: fetches /api/v4/user, extracts email from email/commit_email/public_email.
  * For GitHub: fetches /user, then /user/emails if profile.email is null; picks primary+verified.
  * Throws on token exchange failure, profile fetch failure, or missing email.
- * @param {string} provider - 'gitlab' or 'github'
+ * @param {string} provider - 'github'
  * @param {Object} config - Provider config from getOAuthConfig()
  * @param {string} code - Authorization code from OAuth callback
  * @param {Function} fetchImpl - Fetch implementation (allows test injection)
@@ -270,9 +325,6 @@ async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
     code: String(code),
     redirect_uri: config.redirectUri,
   });
-  if (provider === 'gitlab') {
-    tokenParams.set('grant_type', 'authorization_code');
-  }
 
   const tokenRes = await fetchImpl(config.tokenUrl, {
     method: 'POST',
@@ -294,37 +346,6 @@ async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
   }
 
   const accessToken = tokenJson.access_token;
-
-  if (provider === 'gitlab') {
-    const userRes = await fetchImpl(config.userUrl, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-        'User-Agent': 'cm6311-group-10',
-      },
-      signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
-    });
-    const profile = await readJsonSafe(userRes);
-    if (!userRes.ok || profile.id == null) {
-      throw new Error(`Could not fetch your profile from ${config.label}.`);
-    }
-    if ((profile.state && profile.state !== 'active') || profile.confirmed_at === null) {
-      throw new Error(`Your ${config.label} account is not active or email-confirmed.`);
-    }
-    const email = String(profile.email || profile.commit_email || profile.public_email || '')
-      .trim()
-      .toLowerCase();
-    if (!email) {
-      throw new Error(
-        `${config.label} did not provide an email address. Ensure your email is visible and the read_user scope is enabled.`
-      );
-    }
-    return {
-      providerId: String(profile.id),
-      name: profile.name || profile.username || '',
-      email,
-    };
-  }
 
   if (provider === 'github') {
     const headers = {
@@ -366,6 +387,9 @@ async function fetchProviderProfile(provider, config, code, fetchImpl = fetch) {
       providerId: String(profile.id),
       name: profile.name || profile.login || '',
       email,
+      username: normalizeOAuthHandle(profile.login || ''),
+      avatarUrl: normalizeOAuthAvatarUrl(profile.avatar_url || ''),
+      accessToken,
     };
   }
 
@@ -381,5 +405,7 @@ module.exports = {
   buildAuthorizeUrl,
   buildClientRedirect,
   normalizeOAuthName,
+  normalizeOAuthHandle,
+  normalizeOAuthAvatarUrl,
   fetchProviderProfile,
 };

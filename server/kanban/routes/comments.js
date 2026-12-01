@@ -3,12 +3,45 @@ const mongoose = require('mongoose');
 const { requireAuth } = require('../../middleware/auth');
 const { hasPermission } = require('../../middleware/projectPermissions');
 const { commentFields } = require('../validation');
+const User = require('../../models/User');
+const emailService = require('../../services/emailService');
 const {
   findProjectMember,
   forbidden,
   isProjectOwner,
   membershipQuery,
 } = require('../routeHelpers');
+
+async function notifyCommentMentions(req, comment) {
+  if (mongoose.connection.readyState !== 1 || !Array.isArray(comment?.mentions) || !comment.mentions.length) {
+    return;
+  }
+  try {
+    const actorEmail = req.user?.email ? req.user.email.trim().toLowerCase() : '';
+    const emails = [
+      ...new Set(
+        comment.mentions
+          .map((m) => String(m?.memberId || '').trim().toLowerCase())
+          .filter((email) => email && email !== actorEmail),
+      ),
+    ];
+    if (!emails.length) return;
+    const users = await User.find({ email: { $in: emails } }).lean();
+    const excerpt = String(comment.text || '').slice(0, 240);
+    await Promise.all(
+      users.map((mentionedUser) =>
+        emailService.sendMentionEmail(mentionedUser, {
+          authorName: req.user?.name || 'A teammate',
+          taskTitle: req.commentTaskTitle || 'a task',
+          projectName: req.commentProjectName || 'your project',
+          excerpt,
+        }),
+      ),
+    );
+  } catch (err) {
+    console.error('Mention email failed:', err.message);
+  }
+}
 
 function registerComments(router, { Project, Task, TaskComment }) {
   // Task comments — scoped to authenticated members of the project (returns 404 to outsiders).
@@ -28,6 +61,8 @@ function registerComments(router, { Project, Task, TaskComment }) {
     req.commentScope = { projectId, taskId };
     req.commentMembers = project.members;
     req.commentMember = member;
+    req.commentProjectName = project.name;
+    req.commentTaskTitle = task.title;
     next();
   }
 
@@ -71,6 +106,7 @@ function registerComments(router, { Project, Task, TaskComment }) {
         authorName: req.user.name,
       });
       res.status(201).json(commentResponse(comment, req));
+      notifyCommentMentions(req, comment);
     });
 
   router

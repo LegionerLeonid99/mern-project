@@ -22,9 +22,20 @@ const taskSchema = new mongoose.Schema(
     priority: { type: String, enum: PRIORITIES, default: null },
     dueDate: { type: String, default: null },
     createdDate: { type: String, required: true },
+    lastDueReminderSentAt: { type: Date, default: null },
+    lastDueReminderDateKey: { type: String, default: null },
     context: { type: String, default: '' },
     contextTool: { type: String, trim: true, maxlength: MAX_TOOL_NAME_LENGTH, default: null },
     contextUpdatedAt: { type: Date, default: null },
+    githubIssue: {
+      type: {
+        _id: false,
+        repo: { type: String, trim: true, default: '' },
+        number: { type: Number, default: null },
+        url: { type: String, trim: true, default: '' },
+      },
+      default: null,
+    },
   },
   { timestamps: true, collection: 'tasks' },
 );
@@ -102,7 +113,7 @@ taskSchema.pre('save', async function assignTaskNumber() {
     const counter = await TaskCounter.findOneAndUpdate(
       { _id: this.projectId, backfill: { $exists: false } },
       { $inc: { lastNumber: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (counter) {
       this.taskNumber = counter.lastNumber;
@@ -197,6 +208,7 @@ taskPromptRecordSchema.index(
 
 module.exports = {
   Task: mongoose.models.KanbanTask || mongoose.model('KanbanTask', taskSchema),
+  TaskCounter,
   TaskComment:
     mongoose.models.KanbanTaskComment || mongoose.model('KanbanTaskComment', taskCommentSchema),
   TaskPromptRecord:

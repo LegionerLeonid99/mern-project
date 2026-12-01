@@ -20,9 +20,11 @@
 // signs the new user straight in.
 
 import { useEffect, useState } from "react";
-import { fetchOAuthProviders, getSession, oauthStartUrl, saveSession, signUp } from "../api/auth";
+import { fetchOAuthProviders, getSession, oauthStartUrl, resendVerification, saveSession, signUp } from "../api/auth";
+import { notify } from "../utils/toasts";
 import kardexLogo from "../assets/kardex-logo.png";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 const iconProps = {
     width: 16,
@@ -37,12 +39,17 @@ const iconProps = {
 
 // Minimum rules that must match server/models/User.js so users get feedback
 // before the request runs. The server still re-checks everything.
-// Validation: fullName ≥2 chars, email format, password ≥8 chars, passwords match.
-function validate({ fullName, email, password, confirmPassword }) {
+// Validation: fullName ≥2 chars, username (handle) 3-20 chars letters/numbers/._-,
+// email format, password ≥8 chars with one capital + one symbol, passwords match.
+function validate({ fullName, handle, email, password, confirmPassword }) {
     const errors = {};
     if (fullName.trim().length < 2) errors.fullName = "Enter your full name (2 characters or more).";
+    // '@' is decoration (server strips it too), so remove it before checking the simple rule.
+    if (!/^[A-Za-z0-9._-]{3,20}$/.test(handle.trim().replace(/^@+/, ""))) errors.handle = "Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email address.";
     if (password.length < 8) errors.password = "Use at least 8 characters.";
+    else if (!/[A-Z]/.test(password)) errors.password = "Include at least one capital letter (A-Z).";
+    else if (!/[^A-Za-z0-9]/.test(password)) errors.password = "Include at least one symbol (such as ! ? or #).";
     if (password !== confirmPassword) errors.confirmPassword = "The two passwords do not match.";
     return errors;
 }
@@ -73,6 +80,7 @@ function Signup() {
     const [prefs, updatePrefs] = usePreferences();
     const theme = resolveEffectiveTheme(prefs.theme);
     const [fullName, setFullName] = useState("");
+    const [handle, setHandle] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -82,6 +90,8 @@ function Signup() {
     const [errors, setErrors] = useState({}); // field-level validation errors
     const [status, setStatus] = useState(readOAuthErrorFromHash); // initial status from OAuth error in hash
     const [providers, setProviders] = useState(null);
+    const [verificationPending, setVerificationPending] = useState(null);
+    const [resendBusy, setResendBusy] = useState(false);
 
     // Clear OAuth error from hash on mount so it doesn't persist on refresh.
     // Runs once on component mount (empty dependency array).
@@ -98,7 +108,7 @@ function Signup() {
         const controller = new AbortController();
         fetchOAuthProviders({ signal: controller.signal })
             .then((data) => setProviders(data))
-            .catch(() => {});
+            .catch(() => { });
         return () => controller.abort();
     }, []);
 
@@ -118,7 +128,7 @@ function Signup() {
      */
     const submitSignUp = async (e) => {
         e.preventDefault();
-        const found = validate({ fullName, email, password, confirmPassword });
+        const found = validate({ fullName, handle, email, password, confirmPassword });
         setErrors(found);
         if (Object.keys(found).length > 0) {
             setStatus("Please fix the highlighted fields.");
@@ -127,9 +137,15 @@ function Signup() {
         setBusy(true);
         setStatus("Creating your account…");
         try {
-            const { user, token } = await signUp({ name: fullName.trim(), email: email.trim(), password, remember });
-            saveSession({ user, token }, remember); // tick box decides where the token is kept
-            setStatus(`Welcome, ${user.name}! Opening workspace setup…`);
+            const result = await signUp({ name: fullName.trim(), handle: handle.trim(), email: email.trim(), password, remember });
+            if (result.verificationRequired || !result.token) {
+                setVerificationPending({ email: result.user?.email || email.trim().toLowerCase() });
+                setStatus("Account created! Check your inbox to verify your email address before signing in.");
+                return;
+            }
+            saveSession({ user: result.user, token: result.token }, remember); // tick box decides where the token is kept
+            notify("Account created! Check your email to verify your address.", "info");
+            setStatus(`Welcome, ${result.user.name}! Opening workspace setup…`);
             window.location.assign("#setup");
         } catch (error) {
             setStatus(error.message || "Sign-up failed. Please try again.");
@@ -166,26 +182,32 @@ function Signup() {
                     }}
                     className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
-                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                    <img
+                        src={theme === "vice" ? kardexViceLogo : kardexLogo}
+                        alt=""
+                        className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                    />
+                    <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                 </a>
-                <button
-                    type="button"
-                    onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-                    aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                >
-                    {theme === "dark" ? (
-                        <svg {...iconProps} aria-hidden="true">
-                            <circle cx="12" cy="12" r="4" />
-                            <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
-                        </svg>
-                    ) : (
-                        <svg {...iconProps} aria-hidden="true">
-                            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                        </svg>
-                    )}
-                </button>
+                {theme !== "vice" && (
+                    <button
+                        type="button"
+                        onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+                        aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
+                        {isDarkLikeTheme(theme) ? (
+                            <svg {...iconProps} aria-hidden="true">
+                                <circle cx="12" cy="12" r="4" />
+                                <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                            </svg>
+                        ) : (
+                            <svg {...iconProps} aria-hidden="true">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                            </svg>
+                        )}
+                    </button>
+                )}
             </div>
 
             {/* Greeting block. */}
@@ -197,12 +219,67 @@ function Signup() {
                     Create your account
                 </h1>
                 <p className="mt-1 text-sm text-[var(--accent)]">
-                    Join the KARDEX Kanban workspace in seconds.
+                    Join KARDEX — the Kanban workspace for CM6311 Group 10 — in seconds.
                 </p>
             </div>
 
             {/* ---- Section: Sign-up form card ---- */}
             <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
+                {verificationPending ? (
+                    <div className="space-y-4">
+                        <h2 className="!m-0 text-lg font-semibold text-[var(--text-h)]">Verify your email</h2>
+                        <p className="text-sm text-[var(--text)]">
+                            We sent a verification link to <strong className="text-[var(--text-h)]">{verificationPending.email}</strong>.
+                            Open the link in that email to activate your account, then sign in.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button
+                                type="button"
+                                disabled={resendBusy}
+                                onClick={async () => {
+                                    setResendBusy(true);
+                                    try {
+                                        await resendVerification(verificationPending.email);
+                                        setStatus("Verification email resent. Please check your inbox.");
+                                    } catch (err) {
+                                        setStatus(err.message || "Could not resend verification email.");
+                                    } finally {
+                                        setResendBusy(false);
+                                    }
+                                }}
+                                className="min-h-9 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--text-h)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+                            >
+                                {resendBusy ? "Sending…" : "Resend verification email"}
+                            </button>
+                            <a
+                                href="#login"
+                                className="inline-flex min-h-9 items-center rounded-sm bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--bg)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                Go to sign in
+                            </a>
+                        </div>
+                        {status && (
+                            <p role="status" aria-live="polite" className="text-xs text-[var(--text-h)]">
+                                {status}
+                            </p>
+                        )}
+                    </div>
+                ) : (
+                <>
+                {status && (
+                    busy || status.startsWith("Welcome,") ? (
+                        <p role="status" aria-live="polite" className="mb-3 text-xs font-medium text-[var(--text-h)]">
+                            {status}
+                        </p>
+                    ) : (
+                        <p
+                            role="alert"
+                            className="mb-3 rounded-sm border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--danger)]"
+                        >
+                            {status}
+                        </p>
+                    )
+                )}
                 <form onSubmit={submitSignUp} noValidate className="flex flex-col gap-3.5">
                     {/* Full name field — required, min 2 chars. */}
                     <div>
@@ -214,13 +291,31 @@ function Signup() {
                             type="text"
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
-                            placeholder="e.g. Rhys Meredith"
                             autoComplete="name"
                             aria-invalid={errors.fullName ? "true" : undefined}
                             aria-describedby={errors.fullName ? "signup-name-error" : undefined}
                             className={errors.fullName ? errorInputClass : inputClass}
                         />
                         {fieldError("fullName", "signup-name")}
+                    </div>
+                    {/* Username field — required, unique, 3-20 chars (letters, numbers, . _ -).
+                        Stored in the existing User `handle` field; can also be used to sign in. */}
+                    <div>
+                        <label htmlFor="signup-handle" className="mb-1.5 block text-sm font-medium text-[var(--text-h)]">
+                            Username
+                        </label>
+                        <input
+                            id="signup-handle"
+                            type="text"
+                            value={handle}
+                            onChange={(e) => setHandle(e.target.value)}
+                            autoComplete="username"
+                            maxLength={20}
+                            aria-invalid={errors.handle ? "true" : undefined}
+                            aria-describedby={errors.handle ? "signup-handle-error" : undefined}
+                            className={errors.handle ? errorInputClass : inputClass}
+                        />
+                        {fieldError("handle", "signup-handle")}
                     </div>
                     {/* Email field — required, valid email format. */}
                     <div>
@@ -232,7 +327,6 @@ function Signup() {
                             type="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@cardiff.ac.uk"
                             autoComplete="email"
                             aria-invalid={errors.email ? "true" : undefined}
                             aria-describedby={errors.email ? "signup-email-error" : undefined}
@@ -251,7 +345,6 @@ function Signup() {
                                 type={showPassword ? "text" : "password"}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                placeholder="At least 8 characters"
                                 autoComplete="new-password"
                                 aria-invalid={errors.password ? "true" : undefined}
                                 aria-describedby={errors.password ? "signup-password-error" : undefined}
@@ -294,7 +387,6 @@ function Signup() {
                             type={showPassword ? "text" : "password"}
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
-                            placeholder="Repeat your password"
                             autoComplete="new-password"
                             aria-invalid={errors.confirmPassword ? "true" : undefined}
                             aria-describedby={errors.confirmPassword ? "signup-confirm-error" : undefined}
@@ -340,17 +432,9 @@ function Signup() {
                     <span className="h-px flex-1 bg-[var(--border)]" />
                 </div>
 
-                {/* OAuth provider buttons (GitLab & GitHub). */}
-                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                {/* OAuth provider button (GitHub). */}
+                <div className="mt-3 grid grid-cols-1 gap-2.5">
                     {[
-                        {
-                            id: "gitlab",
-                            defaultLabel: "Cardiff GitLab",
-                            defaultHost: "git.cardiff.ac.uk",
-                            path: (
-                                <path d="m22 13.3-1-3.1-2-6.2a.5.5 0 0 0-.9 0l-2 6.2H7.9l-2-6.2a.5.5 0 0 0-.9 0l-2 6.2-1 3.1a1 1 0 0 0 .4 1.1L12 21l9.6-6.6a1 1 0 0 0 .4-1.1Z" />
-                            ),
-                        },
                         {
                             id: "github",
                             defaultLabel: "GitHub",
@@ -383,22 +467,9 @@ function Signup() {
                         );
                     })}
                 </div>
-
-                <p
-                    role="status"
-                    aria-live="polite"
-                    className="mt-4 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-center text-sm text-[var(--text-h)]"
-                >
-                    {status || "Your email and password are checked against the KARDEX API and saved in MongoDB."}
-                </p>
+                </>
+                )}
             </div>
-
-            {/* Fine print. */}
-            <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
-                Creating an account calls <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/register</code> and
-                stores you in the <code className="!px-1 !py-0.5 !text-xs">users</code> collection of our MongoDB Atlas
-                cluster. Passwords are saved as bcrypt hashes, never as plain text.
-            </p>
         </div>
     );
 }

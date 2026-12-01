@@ -373,14 +373,16 @@ async function request(path, { method = 'GET', body, signal } = {}) {
 // POST /api/auth/register -> { user, token }. The new account stays signed in.
 // `remember` mirrors the Signup tick box so the server can mark the JWT as a
 // 30-day remembered session (survives server restarts) or a per-boot one.
-export async function signUp({ name, email, password, remember = true }) {
+// `handle` is the new account's unique username (validated server-side).
+export async function signUp({ name, handle, email, password, remember = true }) {
   return request('/register', {
     method: 'POST',
-    body: { name, email, password, remember: Boolean(remember), browserId: getBrowserId() },
+    body: { name, handle, email, password, remember: Boolean(remember), browserId: getBrowserId() },
   });
 }
 
 // POST /api/auth/login -> { user, token }
+// `email` accepts an email address or a username (the server branches on "@").
 // `remember` mirrors the "Remember for 30 days" tick box (same tiers as saveSession).
 export async function signIn({ email, password, remember = true }) {
   return request('/login', {
@@ -415,19 +417,60 @@ export async function fetchMe({ signal } = {}) {
   }
 }
 
-// POST /api/auth/forgot-password -> { sent: true, resetToken? }
+// POST /api/auth/forgot-password -> { sent: true, emailSent, devFallback, resetToken? }
 export async function forgotPassword(email) {
   return request('/forgot-password', { method: 'POST', body: { email: email.trim().toLowerCase() } });
 }
 
-// POST /api/auth/reset-password -> { user, token }
+// POST /api/auth/verify-email -> { user, verified: true }
+export async function verifyEmail(token) {
+  return request('/verify-email', {
+    method: 'POST',
+    body: { token: String(token || '').trim() },
+  });
+}
+
+// POST /api/auth/resend-verification -> { sent: true } | { alreadyVerified: true }
+export async function resendVerification(email) {
+  const body = typeof email === 'string' && email.trim() ? { email: email.trim().toLowerCase() } : {};
+  return request('/resend-verification', {
+    method: 'POST',
+    body,
+  });
+}
+
+// Merge updated fields (such as emailVerified) into the active local session without rotating JWT.
+export function updateSessionUser(partialUser) {
+  const session = getSession();
+  if (!session?.token || !session?.user || !partialUser) return null;
+  const updated = { ...session, user: { ...session.user, ...partialUser } };
+  saveSession(updated, isSessionRemembered());
+  return updated.user;
+}
+
+// POST /api/auth/reset-password -> { user, reset: true }. A reset never signs this
+// browser in: the server revokes any active session for the account, and this helper
+// also clears the locally stored session/saved-account entry for that email so the
+// login page must prompt for the new password (no auto-login from a stale token).
 export async function resetPassword(token, password) {
   const data = await request('/reset-password', {
     method: 'POST',
     body: { token, password, browserId: getBrowserId() },
   });
-  // On success the server returns a fresh JWT — persist it like signIn does.
-  saveSession({ user: data.user, token: data.token }, true);
+  // The server returns no token on purpose. Drop any locally stored session for the
+  // account that was just reset so recent-login cards cannot auto-sign the user back
+  // in with a token the server has already revoked.
+  const email = data.user && data.user.email;
+  if (email) {
+    const current = getSession();
+    if (current && current.user && String(current.user.email).toLowerCase() === email.toLowerCase()) {
+      clearSession();
+    }
+    deleteSavedAccountByEmail(email);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sessionchange', { detail: getSession() }));
+    }
+  }
   return data;
 }
 
@@ -435,7 +478,7 @@ export function oauthStartUrl(provider, from = 'login') {
   return `${API_BASE}/api/auth/${encodeURIComponent(provider)}?from=${encodeURIComponent(from)}`;
 }
 
-// GET /api/auth/providers -> { gitlab: {...}, github: {...} }
+// GET /api/auth/providers -> { github: {...} }
 export async function fetchOAuthProviders({ signal } = {}) {
   return request('/providers', { signal });
 }

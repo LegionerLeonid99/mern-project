@@ -37,9 +37,15 @@
   --success: #00ed64;
 }
 
+/* ---- Vice Mode overrides (explicit data-theme) ---- */
+:root[data-theme='vice'] .projects-page {
+  --danger: #ff6b8b;
+  --success: #5ce5b5;
+}
+
 /* ---- Dark theme overrides (system preference, when no explicit data-theme) ---- */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']) .projects-page {
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice']) .projects-page {
     --danger: #ff5f57;
     --success: #00ed64;
   }

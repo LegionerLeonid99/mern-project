@@ -24,13 +24,19 @@ import { useEffect, useId, useState } from "react";
 import {
     getRecentLogins,
     getSavedAccounts,
+    getSession,
     removeRecentLogin,
     removeSavedAccount,
+    resendVerification,
+    updateSessionUser,
     verifyAndSwitchAccount,
 } from "../api/auth";
+import { getEmailPreferences, saveEmailPreferences, saveProfile, sendTestEmail } from "../api/profile";
+import { notify } from "../utils/toasts";
 import { formatDateTime } from "../utils/formatDate";
-import { isMac } from "../utils/platform";
+import { SHORTCUT_GROUPS, openShortcutsModal } from "../utils/shortcuts";
 import { usePreferences, useUserProfile } from "../utils/preferences";
+import CheatTerminal from "../components/CheatTerminal";
 
 // SPRINT 4 - Shared profile picture component.
 import UserAvatar from "../components/UserAvatar";
@@ -81,6 +87,17 @@ const THEME_OPTIONS = [
         previewBorder: "#5c6c75",
     },
 ];
+
+const VICE_THEME_OPTION = {
+    id: "vice",
+    label: "Leonida Sunset",
+    description: "Secret Vice Mode palette with twilight neon surfaces.",
+    previewBg: "linear-gradient(180deg, #4C5FCA 0%, #CC46A0 55%, #FFA948 100%)",
+    previewSidebar: "#1F1F38",
+    previewAccent: "#FF885F",
+    previewBorder: "#F76685",
+    isSecret: true,
+};
 
 /**
  * Contrast & color-vision presets that map to CSS variable overrides in index.css:
@@ -152,22 +169,6 @@ const DENSITY_OPTIONS = [
 ];
 
 /**
- * Static reference table of global keyboard shortcuts displayed in Section 2.
- * The first entry uses platform-aware key notation (⌘K on macOS, Ctrl+K elsewhere) via isMac().
- * Scope indicates where each shortcut is active; the table is visually dimmed when
- * `prefs.allowShortcuts` is false but the rows remain for reference.
- * All shortcuts are registered in App.jsx's useEffect with window.addEventListener('keydown', ...).
- */
-const SHORTCUTS_LIST = [
-    { keys: isMac ? "⌘K" : "Ctrl+K", action: "Open workspace quick search", scope: "Global" },
-    { keys: "N", action: "Create new Kanban task (or open Kanban board)", scope: "Global / Board" },
-    { keys: "1", action: "Navigate to Home Dashboard", scope: "Global" },
-    { keys: "2", action: "Navigate to Projects", scope: "Global" },
-    { keys: "3", action: "Navigate to Kanban Board", scope: "Global" },
-    { keys: "P", action: "Open Preferences", scope: "Global" },
-];
-
-/**
  * Reusable toggle switch row used throughout Preferences for boolean settings.
  * Accessibility: <button role="switch"> with aria-checked, aria-describedby linking
  * to the description paragraph, and an sr-only text label for screen readers.
@@ -178,11 +179,11 @@ const SHORTCUTS_LIST = [
  * @param {boolean} checked - Current on/off state.
  * @param {function} onToggle - Called with the new boolean value when clicked.
  */
-function SwitchRow({ id, label, description, checked, onToggle }) {
+function SwitchRow({ id, label, description, checked, onToggle, disabled = false }) {
     return (
         <div className="flex items-start justify-between gap-4 py-3.5 first:pt-0 last:pb-0">
             <div className="min-w-0 flex-1">
-                <label htmlFor={id} className="block cursor-pointer text-sm font-semibold text-[var(--text-h)]">
+                <label htmlFor={id} className={`block text-sm font-semibold text-[var(--text-h)] ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
                     {label}
                 </label>
                 <p id={`${id}-desc`} className="mt-0.5 text-xs leading-relaxed text-[var(--text)]">
@@ -193,10 +194,11 @@ function SwitchRow({ id, label, description, checked, onToggle }) {
                 id={id}
                 type="button"
                 role="switch"
+                disabled={disabled}
                 aria-checked={checked}
                 aria-describedby={`${id}-desc`}
                 onClick={() => onToggle(!checked)}
-                className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${focusRing} ${
+                className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${focusRing} ${
                     checked
                         ? "border-[var(--accent-border)] bg-[var(--accent)]"
                         : "border-[var(--border-strong)] bg-[var(--bg)]"
@@ -317,6 +319,76 @@ function Preferences() {
     const headingId = useId();
     const landingSelectId = useId();
     const mobileTextSelectId = useId();
+    const reminderWindowSelectId = useId();
+    const digestFreqSelectId = useId();
+
+    const [emailPrefsState, setEmailPrefsState] = useState(() => ({
+        loading: Boolean(getSession()?.token),
+        error: "",
+        saving: false,
+        testing: false,
+        smtpConfigured: false,
+        mailerMode: "local",
+        localInboxUrl: "http://localhost:5001/dev/emails",
+        emailVerified: getSession()?.user?.emailVerified !== false,
+        preferences: {
+            enabled: true,
+            dueTaskReminders: true,
+            dueReminderWindow: "24h",
+            pendingInvitationReminders: true,
+            taskAssigned: true,
+            mentions: true,
+            digestFrequency: "daily",
+        },
+    }));
+    const [resendVerifyBusy, setResendVerifyBusy] = useState(false);
+
+    useEffect(() => {
+        let controller = null;
+        const loadEmailPrefs = async () => {
+            const session = getSession();
+            if (!session?.token) {
+                setEmailPrefsState((prev) => ({ ...prev, loading: false, error: "" }));
+                return;
+            }
+            controller?.abort();
+            controller = new AbortController();
+            setEmailPrefsState((prev) => ({ ...prev, loading: true, error: "" }));
+            try {
+                const data = await getEmailPreferences(controller.signal);
+                setEmailPrefsState((prev) => ({
+                    ...prev,
+                    loading: false,
+                    error: "",
+                    smtpConfigured: Boolean(data?.smtpConfigured),
+                    mailerMode: data?.mailerMode || "local",
+                    localInboxUrl: data?.localInboxUrl || prev.localInboxUrl,
+                    emailVerified: Boolean(data?.emailVerified),
+                    preferences: data?.preferences || prev.preferences,
+                }));
+                const current = getSession();
+                if (
+                    current?.user &&
+                    Boolean(current.user.emailVerified) !== Boolean(data?.emailVerified)
+                ) {
+                    updateSessionUser({ emailVerified: Boolean(data?.emailVerified) });
+                }
+            } catch (err) {
+                if (err?.name === "AbortError") return;
+                setEmailPrefsState((prev) => ({
+                    ...prev,
+                    loading: false,
+                    error: err?.message || "Could not load email notification settings.",
+                }));
+            }
+        };
+        loadEmailPrefs();
+        window.addEventListener("sessionchange", loadEmailPrefs);
+        return () => {
+            controller?.abort();
+            window.removeEventListener("sessionchange", loadEmailPrefs);
+        };
+    }, []);
 
     useEffect(() => {
         const syncSaved = () => {
@@ -345,6 +417,82 @@ function Preferences() {
         };
     }, []);
 
+    const handleEmailPrefUpdate = async (partial, announcement) => {
+        const previousPrefs = emailPrefsState.preferences;
+        setEmailPrefsState((prev) => ({
+            ...prev,
+            saving: true,
+            preferences: { ...prev.preferences, ...partial },
+        }));
+        try {
+            const data = await saveEmailPreferences(partial);
+            setEmailPrefsState((prev) => ({
+                ...prev,
+                saving: false,
+                error: "",
+                smtpConfigured: Boolean(data?.smtpConfigured),
+                mailerMode: data?.mailerMode || prev.mailerMode,
+                localInboxUrl: data?.localInboxUrl || prev.localInboxUrl,
+                emailVerified: Boolean(data?.emailVerified),
+                preferences: data?.preferences || { ...prev.preferences, ...partial },
+            }));
+            setStatusMessage(announcement);
+            notify(announcement, "success");
+        } catch (err) {
+            setEmailPrefsState((prev) => ({
+                ...prev,
+                saving: false,
+                preferences: previousPrefs,
+            }));
+            const msg = err?.message || "Could not save email preferences.";
+            setStatusMessage(msg);
+            notify(msg, "error");
+        }
+    };
+
+    const handleSendTestEmail = async () => {
+        setEmailPrefsState((prev) => ({ ...prev, testing: true }));
+        try {
+            const data = await sendTestEmail();
+            const inboxUrl = data?.localInboxUrl || emailPrefsState.localInboxUrl;
+            const msg = data?.localInbox || data?.mailerMode === "local"
+                ? `Test email captured in Local Dev Inbox (${data.to}) — open ${inboxUrl}.`
+                : data?.devPreview
+                    ? `Test email preview logged for ${data.to}.`
+                    : `Test email sent to ${data?.to || profile.email}.`;
+            setStatusMessage(msg);
+            notify(msg, data?.localInbox || data?.devPreview ? "info" : "success");
+        } catch (err) {
+            const msg = err?.message || "Could not send test email.";
+            setStatusMessage(msg);
+            notify(msg, "error");
+        } finally {
+            setEmailPrefsState((prev) => ({ ...prev, testing: false }));
+        }
+    };
+
+    const handleResendVerification = async () => {
+        setResendVerifyBusy(true);
+        try {
+            const data = await resendVerification();
+            if (data?.alreadyVerified) {
+                setEmailPrefsState((prev) => ({ ...prev, emailVerified: true }));
+                updateSessionUser({ emailVerified: true });
+                notify("Your email address is already verified.", "success");
+            } else {
+                const msg = "Verification email sent. Check your inbox.";
+                setStatusMessage(msg);
+                notify(msg, "info");
+            }
+        } catch (err) {
+            const msg = err?.message || "Could not resend verification email.";
+            setStatusMessage(msg);
+            notify(msg, "error");
+        } finally {
+            setResendVerifyBusy(false);
+        }
+    };
+
     const applyUpdate = (partial, announcement) => {
         // Merge partial preference changes, persist to localStorage, apply CSS variables to <html>,
         // dispatch 'preferenceschange' for cross-tab sync, then show a polite status toast.
@@ -360,8 +508,45 @@ function Preferences() {
 
     const handleProfileSave = (partial) => {
         updateProfile(partial);
+        if (getSession()?.token) {
+            const serverUpdates = {};
+            if (typeof partial.name === "string" && partial.name.trim().length >= 2) {
+                serverUpdates.name = partial.name.trim();
+            }
+            if (typeof partial.handle === "string") {
+                serverUpdates.handle = partial.handle.trim().replace(/^@+/, "");
+            }
+            if (Object.keys(serverUpdates).length > 0) {
+                saveProfile(serverUpdates).catch(() => {});
+            }
+        }
         setStatusMessage("Profile details updated.");
     };
+
+    const handleCheatUnlocked = (result) => {
+        updatePrefs({
+            viceUnlocked: true,
+            viceReward: result?.reward || null,
+            theme: "vice",
+        });
+        window.dispatchEvent(
+            new CustomEvent("vice:cheat-activated", {
+                detail: {
+                    reward: result?.reward || null,
+                    alreadyRedeemed: Boolean(result?.alreadyRedeemed),
+                },
+            })
+        );
+        setStatusMessage(
+            result?.alreadyRedeemed
+                ? "Cheat re-engaged: Leonida Sunset (Vice Mode) is active."
+                : "Cheat activated! Leonida VIP Nightlife Pass unlocked and Vice Mode enabled."
+        );
+    };
+
+    const visibleThemeOptions = prefs.viceUnlocked
+        ? [...THEME_OPTIONS, VICE_THEME_OPTION]
+        : THEME_OPTIONS;
 
     const handleSwitchSaved = async (targetEmail, targetName) => {
         setSwitchingEmail(targetEmail);
@@ -405,7 +590,7 @@ function Preferences() {
                             <li>
                                 <a
                                     href="#home"
-                                    className={`rounded-sm hover:text-[var(--text-h)] hover:underline ${focusRing}`}
+                                    className={`inline-flex min-h-6 items-center rounded-sm px-1 hover:text-[var(--text-h)] hover:underline ${focusRing}`}
                                 >
                                     Workspace
                                 </a>
@@ -485,7 +670,31 @@ function Preferences() {
                             <span className="truncate text-xs text-[var(--text)]">@{profile.handle}</span>
                         </div>
                         {profile.email && (
-                            <p className="truncate text-xs text-[var(--text)]">{profile.email}</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <p className="truncate text-xs text-[var(--text)]">{profile.email}</p>
+                                {getSession()?.token && (
+                                    emailPrefsState.emailVerified ? (
+                                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                                            <span aria-hidden="true">✓</span>
+                                            Verified
+                                        </span>
+                                    ) : (
+                                        <>
+                                            <span className="inline-flex items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-h)]">
+                                                Unverified
+                                            </span>
+                                            <button
+                                                type="button"
+                                                disabled={resendVerifyBusy}
+                                                onClick={handleResendVerification}
+                                                className={`min-h-7 rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)] hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+                                            >
+                                                {resendVerifyBusy ? "Sending…" : "Resend verification"}
+                                            </button>
+                                        </>
+                                    )
+                                )}
+                            </div>
                         )}
                         <p className="text-xs text-[var(--text)]">
                             Last login:{" "}
@@ -657,8 +866,12 @@ function Preferences() {
                 <fieldset className="m-0 border-0 p-0">
                     {/* Radio group: name="pref-theme" ensures single selection; each option is a label wrapping a hidden input + preview swatch */}
                     <legend className="mb-3 text-sm font-semibold text-[var(--text-h)]">Color Mode</legend>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        {THEME_OPTIONS.map((option) => {
+                    <div
+                        className={`grid grid-cols-1 gap-3 ${
+                            prefs.viceUnlocked ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"
+                        }`}
+                    >
+                        {visibleThemeOptions.map((option) => {
                             const selected = prefs.theme === option.id;
                             return (
                                 <label
@@ -703,8 +916,13 @@ function Preferences() {
                                         </div>
                                     </div>
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className="text-sm font-semibold text-[var(--text-h)]">
-                                            {option.label}
+                                        <span className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-h)]">
+                                            <span>{option.label}</span>
+                                            {option.isSecret && (
+                                                <span className="rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[var(--accent)]">
+                                                    Secret
+                                                </span>
+                                            )}
                                         </span>
                                         {selected && (
                                             <span className="rounded-sm bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--bg)]">
@@ -838,20 +1056,36 @@ function Preferences() {
                 aria-labelledby="pref-behaviour-heading"
                 className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
             >
-                <div className="mb-5 border-b border-[var(--border)] pb-4">
-                    <h2 id="pref-behaviour-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
-                        Behaviour &amp; Keyboard Shortcuts
-                    </h2>
-                    <p className="mt-1 text-xs text-[var(--text)]">
-                        Configure keyboard navigation, task deletion safeguards, and your default starting view.
-                    </p>
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
+                    <div>
+                        <h2 id="pref-behaviour-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                            Behaviour &amp; Keyboard Shortcuts
+                        </h2>
+                        <p className="mt-1 text-xs text-[var(--text)]">
+                            Configure keyboard navigation for the workspace, Projects, and Kanban board, plus task deletion safeguards and your default starting view.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={openShortcutsModal}
+                        aria-haspopup="dialog"
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${focusRing}`}
+                    >
+                        <span>Open shortcuts overlay</span>
+                        <kbd
+                            aria-hidden="true"
+                            className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
+                        >
+                            ?
+                        </kbd>
+                    </button>
                 </div>
 
                 <div className="divide-y divide-[var(--border)]">
                     <SwitchRow
                         id="pref-allow-shortcuts"
                         label="Allow keyboard shortcuts"
-                        description="Enable global shortcuts for workspace search, quick route jumping, and creating Kanban tasks. Mobile (< 1024px) behaviour is configured separately in Mobile & Touch Layout below."
+                        description="Enable workspace, Projects, and Kanban board shortcuts (press ? anytime to view the full guide). Mobile (< 1024px) behaviour is configured separately in Mobile & Touch Layout below."
                         checked={prefs.allowShortcuts}
                         onToggle={(val) =>
                             applyUpdate(
@@ -882,32 +1116,43 @@ function Preferences() {
                                         </th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-[var(--border)]">
-                                    {SHORTCUTS_LIST.map((row) => (
-                                        <tr key={row.keys} className={prefs.allowShortcuts ? "" : "opacity-60"}>
-                                            <td className="px-3.5 py-2.5">
-                                                <kbd className="rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-h)]">
-                                                    {row.keys}
-                                                </kbd>
-                                            </td>
-                                            <td className="px-3.5 py-2.5 font-medium text-[var(--text-h)]">
-                                                {row.action}
-                                            </td>
-                                            <td className="px-3.5 py-2.5 text-[var(--text)]">{row.scope}</td>
-                                            <td className="px-3.5 py-2.5 text-right">
-                                                <span
-                                                    className={`inline-block rounded-sm px-2 py-0.5 text-[11px] font-semibold ${
-                                                        prefs.allowShortcuts
-                                                            ? "bg-[var(--accent-bg)] text-[var(--accent)]"
-                                                            : "bg-[var(--social-bg)] text-[var(--text)]"
-                                                    }`}
-                                                >
-                                                    {prefs.allowShortcuts ? "Active" : "Disabled"}
-                                                </span>
-                                            </td>
+                                {SHORTCUT_GROUPS.map((group) => (
+                                    <tbody key={group.id} className="divide-y divide-[var(--border)]">
+                                        <tr className="border-t border-[var(--border)] bg-[var(--code-bg)]/70">
+                                            <th
+                                                colSpan={4}
+                                                scope="colgroup"
+                                                className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-h)]"
+                                            >
+                                                {group.title}
+                                            </th>
                                         </tr>
-                                    ))}
-                                </tbody>
+                                        {group.shortcuts.map((row) => (
+                                            <tr key={row.id} className={prefs.allowShortcuts ? "" : "opacity-60"}>
+                                                <td className="px-3.5 py-2.5">
+                                                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--code-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-h)]">
+                                                        {row.keys}
+                                                    </kbd>
+                                                </td>
+                                                <td className="px-3.5 py-2.5 font-medium text-[var(--text-h)]">
+                                                    {row.action}
+                                                </td>
+                                                <td className="px-3.5 py-2.5 text-[var(--text)]">{row.scope}</td>
+                                                <td className="px-3.5 py-2.5 text-right">
+                                                    <span
+                                                        className={`inline-block rounded-sm px-2 py-0.5 text-[11px] font-semibold ${
+                                                            prefs.allowShortcuts
+                                                                ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+                                                                : "bg-[var(--social-bg)] text-[var(--text)]"
+                                                        }`}
+                                                    >
+                                                        {prefs.allowShortcuts ? "Active" : "Disabled"}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                ))}
                             </table>
                         </div>
                     </div>
@@ -1203,6 +1448,224 @@ function Preferences() {
                     </div>
                 </div>
             </section>
+
+            {/* ---- Section 5: Email Notifications ---- */}
+            <section
+                aria-labelledby="pref-email-heading"
+                className="rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-5 sm:p-6"
+            >
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
+                    <div>
+                        <h2 id="pref-email-heading" className="!m-0 !text-base !font-semibold text-[var(--text-h)]">
+                            Email Notifications
+                        </h2>
+                        <p className="mt-1 text-xs text-[var(--text)]">
+                            Choose which reminders and activity updates KARDEX sends to your inbox. Saved to your account.
+                        </p>
+                    </div>
+                    {getSession()?.token && (
+                        <button
+                            type="button"
+                            disabled={emailPrefsState.testing || emailPrefsState.loading}
+                            onClick={handleSendTestEmail}
+                            className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] disabled:opacity-60 ${focusRing}`}
+                        >
+                            {emailPrefsState.testing ? "Sending test…" : "Send test email"}
+                        </button>
+                    )}
+                </div>
+
+                {!getSession()?.token ? (
+                    <p className="text-xs text-[var(--text)]">
+                        Sign in to configure account email notifications and test inbox delivery.
+                    </p>
+                ) : emailPrefsState.loading ? (
+                    <p role="status" className="text-xs text-[var(--text)]">
+                        Loading email notification preferences…
+                    </p>
+                ) : (
+                    <div className="space-y-4">
+                        {emailPrefsState.error && (
+                            <p
+                                role="alert"
+                                className="rounded-md border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--danger)]"
+                            >
+                                {emailPrefsState.error}
+                            </p>
+                        )}
+
+                        <div className="divide-y divide-[var(--border)]">
+                            <SwitchRow
+                                id="pref-email-enabled"
+                                label="Enable email notifications"
+                                description="Master switch for due-task reminders, pending invitation follow-ups, task assignments, and @mentions. Security emails for password resets and email changes are always sent."
+                                checked={emailPrefsState.preferences.enabled}
+                                disabled={emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { enabled: val },
+                                        val ? "Email notifications enabled." : "Email notifications paused."
+                                    )
+                                }
+                            />
+
+                            <SwitchRow
+                                id="pref-email-due"
+                                label="Due task reminders"
+                                description="Send a reminder digest for open tasks assigned to you that are overdue or approaching their due date."
+                                checked={emailPrefsState.preferences.dueTaskReminders}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { dueTaskReminders: val },
+                                        val ? "Due task reminder emails enabled." : "Due task reminder emails disabled."
+                                    )
+                                }
+                            />
+
+                            <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                                <div className="min-w-0 flex-1">
+                                    <label
+                                        htmlFor={reminderWindowSelectId}
+                                        className="block text-sm font-semibold text-[var(--text-h)]"
+                                    >
+                                        Due reminder lead time
+                                    </label>
+                                    <p className="mt-0.5 text-xs text-[var(--text)]">
+                                        How far ahead of a task&apos;s due date it is included in your reminder digest.
+                                    </p>
+                                </div>
+                                <select
+                                    id={reminderWindowSelectId}
+                                    disabled={!emailPrefsState.preferences.enabled || !emailPrefsState.preferences.dueTaskReminders || emailPrefsState.saving}
+                                    value={emailPrefsState.preferences.dueReminderWindow}
+                                    onChange={(e) =>
+                                        handleEmailPrefUpdate(
+                                            { dueReminderWindow: e.target.value },
+                                            "Due reminder lead time updated."
+                                        )
+                                    }
+                                    className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--text-h)] disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
+                                >
+                                    <option value="24h">24 hours before</option>
+                                    <option value="48h">48 hours before</option>
+                                    <option value="7d">7 days before</option>
+                                </select>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                                <div className="min-w-0 flex-1">
+                                    <label
+                                        htmlFor={digestFreqSelectId}
+                                        className="block text-sm font-semibold text-[var(--text-h)]"
+                                    >
+                                        Reminder digest frequency
+                                    </label>
+                                    <p className="mt-0.5 text-xs text-[var(--text)]">
+                                        Controls how often scheduled due-task digests may be sent.
+                                    </p>
+                                </div>
+                                <select
+                                    id={digestFreqSelectId}
+                                    disabled={!emailPrefsState.preferences.enabled || !emailPrefsState.preferences.dueTaskReminders || emailPrefsState.saving}
+                                    value={emailPrefsState.preferences.digestFrequency}
+                                    onChange={(e) =>
+                                        handleEmailPrefUpdate(
+                                            { digestFrequency: e.target.value },
+                                            "Reminder digest frequency updated."
+                                        )
+                                    }
+                                    className={`min-h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--text-h)] disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
+                                >
+                                    <option value="instant">Instant (as tasks enter window)</option>
+                                    <option value="daily">Daily digest</option>
+                                    <option value="weekly">Weekly digest</option>
+                                    <option value="off">Off</option>
+                                </select>
+                            </div>
+
+                            <SwitchRow
+                                id="pref-email-invites"
+                                label="Pending invitation reminders"
+                                description="Send a gentle follow-up email for project invitations that remain pending after 24 hours."
+                                checked={emailPrefsState.preferences.pendingInvitationReminders}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { pendingInvitationReminders: val },
+                                        val
+                                            ? "Pending invitation reminders enabled."
+                                            : "Pending invitation reminders disabled."
+                                    )
+                                }
+                            />
+
+                            <SwitchRow
+                                id="pref-email-assigned"
+                                label="Task assigned to me"
+                                description="Email me when a teammate assigns a Kanban task to me."
+                                checked={emailPrefsState.preferences.taskAssigned}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { taskAssigned: val },
+                                        val ? "Task assignment emails enabled." : "Task assignment emails disabled."
+                                    )
+                                }
+                            />
+
+                            <SwitchRow
+                                id="pref-email-mentions"
+                                label="@Mentions in task comments"
+                                description="Email me when someone @mentions me in a task comment."
+                                checked={emailPrefsState.preferences.mentions}
+                                disabled={!emailPrefsState.preferences.enabled || emailPrefsState.saving}
+                                onToggle={(val) =>
+                                    handleEmailPrefUpdate(
+                                        { mentions: val },
+                                        val ? "@Mention emails enabled." : "@Mention emails disabled."
+                                    )
+                                }
+                            />
+                        </div>
+
+                        {emailPrefsState.mailerMode === "local" && emailPrefsState.localInboxUrl ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Local Dev Inbox active (zero-admin, works offline). Open caught emails at{" "}
+                                <a
+                                    href={emailPrefsState.localInboxUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={`font-semibold text-[var(--accent)] underline underline-offset-2 ${focusRing}`}
+                                >
+                                    {emailPrefsState.localInboxUrl}
+                                </a>.
+                            </p>
+                        ) : emailPrefsState.mailerMode === "gmail" ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Gmail SMTP active — emails are delivered directly to recipient inboxes.
+                            </p>
+                        ) : emailPrefsState.mailerMode === "smtp" ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Custom SMTP active — emails are delivered via your configured SMTP relay.
+                            </p>
+                        ) : emailPrefsState.mailerMode === "disabled" ? (
+                            <p className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--text)]">
+                                Email delivery is currently disabled (<code className="font-mono">EMAIL_ENABLED=false</code>).
+                            </p>
+                        ) : null}
+                    </div>
+                )}
+            </section>
+
+            {/* ---- Section 6: Secret Code / Cheat Terminal ---- */}
+            <CheatTerminal
+                prefs={prefs}
+                onUnlocked={handleCheatUnlocked}
+                onSelectTheme={(themeId, announcement) =>
+                    applyUpdate({ theme: themeId }, announcement)
+                }
+            />
         </section>
     );
 }

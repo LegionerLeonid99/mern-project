@@ -20,6 +20,7 @@ import KanbanDialog, {
   KanbanDialogClose,
   KanbanDialogLayout,
 } from './KanbanDialog.jsx';
+import { notify } from '../../utils/toasts.js';
 
 function MilestoneDialog({
   milestone,
@@ -491,15 +492,16 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
         : [...current.items, saved],
     }));
     refresh();
-    setNotice(
+    const milestoneNotice =
       fields.status === 'complete'
         ? 'Milestone achieved.'
         : fields.status === 'incomplete'
           ? 'Milestone reopened.'
           : id
             ? 'Milestone updated.'
-            : 'Milestone created.',
-    );
+            : 'Milestone created.';
+    setNotice(milestoneNotice);
+    notify(milestoneNotice);
   }
 
   async function deleteMilestone(id) {
@@ -510,6 +512,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
     }));
     refresh();
     setNotice('Milestone deleted.');
+    notify('Milestone deleted.');
   }
 
   const items = [...(data?.items ?? [])].sort(
@@ -532,7 +535,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
         className={`${items.length > 0 ? 'mb-1.5' : 'mb-4'} flex items-center justify-between gap-3`}
       >
         <div>
-          <h3 className="text-base font-semibold">Milestones</h3>
+          <h2 className="!m-0 !text-base !font-semibold !tracking-normal">Milestones</h2>
           {status === 'success' && (
             <p className="text-sm tabular-nums text-[var(--text)]">
               {achievedCount} of {items.length} milestones achieved
@@ -655,7 +658,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                 >
                   <div className="grid grid-cols-[minmax(0,1fr)_fit-content(66%)] items-start gap-x-2 sm:gap-x-4">
                     <ExpandableTaskText
-                      as="h4"
+                      as="h3"
                       label="milestone title"
                       lines={1}
                       text={title}
@@ -890,25 +893,35 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                       </div>
                       <div className="ml-auto flex flex-wrap items-start justify-end gap-x-3 gap-y-1">
                         {canEdit && (
-                          <button
-                            type="button"
-                            aria-disabled={!canReview}
-                            title={reviewHint}
-                            className="min-h-6 rounded-sm px-1 hover:text-[var(--text-h)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                            onClick={(event) => {
-                              if (!canReview) return;
-                              setNotice('');
-                              setReview({
-                                milestone,
-                                reopen: achieved,
-                                fallback: event.currentTarget
-                                  .closest('li')
-                                  ?.querySelector('[data-milestone-details]'),
-                              });
-                            }}
-                          >
-                            {achieved ? 'Reopen' : 'Confirm achieved'}
-                          </button>
+                          <>
+                            {!canReview && reviewHint && (
+                              <span id={`${panelId}-review-hint`} className="sr-only">
+                                {reviewHint}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-disabled={!canReview}
+                              aria-describedby={
+                                !canReview && reviewHint ? `${panelId}-review-hint` : undefined
+                              }
+                              title={reviewHint}
+                              className="min-h-6 rounded-sm px-1 hover:text-[var(--text-h)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                              onClick={(event) => {
+                                if (!canReview) return;
+                                setNotice('');
+                                setReview({
+                                  milestone,
+                                  reopen: achieved,
+                                  fallback: event.currentTarget
+                                    .closest('li')
+                                    ?.querySelector('[data-milestone-details]'),
+                                });
+                              }}
+                            >
+                              {achieved ? 'Reopen' : 'Confirm achieved'}
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

@@ -9,17 +9,24 @@ import {
     logout,
     removeRecentLogin,
     removeSavedAccount,
+    resendVerification,
+    updateSessionUser,
     verifyAndSwitchAccount,
 } from "../api/auth";
+import { notify } from "../utils/toasts";
 import LogoutConfirmDialog from "./LogoutConfirmDialog";
 // SPRINT 4 - Shared profile picture component.
 import UserAvatar from "./UserAvatar";
 import { formatDateTime } from "../utils/formatDate";
 import { DESKTOP_BREAKPOINT_QUERY, isMac, shortcutAria, shortcutLabel } from "../utils/platform";
-import { usePreferences, useUserProfile } from "../utils/preferences";
+import { openShortcutsModal } from "../utils/shortcuts";
+import { getSessionIdentity, saveUserProfile, usePreferences, useUserProfile } from "../utils/preferences";
+import { getProfile } from "../api/profile";
+import NotificationsBell from "./notifications/NotificationsBell";
 import { initialsFor } from "../utils/assignees";
 import { describeSessionMode } from "../utils/sessionStatus";
 import { recordProjectVisit } from "../utils/recentProjects";
+import VerifiedBadge from "./ui/VerifiedBadge";
 
 // Context header for the content column (right of the sidebar).
 // Not a primary navigation bar: primary navigation lives in Menu.jsx. This bar
@@ -318,6 +325,44 @@ function Header({ page, currentUserRole }) {
         };
     }, [loadSearchProjects]);
 
+    // Hydrate profile photo, handle, and bio from MongoDB whenever the signed-in session changes.
+    useEffect(() => {
+        let cancelled = false;
+        const syncServerProfile = async () => {
+            const identity = getSessionIdentity();
+            if (!getSession()?.token || !identity?.id) return;
+            try {
+                const savedProfile = await getProfile();
+                if (cancelled || !savedProfile) return;
+                const currentIdentity = getSessionIdentity();
+                if (!currentIdentity?.id || String(currentIdentity.id) !== String(savedProfile.id)) {
+                    return;
+                }
+                saveUserProfile({
+                    name: savedProfile.name,
+                    handle: savedProfile.handle || "",
+                    bio: savedProfile.bio || "",
+                    picture: savedProfile.picture || "",
+                });
+                const currentSession = getSession();
+                if (
+                    currentSession?.user &&
+                    Boolean(currentSession.user.emailVerified) !== Boolean(savedProfile.emailVerified)
+                ) {
+                    updateSessionUser({ emailVerified: Boolean(savedProfile.emailVerified) });
+                }
+            } catch {
+                // Keep locally cached profile when offline or unavailable.
+            }
+        };
+        syncServerProfile();
+        window.addEventListener("sessionchange", syncServerProfile);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("sessionchange", syncServerProfile);
+        };
+    }, []);
+
     const [profileOpen, setProfileOpen] = useState(false);
     const [activePanel, setActivePanel] = useState(null); // null | "status" | "switch"
     const [statusDraftEmoji, setStatusDraftEmoji] = useState(profile.statusEmoji || "");
@@ -335,6 +380,18 @@ function Header({ page, currentUserRole }) {
     const [switchingEmail, setSwitchingEmail] = useState("");
     const [switchError, setSwitchError] = useState("");
     const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+    const [emailVerified, setEmailVerified] = useState(() => getSession()?.user?.emailVerified !== false);
+    const [verifyDismissed, setVerifyDismissed] = useState(false);
+    const [resendBusy, setResendBusy] = useState(false);
+
+    useEffect(() => {
+        const syncVerified = () => {
+            const session = getSession();
+            setEmailVerified(!session?.token || session?.user?.emailVerified !== false);
+        };
+        window.addEventListener("sessionchange", syncVerified);
+        return () => window.removeEventListener("sessionchange", syncVerified);
+    }, []);
 
     const inputRef = useRef(null);
     const searchWrapRef = useRef(null);
@@ -701,7 +758,7 @@ function Header({ page, currentUserRole }) {
 
     return (
         <>
-        <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
+        <header className="kardex-shell-header sticky top-0 z-30 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
             {/* Hamburger trigger for the mobile sidebar drawer (Menu.jsx).
                 Only shown below lg; at lg+ the persistent rail is visible. */}
             <button
@@ -818,6 +875,43 @@ function Header({ page, currentUserRole }) {
                     </time>
                 </div>
 
+                {getSession()?.token && !emailVerified && !verifyDismissed && (
+                    <div className="hidden items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] pl-2.5 pr-1 py-0.5 sm:inline-flex">
+                        <button
+                            type="button"
+                            disabled={resendBusy}
+                            onClick={async () => {
+                                setResendBusy(true);
+                                try {
+                                    const res = await resendVerification();
+                                    if (res?.alreadyVerified) {
+                                        updateSessionUser({ emailVerified: true });
+                                        notify("Your email is already verified.", "success");
+                                    } else {
+                                        notify("Verification email sent! Check your inbox.", "info");
+                                    }
+                                } catch (err) {
+                                    notify(err.message || "Could not resend verification email.", "error");
+                                } finally {
+                                    setResendBusy(false);
+                                }
+                            }}
+                            className="min-h-7 cursor-pointer text-[11px] font-semibold text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60"
+                        >
+                            {resendBusy ? "Sending…" : "Verify email"}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setVerifyDismissed(true)}
+                            aria-label="Dismiss email verification reminder"
+                            className="flex h-6 w-6 items-center justify-center rounded-full text-xs text-[var(--accent)] hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                            ×
+                        </button>
+                    </div>
+                )}
+
+                <NotificationsBell />
                 {/* User Profile Picture Icon & Account Dropdown */}
                 <div ref={profileWrapRef} className="relative">
                     <button
@@ -825,8 +919,9 @@ function Header({ page, currentUserRole }) {
                         type="button"
                         onClick={toggleProfileMenu}
                         aria-label="User account menu"
-                        aria-haspopup="menu"
+                        aria-haspopup="dialog"
                         aria-expanded={profileOpen}
+                        aria-controls={profileOpen ? "header-account-dialog" : undefined}
                         title={`${profile.name} (@${profile.handle})`}
                         className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--accent-bg)] text-[var(--accent)] transition-colors hover:border-[var(--accent)] ${focusRing}`}
                     >
@@ -857,11 +952,18 @@ function Header({ page, currentUserRole }) {
                             {profile.statusEmoji || "•"}
                         </span>
                     )}
+
+                    {/* Telegram-style verified-email check, kept on the opposite
+                        corner so it never collides with the status indicator. */}
+                    {emailVerified && (
+                        <VerifiedBadge className="absolute -left-0.5 -bottom-0.5 h-4 w-4 ring-2 ring-[var(--bg)]" />
+                    )}
                                                 
                     </button>
 
                     {profileOpen && (
                         <div
+                            id="header-account-dialog"
                             role="dialog"
                             aria-label="Account menu"
                             className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
@@ -982,7 +1084,6 @@ function Header({ page, currentUserRole }) {
                                 {/* SPRINT 4 - Open the dedicated profile settings page. */}
                                 <button
                                     type="button"
-                                    role="menuitem"
                                     onClick={() => navigateFromMenu("#myprofile")}
                                     className={menuItemClass}
                                 >
@@ -1151,6 +1252,42 @@ function Header({ page, currentUserRole }) {
                                         </div>
                                     );
                                 })()}
+
+                                <button
+                                    type="button"
+                                    aria-haspopup="dialog"
+                                    onClick={() => {
+                                        setProfileOpen(false);
+                                        setActivePanel(null);
+                                        openShortcutsModal();
+                                    }}
+                                    className={menuItemClass}
+                                >
+                                    <svg
+                                        width={18}
+                                        height={18}
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth={1.7}
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        aria-hidden="true"
+                                        className="shrink-0 text-[var(--text)]"
+                                    >
+                                        <rect x="2" y="5" width="20" height="14" rx="2" />
+                                        <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6" />
+                                    </svg>
+                                    <span>Keyboard shortcuts</span>
+                                    {prefs.allowShortcuts && (
+                                        <kbd
+                                            aria-hidden="true"
+                                            className="ml-auto rounded border border-[var(--border-strong)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--text)]"
+                                        >
+                                            ?
+                                        </kbd>
+                                    )}
+                                </button>
 
                                 <button
                                     type="button"

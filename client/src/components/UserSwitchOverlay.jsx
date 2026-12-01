@@ -1,10 +1,14 @@
 import kardexLogo from "../assets/kardex-logo.png";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Full-viewport loading overlay shown while swapping between saved user accounts.
  * Uses MongoDB Atlas theme tokens and respects reduced-motion preferences via CSS.
  */
 function UserSwitchOverlay({ targetName }) {
+    const [prefs] = usePreferences();
+    const effectiveTheme = resolveEffectiveTheme(prefs.theme);
     const label = targetName ? `Switching to ${targetName}…` : "Switching account…";
 
     return (
@@ -21,9 +25,9 @@ function UserSwitchOverlay({ targetName }) {
                         className="absolute inset-0 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]"
                     />
                     <img
-                        src={kardexLogo}
+                        src={effectiveTheme === "vice" ? kardexViceLogo : kardexLogo}
                         alt=""
-                        className="h-7 w-7 rounded-sm"
+                        className="h-7 w-7 rounded-sm object-cover"
                     />
                 </div>
 

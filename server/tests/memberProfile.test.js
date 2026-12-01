@@ -27,6 +27,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const mongoose = require('mongoose');
 
 const User = require('../models/User');
 const Project = require('../models/Project');
@@ -69,6 +70,12 @@ const VALID_PICTURE =
 // project membership, permissions and Member Profile route handlers.
 
 async function withServer(t, check, options = {}) {
+  const origReadyDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  Object.defineProperty(mongoose.connection, 'readyState', {
+    configurable: true,
+    get: () => 1,
+  });
+
   const currentUser = {
     _id: CURRENT_USER_ID,
     name: 'Project Owner',
@@ -413,6 +420,11 @@ async function withServer(t, check, options = {}) {
       calls,
     });
   } finally {
+    if (origReadyDescriptor) {
+      Object.defineProperty(mongoose.connection, 'readyState', origReadyDescriptor);
+    } else {
+      delete mongoose.connection.readyState;
+    }
     await new Promise((resolve) => {
       server.close(resolve);
       server.closeAllConnections();

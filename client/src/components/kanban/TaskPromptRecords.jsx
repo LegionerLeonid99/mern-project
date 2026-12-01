@@ -1,10 +1,11 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   deleteTaskPromptRecord,
   loadTaskPromptRecords,
   saveTaskPromptRecord,
 } from '../../api/tasks.js';
 import { hasRealBriefing } from '../../utils/kanban.js';
+import { notify } from '../../utils/toasts.js';
 import { formatPromptRecordDate } from './kanbanDates.js';
 import { retryButtonClass } from './kanbanViewConstants.js';
 
@@ -129,8 +130,12 @@ export default function TaskPromptRecords({
   onCurrentBriefing,
   onPublish,
   contextClassName,
+  briefingRef,
+  briefingInvalid = false,
+  briefingErrorId,
 }) {
   const id = useId();
+  const editBriefingRef = useRef(null);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState({ status: taskId ? 'loading' : 'success', records: [] });
   const [editingId, setEditingId] = useState(null);
@@ -171,9 +176,11 @@ export default function TaskPromptRecords({
         ...current,
         records: [saved, ...current.records.filter(({ id: recordId }) => recordId !== saved.id)],
       }));
+      notify('Prompt record added.');
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) {
       setError(issue.message);
+      notify(issue.message, 'error');
     } finally {
       setPending('');
     }
@@ -192,8 +199,11 @@ export default function TaskPromptRecords({
   }
 
   async function saveEdit(recordId) {
-    if (!hasRealBriefing(edit.briefing))
-      return setError('Enter briefing content, not only the template headings.');
+    if (!hasRealBriefing(edit.briefing)) {
+      setError('Enter briefing content, not only the template headings.');
+      editBriefingRef.current?.focus();
+      return;
+    }
     setPending(`edit-${recordId}`);
     setError('');
     try {
@@ -208,9 +218,11 @@ export default function TaskPromptRecords({
       });
       setEditingId(null);
       setEdit(null);
+      notify('Prompt record updated.');
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) {
       setError(issue.message);
+      notify(issue.message, 'error');
     } finally {
       setPending('');
     }
@@ -226,9 +238,11 @@ export default function TaskPromptRecords({
         return { ...current, records };
       });
       setDeletingId(null);
+      notify('Prompt record deleted.');
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) {
       setError(issue.message);
+      notify(issue.message, 'error');
     } finally {
       setPending('');
     }
@@ -243,7 +257,9 @@ export default function TaskPromptRecords({
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.stopPropagation();
-          if (event.target.tagName === 'INPUT') event.preventDefault();
+          if (event.target.tagName === 'INPUT' || event.target.tagName === 'SELECT') {
+            event.preventDefault();
+          }
         }
       }}
       className="kanban-dialog-fields text-sm"
@@ -254,11 +270,21 @@ export default function TaskPromptRecords({
       <label className="block" htmlFor={`${id}-briefing`}>
         Briefing {canEdit && '(required to save a record)'}
         <textarea
+          ref={briefingRef}
           id={`${id}-briefing`}
           rows={4}
           value={briefing}
           onChange={onBriefingChange}
           readOnly={!canEditBriefing}
+          aria-invalid={briefingInvalid || (error && !editingId) ? 'true' : undefined}
+          aria-describedby={
+            [
+              error && !editingId ? `${id}-error` : null,
+              briefingInvalid && briefingErrorId ? briefingErrorId : null,
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           placeholder="Describe the background, constraints, prompt used, attempts, and next steps"
           className={contextClassName}
         />
@@ -292,7 +318,7 @@ export default function TaskPromptRecords({
         )}
       </div>
       {error && (
-        <p role="alert" className="text-[var(--kanban-bug)]">
+        <p id={`${id}-error`} role="alert" className="text-[var(--kanban-bug)]">
           {error}
         </p>
       )}
@@ -324,14 +350,18 @@ export default function TaskPromptRecords({
             >
               {editingId === record.id ? (
                 <div className="space-y-3">
-                  <label className="block">
+                  <label className="block" htmlFor={`${id}-edit-briefing`}>
                     Briefing
                     <textarea
+                      ref={editBriefingRef}
+                      id={`${id}-edit-briefing`}
                       rows={4}
                       value={edit.briefing}
                       onChange={(event) =>
                         setEdit((current) => ({ ...current, briefing: event.target.value }))
                       }
+                      aria-invalid={error ? 'true' : undefined}
+                      aria-describedby={error ? `${id}-error` : undefined}
                       className={textareaClass}
                     />
                   </label>

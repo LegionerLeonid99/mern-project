@@ -1,7 +1,7 @@
 /**
  * client/src/pages/OAuthCallback.jsx
  * OAuth callback landing page (#oauth?code=...) — redeems the single-use
- * exchange code from the server redirect (GitHub or Cardiff GitLab), stores the returned JWT
+ * exchange code from the server redirect (GitHub), stores the returned JWT
  * via exchangeOAuthCode(), then navigates to #home on success or shows an error with a
  * "Back to sign in" link on failure.
  *
@@ -23,7 +23,11 @@
 
 import { useEffect, useState } from "react";
 import { exchangeOAuthCode, getSession } from "../api/auth";
+import { getProfile } from "../api/profile";
+import { saveUserProfile } from "../utils/preferences";
 import kardexLogo from "../assets/kardex-logo.png";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
+import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 
 /**
  * Parses the OAuth exchange code and error from the URL hash fragment.
@@ -54,7 +58,10 @@ function readParamsFromHash() {
  *   - Pending state: "Completing sign-in…" with aria-live="polite" status text.
  */
 function OAuthCallback() {
+    const [prefs] = usePreferences();
+    const effectiveTheme = resolveEffectiveTheme(prefs.theme);
     const [{ code, oauthError }] = useState(readParamsFromHash);
+    const [isSessionConflict, setIsSessionConflict] = useState(false);
     const [error, setError] = useState(() => {
         // Initial error: server-provided oauthError takes precedence; otherwise "Missing code" if no code.
         if (oauthError) return oauthError;
@@ -67,7 +74,21 @@ function OAuthCallback() {
         if (!code || oauthError) return undefined;
         let cancelled = false;
         exchangeOAuthCode(code, true) // remember=true → localStorage (30-day session)
-            .then(() => {
+            .then(async () => {
+                if (cancelled) return;
+                try {
+                    const savedProfile = await getProfile();
+                    if (!cancelled && savedProfile) {
+                        saveUserProfile({
+                            name: savedProfile.name,
+                            handle: savedProfile.handle || "",
+                            bio: savedProfile.bio || "",
+                            picture: savedProfile.picture || "",
+                        });
+                    }
+                } catch {
+                    // Best-effort profile sync; Header also hydrates profile after redirect.
+                }
                 if (!cancelled) {
                     // Successful exchange: JWT saved by exchangeOAuthCode; navigate to home.
                     window.location.hash = "#home";
@@ -76,6 +97,7 @@ function OAuthCallback() {
             .catch((err) => {
                 if (!cancelled) {
                     // Exchange failed: surface error message; user can retry via "Back to sign in".
+                    setIsSessionConflict(err?.status === 409);
                     setError(err.message || "Could not complete OAuth sign-in. Please try again.");
                 }
             });
@@ -94,26 +116,49 @@ function OAuthCallback() {
                 href={getSession()?.token ? "#home" : "#login"}
                 className="flex w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
-                <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
+                <img
+                    src={effectiveTheme === "vice" ? kardexViceLogo : kardexLogo}
+                    alt=""
+                    className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                />
                 <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
             </a>
 
             {error ? (
                 // Error state: red alert (role="alert" for immediate AT announcement) + retry link to #login.
                 <>
-                    <h1 className="!m-0 !text-xl !font-semibold text-[var(--text-h)]">Sign-in failed</h1>
+                    <h1 className="!m-0 !text-xl !font-semibold text-[var(--text-h)]">
+                        {isSessionConflict ? "Account active in another browser" : "Sign-in failed"}
+                    </h1>
                     <p
                         role="alert"
                         className="rounded-sm border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-sm text-[var(--text-h)]"
                     >
                         {error}
                     </p>
-                    <a
-                        href="#login"
-                        className="inline-flex min-h-10 items-center justify-center rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] no-underline transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    >
-                        Back to sign in
-                    </a>
+                    {isSessionConflict ? (
+                        <div className="flex flex-col gap-2">
+                            <a
+                                href="#login?switch=1"
+                                className="inline-flex min-h-10 items-center justify-center rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] no-underline transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                Sign in with a different account
+                            </a>
+                            <a
+                                href="#signup"
+                                className="inline-flex min-h-10 items-center justify-center rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            >
+                                Create new account
+                            </a>
+                        </div>
+                    ) : (
+                        <a
+                            href="#login"
+                            className="inline-flex min-h-10 items-center justify-center rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] no-underline transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                            Back to sign in
+                        </a>
+                    )}
                 </>
             ) : (
                 // Pending state: "Completing sign-in…" with polite live region for status announcement.

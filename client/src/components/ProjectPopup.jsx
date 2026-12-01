@@ -204,11 +204,11 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
 
         {/* Links to the other pages of this project (built by teammates) */}
         <nav aria-label="Project pages" className="mt-5 flex flex-wrap gap-4 border-t border-[var(--border)] pt-3 text-xs">
-          <a href="#kanban" onClick={() => onEnter(project.id, false)} className={focusRing}>Board</a>
-          <a href="#members" onClick={() => onEnter(project.id, false)} className={focusRing}>Members</a>
-          <a href="#prompts" onClick={() => onEnter(project.id, false)} className={focusRing}>Prompt Library</a>
-          <a href="#taskarchive" onClick={() => onEnter(project.id, false)} className={focusRing}>Archived tasks</a>
-          <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Items</a>
+          <a href="#kanban" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Board</a>
+          <a href="#members" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Members</a>
+          <a href="#prompts" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Prompt Library</a>
+          <a href="#taskarchive" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Archived tasks</a>
+          <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Tasks Items</a>
         </nav>
       </div>
     </dialog>

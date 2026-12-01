@@ -4,8 +4,8 @@
 // Retrieves and saves personal profile information through the backend API.
 
 import { useEffect, useState } from 'react'
-import { getProfile, saveProfile } from '../api/profile'
-import { authHeaders, fetchMe, clearSession } from '../api/auth'
+import { getProfile, importGithubProfile, saveProfile } from '../api/profile'
+import { authHeaders, fetchMe, getSession, clearSession } from '../api/auth'
 import { saveUserProfile, getSessionIdentity } from '../utils/preferences'
 
 import ProfilePicture from '../components/profile/ProfilePicture'
@@ -90,9 +90,12 @@ function MyProfile() {
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [importingGithub, setImportingGithub] = useState(false)
 
   const [feedback, setFeedback] = useState('')
   const [feedbackType, setFeedbackType] = useState('info')
+  const [fieldErrors, setFieldErrors] = useState({})
+  const canImportGithub = Boolean(getSession()?.user?.githubConnected)
 
   // Retrieve the saved profile when the page opens.
   useEffect(() => {
@@ -147,13 +150,39 @@ function MyProfile() {
       [field]: value,
     }))
 
+    setFieldErrors((previous) => (previous[field] ? { ...previous, [field]: '' } : previous))
     setFeedback('')
   }
 
   // Restore the original saved profile information.
   const handleCancel = () => {
     setDraft(createProfileDraft(profile))
+    setFieldErrors({})
     setFeedback('')
+  }
+
+  const handleImportGithub = async () => {
+    if (importingGithub || saving || loading) return
+    setImportingGithub(true)
+    setFeedback('')
+    try {
+      const savedProfile = await importGithubProfile()
+      setProfile(savedProfile)
+      setDraft(createProfileDraft(savedProfile))
+      syncSharedProfile(savedProfile)
+      try {
+        await fetchMe({})
+      } catch {
+        // Non-fatal if session refresh fails.
+      }
+      setFeedbackType('success')
+      setFeedback('Imported your GitHub username and profile picture.')
+    } catch (error) {
+      setFeedbackType('error')
+      setFeedback(error.message || 'Unable to import from GitHub.')
+    } finally {
+      setImportingGithub(false)
+    }
   }
 
   // SPRINT 5 - Clear the local session after the backend changes the password.
@@ -174,34 +203,39 @@ function MyProfile() {
     const name = draft.name.trim()
     const handle = draft.handle.trim()
     const bio = draft.bio.trim()
+    setFieldErrors({})
 
     // Validate the user's full name.
     if (name.length < 2 || name.length > 60) {
+      const msg = 'Your name must be between 2 and 60 characters.'
+      setFieldErrors({ name: msg })
       setFeedbackType('error')
-      setFeedback(
-        'Your name must be between 2 and 60 characters.'
-      )
+      setFeedback(msg)
+      document.getElementById('myprofile-name')?.focus()
       return
     }
 
-    // Validate the username.
-    if (
-      handle.length > 40 ||
-      !/^[A-Za-z0-9_.-]*$/.test(handle)
-    ) {
+    // Validate the username — one simple rule, same as sign-up:
+    // 3-20 characters, letters/numbers/dots/underscores/hyphens.
+    // A leading '@' is decoration and stripped before validating/storing.
+    const cleanHandle = handle.replace(/^@+/, '')
+    if (!/^[A-Za-z0-9._-]{3,20}$/.test(cleanHandle)) {
+      const msg =
+        'Choose a username of 3 to 20 characters using letters, numbers, dots, underscores, or hyphens.'
+      setFieldErrors({ handle: msg })
       setFeedbackType('error')
-      setFeedback(
-        'Please enter a valid username of up to 40 characters.'
-      )
+      setFeedback(msg)
+      document.getElementById('myprofile-handle')?.focus()
       return
     }
 
     // Validate the biography.
     if (bio.length > 250) {
+      const msg = 'Your biography must not exceed 250 characters.'
+      setFieldErrors({ bio: msg })
       setFeedbackType('error')
-      setFeedback(
-        'Your biography must not exceed 250 characters.'
-      )
+      setFeedback(msg)
+      document.getElementById('myprofile-bio')?.focus()
       return
     }
 
@@ -215,22 +249,29 @@ function MyProfile() {
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) ||
         newEmail.length > 254
       ) {
+        const msg = 'Please enter a valid new email address.'
+        setFieldErrors({ newEmail: msg })
         setFeedbackType('error')
-        setFeedback('Please enter a valid new email address.')
+        setFeedback(msg)
+        document.getElementById('myprofile-new-email')?.focus()
         return
       }
 
       if (newEmail === (profile.email || '').toLowerCase()) {
+        const msg = 'That is already your email address.'
+        setFieldErrors({ newEmail: msg })
         setFeedbackType('error')
-        setFeedback('That is already your email address.')
+        setFeedback(msg)
+        document.getElementById('myprofile-new-email')?.focus()
         return
       }
 
       if (!draft.currentPassword) {
+        const msg = 'Enter your current password to change your email address.'
+        setFieldErrors({ currentPassword: msg })
         setFeedbackType('error')
-        setFeedback(
-          'Enter your current password to change your email address.'
-        )
+        setFeedback(msg)
+        document.getElementById('myprofile-email-password')?.focus()
         return
       }
     }
@@ -238,7 +279,7 @@ function MyProfile() {
     // Prepare the permitted profile fields.
     const values = {
       name,
-      handle,
+      handle: cleanHandle,
       bio,
       picture: draft.picture,
     }
@@ -355,24 +396,31 @@ function MyProfile() {
           className="myprofile-content"
           id="myprofile-settings-form"
           onSubmit={handleSave}
+          noValidate
           aria-busy={saving}
         >
           <ProfilePicture
             picture={draft.picture}
             name={draft.name}
+            verified={Boolean(profile?.emailVerified ?? getSession()?.user?.emailVerified)}
             onChange={(value) =>
               handleChange('picture', value)
             }
+            canImportGithub={canImportGithub}
+            importingGithub={importingGithub}
+            onImportGithub={handleImportGithub}
           />
 
           <PersonalInformation
             profile={draft}
+            errors={fieldErrors}
             onChange={handleChange}
           />
 
           <ContactInformation
             email={profile.email}
             newEmail={draft.newEmail}
+            errors={fieldErrors}
             onEmailChange={(value) =>
               handleChange('newEmail', value)
             }
@@ -394,7 +442,7 @@ function MyProfile() {
           {feedback && (
             <div
               className={`myprofile-feedback myprofile-feedback-${feedbackType}`}
-              role="status"
+              role={feedbackType === 'error' ? 'alert' : 'status'}
             >
               {feedback}
             </div>

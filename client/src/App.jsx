@@ -3,6 +3,9 @@ import Menu from './components/Menu'
 import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
+import ViceModeEffects from './components/ViceModeEffects'
+import ToastHost from './components/ui/ToastHost'
+import KeyboardShortcutsModal from './components/KeyboardShortcutsModal'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
@@ -23,9 +26,17 @@ import TasksItems from './pages/TasksItems'
 import ForgotPassword from './pages/ForgotPassword'
 import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
+import VerifyEmail from './pages/VerifyEmail'
 import { getSession } from './api/auth'
+import { fetchCodeStatus, getCodeSessionId } from './api/codes'
 import { DESKTOP_BREAKPOINT_QUERY } from './utils/platform'
-import { usePreferences } from './utils/preferences'
+import { getPreferences, savePreferences, usePreferences } from './utils/preferences'
+import {
+  KANBAN_NEW_TASK_EVENT,
+  OPEN_SHORTCUTS_EVENT,
+  SIDEBAR_TOGGLE_EVENT,
+  canFireSingleKeyShortcut,
+} from './utils/shortcuts'
 
 // SPRINT 4 - Personal profile settings page.
 import MyProfile from './pages/MyProfile'
@@ -37,6 +48,7 @@ const pages = {
   oauth: OAuthCallback,
   forgot: ForgotPassword,
   resetpassword: ResetPassword,
+  verifyemail: VerifyEmail,
   projects: Projects,
   archived: Archived,
   prompts: Prompts,
@@ -55,7 +67,7 @@ const pages = {
   // SPRINT 4 - Register the personal profile settings route.
   myprofile: MyProfile,
 }
-const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword'])
+const chromePages = new Set(['login', 'signup', 'oauth', 'forgot', 'resetpassword', 'verifyemail'])
 const selfPaddedPages = new Set(['home', 'projects', 'archived', 'prompts', 'allprompts', 'taskarchive', 'kanban', 'personalcalendar', 'members', 'invitations', 'activity'])
 
 // Relative navigation order used to pick the direction of the page-enter
@@ -102,6 +114,7 @@ function App() {
   const [prefs] = usePreferences()
   const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
   const [switchState, setSwitchState] = useState({ phase: 'idle', name: '' })
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   // Derived state for the page transition: whenever the resolved route changes we
   // re-key the wrapper around <Page /> (forcing a fresh mount so the CSS enter
@@ -138,6 +151,56 @@ function App() {
   }, [])
 
   useEffect(() => {
+    let controller = null
+    const syncCodeStatus = () => {
+      if (controller) controller.abort()
+      const current = getPreferences()
+      if (!getSession()?.token) {
+        if (current.viceUnlocked || current.viceReward || current.theme === 'vice') {
+          savePreferences({
+            viceUnlocked: false,
+            viceReward: null,
+            ...(current.theme === 'vice' ? { theme: 'system' } : {}),
+          })
+        }
+        return
+      }
+      const activeController = new AbortController()
+      controller = activeController
+      fetchCodeStatus(getCodeSessionId(), { signal: activeController.signal }).then((res) => {
+        if (activeController.signal.aborted || !res?.ok) return
+        const latest = getPreferences()
+        if (!res.viceModeUnlocked) {
+          if (latest.viceUnlocked || latest.viceReward || latest.theme === 'vice') {
+            savePreferences({
+              viceUnlocked: false,
+              viceReward: null,
+              ...(latest.theme === 'vice' ? { theme: 'system' } : {}),
+            })
+          }
+          return
+        }
+        const serverReward = Array.isArray(res.rewards) && res.rewards.length > 0 ? res.rewards[0] : null
+        if (!latest.viceUnlocked) {
+          savePreferences({
+            viceUnlocked: true,
+            viceReward: serverReward,
+            ...(res.activeTheme === 'vice-mode' && latest.theme === 'system' ? { theme: 'vice' } : {}),
+          })
+        } else if (!latest.viceReward && serverReward) {
+          savePreferences({ viceReward: serverReward })
+        }
+      })
+    }
+    syncCodeStatus()
+    window.addEventListener('sessionchange', syncCodeStatus)
+    return () => {
+      if (controller) controller.abort()
+      window.removeEventListener('sessionchange', syncCodeStatus)
+    }
+  }, [])
+
+  useEffect(() => {
     ensureAuthenticatedHash()
     const syncPage = () => {
       ensureAuthenticatedHash()
@@ -159,24 +222,48 @@ function App() {
   }, [prefs.defaultLandingPage])
 
   useEffect(() => {
+    if (chromePages.has(page)) return undefined
+    const onOpenShortcuts = () => setShortcutsOpen(true)
+    window.addEventListener(OPEN_SHORTCUTS_EVENT, onOpenShortcuts)
+    return () => window.removeEventListener(OPEN_SHORTCUTS_EVENT, onOpenShortcuts)
+  }, [page])
+
+  useEffect(() => {
     if (!prefs.allowShortcuts || chromePages.has(page)) return
     // Mobile layouts (< lg / 1024px) ignore keyboard shortcuts unless the
     // 'Keyboard shortcuts on mobile' accessibility preference is enabled.
     const desktopQuery = window.matchMedia(DESKTOP_BREAKPOINT_QUERY)
-    const shortcutsAllowed = () => desktopQuery.matches || prefs.mobileShortcuts
     const onKeyDown = (event) => {
-      if (!shortcutsAllowed()) return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target
+      if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const otherDialogOpen = Boolean(
+          document.querySelector('dialog[open]:not([data-shortcuts-modal="true"])')
+        )
+        if (
+          !otherDialogOpen &&
+          canFireSingleKeyShortcut(event, {
+            allowShortcuts: prefs.allowShortcuts,
+            mobileShortcuts: prefs.mobileShortcuts,
+            isDesktop: desktopQuery.matches,
+            allowShift: true,
+            allowInsideDialog: shortcutsOpen,
+          })
+        ) {
+          event.preventDefault()
+          setShortcutsOpen((open) => !open)
+          return
+        }
+      }
+
       if (
-        target instanceof HTMLElement &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
+        !canFireSingleKeyShortcut(event, {
+          allowShortcuts: prefs.allowShortcuts,
+          mobileShortcuts: prefs.mobileShortcuts,
+          isDesktop: desktopQuery.matches,
+        })
       ) {
         return
       }
+
       const key = event.key.toLowerCase()
       if (key === '1') {
         event.preventDefault()
@@ -187,35 +274,52 @@ function App() {
       } else if (key === '3') {
         event.preventDefault()
         window.location.hash = '#kanban'
+      } else if (key === '4') {
+        event.preventDefault()
+        window.location.hash = '#tasksitems'
       } else if (key === 'p') {
         event.preventDefault()
         window.location.hash = '#preferences'
+      } else if (key === '[') {
+        event.preventDefault()
+        window.dispatchEvent(new CustomEvent(SIDEBAR_TOGGLE_EVENT))
       } else if (key === 'n') {
         event.preventDefault()
-        if (resolvePageKey() !== 'kanban') {
+        const evt = new CustomEvent(KANBAN_NEW_TASK_EVENT, { cancelable: true })
+        const notCancelled = window.dispatchEvent(evt)
+        if (notCancelled) {
           try {
             sessionStorage.setItem('kanban_pending_new_task', '1')
           } catch {
             // ignore storage errors
           }
           window.location.hash = '#kanban'
-        } else {
-          window.dispatchEvent(new CustomEvent('kanban:new-task'))
         }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [prefs.allowShortcuts, prefs.mobileShortcuts, page])
+  }, [prefs.allowShortcuts, prefs.mobileShortcuts, page, shortcutsOpen])
 
   const Page = pages[page] || Home
   // Login, signup, forgot, resetpassword are standalone full-viewport pages: no sidebar, header, or footer.
   const chromeHidden = chromePages.has(page)
+  const showShortcutsModal = shortcutsOpen && !chromeHidden
+  const currentShortcutScope = !showShortcutsModal
+    ? 'global'
+    : page === 'kanban' ||
+        (page === 'projects' &&
+          typeof document !== 'undefined' &&
+          Boolean(document.querySelector('.kanban-project-page')))
+      ? 'kanban'
+      : page === 'projects'
+        ? 'projects'
+        : 'global'
 
   if (chromeHidden) {
     return (
       <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
-        <main id="main-content" className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 sm:p-6 lg:p-8">
+        <main id="main-content" tabIndex={-1} className="flex min-w-0 w-full flex-1 flex-col items-stretch justify-center p-4 focus:outline-none sm:p-6 lg:p-8">
           {/* Keyed wrapper re-mounts on route change so the enter transition replays
               on the standalone auth screens too (transitions pref / reduced motion
               are honoured purely in CSS via the <html> data attributes). */}
@@ -224,17 +328,29 @@ function App() {
           </div>
         </main>
         {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+        <ToastHost />
+        <ViceModeEffects />
       </div>
     )
   }
 
   return (
     <div className={`flex min-h-svh w-full flex-1 flex-col text-left ${switchState.phase === 'phase-in' ? 'kardex-switch-phase-in' : ''}`}>
+      <a
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault()
+          document.getElementById('main-content')?.focus()
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:rounded focus:bg-[var(--accent)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--bg)] focus:outline-2 focus:outline-offset-2 focus:outline-[var(--accent)]"
+      >
+        Skip to main content
+      </a>
       <div className="flex min-h-0 w-full flex-1">
         <Menu />
         <div className="flex min-w-0 flex-1 flex-col">
           <Header page={page} />
-          <main id="main-content" className={`flex min-w-0 flex-1 flex-col items-stretch justify-start ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
+          <main id="main-content" tabIndex={-1} className={`flex min-w-0 flex-1 flex-col items-stretch justify-start focus:outline-none ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
             {/* Keyed wrapper: fresh mount per route change replays the CSS page-enter
                 animation; layout classes keep pages stretching exactly as before. */}
             <div key={pageView.key} className={`flex min-w-0 flex-1 flex-col items-stretch ${pageTransitionClass}`}>
@@ -245,6 +361,14 @@ function App() {
       </div>
       <Footer />
       {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
+      {showShortcutsModal && (
+        <KeyboardShortcutsModal
+          currentScope={currentShortcutScope}
+          onClose={() => setShortcutsOpen(false)}
+        />
+      )}
+      <ToastHost />
+      <ViceModeEffects />
     </div>
   )
 }

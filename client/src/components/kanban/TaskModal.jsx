@@ -20,6 +20,8 @@ import TaskComments from './TaskComments.jsx';
 import { readableDate } from './kanbanDates.js';
 import { taskButtonClass } from './kanbanViewConstants.js';
 import TaskPromptRecords from './TaskPromptRecords.jsx';
+import { isMac, saveShortcutAria, saveShortcutLabel } from '../../utils/platform.js';
+import { usePreferences } from '../../utils/preferences.js';
 
 const emptyBriefing = { briefing: CONTEXT_TEMPLATE, tool: '', outcome: '', note: '' };
 
@@ -116,10 +118,13 @@ export default function TaskModal({
 }) {
   const dialogRef = useRef(null);
   const formId = useId();
+  const [prefs] = usePreferences();
   const submitting = useRef(false);
   const publishOnSubmit = useRef(false);
+  const briefingRef = useRef(null);
   const [pending, setPending] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [briefingInvalid, setBriefingInvalid] = useState(false);
   const [milestones, setMilestones] = useState(null);
   const [milestoneError, setMilestoneError] = useState('');
   const [milestoneAttempt, setMilestoneAttempt] = useState(0);
@@ -306,9 +311,12 @@ export default function TaskModal({
 
     const publish = !action && canPublishOnCreate && publishOnSubmit.current;
     if (publish && !hasRealBriefing(briefing.briefing)) {
+      setBriefingInvalid(true);
       setSaveError('Enter briefing content, not only the template headings.');
+      briefingRef.current?.focus();
       return;
     }
+    setBriefingInvalid(false);
 
     submitting.current = true;
 
@@ -429,6 +437,14 @@ export default function TaskModal({
             id={formId}
             noValidate
             onSubmit={submit}
+            onKeyDown={(event) => {
+              if (!prefs.allowShortcuts || !canSave || pending || action) return;
+              const hasModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+              if (hasModifier && !event.altKey && event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.requestSubmit();
+              }
+            }}
             aria-busy={pending}
             className="kanban-dialog-fields"
           >
@@ -651,7 +667,13 @@ export default function TaskModal({
                       taskId={task?.id}
                       {...briefing}
                       canEdit={canEditContent}
-                      onBriefingChange={(event) => updateBriefing('briefing', event.target.value)}
+                      briefingRef={briefingRef}
+                      briefingInvalid={briefingInvalid}
+                      briefingErrorId="task-save-error"
+                      onBriefingChange={(event) => {
+                        setBriefingInvalid(false);
+                        updateBriefing('briefing', event.target.value);
+                      }}
                       onToolChange={(tool) => updateBriefing('tool', tool)}
                       onOutcomeChange={(value) => updateBriefing('outcome', value)}
                       onNoteChange={(event) => updateBriefing('note', event.target.value)}
@@ -665,7 +687,7 @@ export default function TaskModal({
             </fieldset>
 
             {saveError && (
-              <p role="alert" className="text-sm">
+              <p id="task-save-error" role="alert" className="text-sm">
                 {saveError}
               </p>
             )}
@@ -751,6 +773,8 @@ export default function TaskModal({
                   type="submit"
                   form={formId}
                   disabled={pending}
+                  aria-keyshortcuts={prefs.allowShortcuts ? saveShortcutAria : undefined}
+                  title={prefs.allowShortcuts ? `Create task (${saveShortcutLabel})` : undefined}
                   className={`${createButtonClass} ml-auto shrink-0`}
                 >
                   Create task
@@ -766,6 +790,8 @@ export default function TaskModal({
                   type="submit"
                   form={formId}
                   disabled={pending}
+                  aria-keyshortcuts={prefs.allowShortcuts ? saveShortcutAria : undefined}
+                  title={prefs.allowShortcuts ? `${assignmentOnly ? 'Save assignment' : 'Save'} (${saveShortcutLabel})` : undefined}
                   className={`${buttonClass} kanban-primary kanban-filled-button`}
                 >
                   {assignmentOnly ? 'Save assignment' : 'Save'}

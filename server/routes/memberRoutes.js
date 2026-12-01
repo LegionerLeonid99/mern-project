@@ -50,6 +50,7 @@ const {
   createInvitationToken,
   isInvitationExpired,
 } = require('../utils/invitationTokens');
+const emailService = require('../services/emailService');
 
 // SPRINT 4 - Reuse project-specific member activity tracking.
 const { updateMemberActivity } = require('../utils/memberActivity');
@@ -491,6 +492,18 @@ router.post(
 
       // SPRINT 4 - Record a successfully created invitation.
       await recordMemberActivity(req);
+
+      emailService
+        .sendProjectInviteEmail({
+          to: email,
+          inviterName: req.user?.name || req.currentMember?.name || 'A teammate',
+          projectName: updatedProject.name || req.project.name,
+          role,
+          projectId: String(project._id),
+          token,
+          expiresAt,
+        })
+        .catch(() => {});
 
       // SPRINT 3 - Do not cache responses containing invitation tokens.
       res.set('Cache-Control', 'no-store');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import TaskRow from './TaskRow';
 import { CheckListIcon, MessageIcon, ClockIcon, FolderIcon } from './dashboardIcons';
 import { DASHBOARD_COLORS } from './dashboardColors';
@@ -17,7 +17,7 @@ const API_BASE = (
 // exactly rather than reusing the flat hex tokens — these are
 // deliberately translucent so they sit correctly over the white card.
 const GREEN_BG = 'var(--accent-bg)';
-const BLUE_BG = 'rgba(51,79,215,0.1)';
+const BLUE_BG = 'light-dark(rgba(51,79,215,0.1), rgba(139,180,255,0.16))';
 const NEUTRAL_BG = DASHBOARD_COLORS.neutralIconBg;
 
 // Caps how many rows each tab shows at once, and also the row-count every
@@ -160,6 +160,8 @@ export default function ForYouSection() {
   // matches the team's decision to skip Context API since plain
   // useState already covers this app's needs.
   const [activeTab, setActiveTab] = useState('assigned');
+  const tabListId = useId();
+  const tabRefs = useRef([]);
   const [assignedStatus, setAssignedStatus] = useState('loading'); // loading | ready | error
   const [assignedTasks, setAssignedTasks] = useState([]);
   const [mentionsStatus, setMentionsStatus] = useState('loading'); // loading | ready | error
@@ -310,14 +312,35 @@ export default function ForYouSection() {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, margin: '20px 0 22px', borderBottom: `1px solid ${DASHBOARD_COLORS.border}` }}>
-        <div style={{ display: 'flex', gap: 28 }}>
-          {TABS.map((tab) => {
+        <div role="tablist" aria-label="For you views" style={{ display: 'flex', gap: 28 }}>
+          {TABS.map((tab, index) => {
             const isActive = activeTab === tab.key;
             return (
               <button
                 key={tab.key}
+                ref={(el) => {
+                  tabRefs.current[index] = el;
+                }}
+                id={`${tabListId}-tab-${tab.key}`}
                 type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`${tabListId}-panel`}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => setActiveTab(tab.key)}
+                onKeyDown={(event) => {
+                  let nextIndex = -1;
+                  if (event.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length;
+                  else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + TABS.length) % TABS.length;
+                  else if (event.key === 'Home') nextIndex = 0;
+                  else if (event.key === 'End') nextIndex = TABS.length - 1;
+                  if (nextIndex !== -1) {
+                    event.preventDefault();
+                    setActiveTab(TABS[nextIndex].key);
+                    tabRefs.current[nextIndex]?.focus();
+                  }
+                }}
+                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 style={{ fontSize: 13, fontWeight: 600, padding: '0 0 10px', marginBottom: -1, border: 'none', borderBottom: `2px solid ${isActive ? DASHBOARD_COLORS.accentGreen : 'transparent'}`, background: 'none', cursor: 'pointer', color: isActive ? DASHBOARD_COLORS.textPrimary : DASHBOARD_COLORS.textMuted }}
               >
                 {tab.label}
@@ -327,6 +350,7 @@ export default function ForYouSection() {
         </div>
       </div>
 
+      <div role="tabpanel" id={`${tabListId}-panel`} aria-labelledby={`${tabListId}-tab-${activeTab}`}>
       {isTrulyEmpty ? (
         // One centered block instead of a blank row — same total height
         // as MAX_ROWS real rows (ROW_HEIGHT * MAX_ROWS, with only
@@ -425,6 +449,7 @@ export default function ForYouSection() {
         })}
       </div>
       )}
+      </div>
     </section>
   );
 }

@@ -1,9 +1,13 @@
 // Project task operations, assignment, and task activity.
+const mongoose = require('mongoose');
 const { hasPermission, requirePermission } = require('../../middleware/projectPermissions');
 const { STAGE_LABELS, taskFields, promptRecordFields } = require('../validation');
 const { issueInitialBriefingGrant } = require('../initialBriefingGrant');
 const { canReassignTask } = require('../taskAssignment');
+const User = require('../../models/User');
+const emailService = require('../../services/emailService');
 const {
+  actorFromReq,
   assignmentKeys,
   canEditCurrentBriefing,
   canonicalAssignee,
@@ -11,6 +15,27 @@ const {
   forbidden,
   REASSIGN_DENIED,
 } = require('../routeHelpers');
+
+async function notifyTaskAssigned(req, task) {
+  if (mongoose.connection.readyState !== 1 || !task?.assigneeUserId) return;
+  try {
+    const targetEmail = String(task.assigneeUserId).trim().toLowerCase();
+    if (!targetEmail) return;
+    const actor = actorFromReq(req);
+    if (actor.email && actor.email.trim().toLowerCase() === targetEmail) return;
+    const assigneeUser = await User.findOne({ email: targetEmail }).lean();
+    if (!assigneeUser) return;
+    const projectName = req.project?.name || req.params.projectId;
+    await emailService.sendTaskAssignedEmail(assigneeUser, {
+      actorName: actor.name,
+      taskTitle: task.title,
+      projectName,
+      dueDate: task.dueDate || null,
+    });
+  } catch (err) {
+    console.error('Task assignment email failed:', err.message);
+  }
+}
 
 function isEligibleAssignee(member) {
   return Boolean(member?.email?.trim()) && hasPermission(member.role, 'edit_own_tasks');
@@ -194,6 +219,15 @@ function registerTasks(router, { Task, TaskComment, TaskPromptRecord, logTaskAct
     }
     if (Object.hasOwn(changedFields, 'description')) {
       logTaskActivity(req, 'updated_description', task);
+    }
+    if (
+      assignmentChanged &&
+      task.assigneeUserId &&
+      task.assigneeUserId !== previousAssignee &&
+      task.assigneeUserId !== actorFromReq(req).email
+    ) {
+      logTaskActivity(req, 'assigned', task, { detail: task.assigneeUserId });
+      notifyTaskAssigned(req, task);
     }
   });
 

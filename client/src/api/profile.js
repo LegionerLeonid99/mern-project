@@ -52,6 +52,36 @@ export function saveProfile(updates) {
   })
 }
 
+// Re-import the latest GitHub username and profile photo from OAuth.
+export function importGithubProfile() {
+  return profileRequest({
+    method: 'POST',
+  }, '/import-github')
+}
+
+// Retrieve server-persisted email notification preferences and verification status.
+export function getEmailPreferences(signal) {
+  return profileRequest({
+    method: 'GET',
+    ...(signal && { signal }),
+  }, '/email-preferences')
+}
+
+// Persist email notification preferences in MongoDB.
+export function saveEmailPreferences(updates) {
+  return profileRequest({
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  }, '/email-preferences')
+}
+
+// Send a test notification email to the signed-in user's address.
+export function sendTestEmail() {
+  return profileRequest({
+    method: 'POST',
+  }, '/email-preferences/test')
+}
+
 // SPRINT 5 - Change the authenticated user's password.
 // The current password must be verified by the server
 // before the new password is securely hashed and saved.

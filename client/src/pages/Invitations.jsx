@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { authHeaders } from '../api/auth'
 import { cancelSentInvitation } from '../api/dashboard'
 import { FolderIcon } from '../components/dashboard/dashboardIcons'
+import useDialog from '../utils/useKanbanDialog.js'
 
 const API_URL = (
   import.meta.env.VITE_API_URL ||
@@ -22,7 +23,7 @@ const API_URL = (
 ).replace(/\/$/, '')
 
 const primaryButton =
-  'rounded-lg bg-[#00684A] px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+  'rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
 
 const secondaryButton =
   'rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
@@ -32,9 +33,9 @@ const inputStyle =
 
 const ROLE_STYLES = {
   developer: { border: 'var(--border-strong)', color: 'var(--text-h)' },
-  observer: { border: '#0F766E', color: '#0F766E' },
-  'project manager': { border: '#2563EB', color: '#2563EB' },
-  owner: { border: '#D97706', color: '#D97706' },
+  observer: { border: 'var(--accent-border)', color: 'var(--accent)' },
+  'project manager': { border: 'light-dark(#2563EB, #93C5FD)', color: 'light-dark(#2563EB, #93C5FD)' },
+  owner: { border: 'light-dark(#B45309, #FFA948)', color: 'light-dark(#B45309, #FFA948)' },
 }
 
 function getRoleStyle(role) {
@@ -114,8 +115,10 @@ function StatusBadge({ status }) {
   const expired = status === 'expired'
   return (
     <span
-      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-        expired ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'
+      className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+        expired
+          ? 'border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] text-[var(--danger)]'
+          : 'border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]'
       }`}
     >
       {expired ? 'Expired' : 'Pending'}
@@ -131,24 +134,12 @@ function PreviewProjectModal({
   onAccept,
   onDecline,
 }) {
+  const dialogRef = useDialog()
   const closeRef = useRef(null)
 
   useEffect(() => {
-    const previousFocus = document.activeElement
     closeRef.current?.focus()
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape' && !busy) {
-        onClose()
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-      previousFocus?.focus?.()
-    }
-  }, [busy, onClose])
+  }, [])
 
   const details = [
     ['Added by', invitation.inviterName || invitation.invitedBy || 'Project team'],
@@ -160,87 +151,93 @@ function PreviewProjectModal({
   ]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="invitation-preview-title"
-        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 shadow-xl"
-      >
-        <div className="flex items-center justify-between">
-          <StatusBadge status={invitation.status} />
-          <button
-            ref={closeRef}
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Close project preview"
-            className="rounded-md px-3 py-1 text-xl text-[var(--text)] hover:bg-[var(--code-bg)]"
-          >
-            ×
-          </button>
-        </div>
-
-        <div className="mt-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--accent-bg)] text-[var(--accent)]">
-          <FolderIcon size={25} />
-        </div>
-
-        <h2 id="invitation-preview-title" className="mt-4 text-2xl font-semibold text-[var(--text-h)]">
-          {invitation.projectName}
-        </h2>
-
-        <p className="mt-2 text-sm leading-6 text-[var(--text)]">
-          {invitation.projectDescription || invitation.description || 'No project description available.'}
-        </p>
-
-        <dl className="mt-6 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-4">
-          {details.map(([label, value]) => (
-            <div key={label} className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <dt className="text-sm text-[var(--text)]">{label}</dt>
-              <dd className="text-right text-sm font-semibold text-[var(--text-h)]">{value}</dd>
-            </div>
-          ))}
-        </dl>
-
-        {error && (
-          <p role="alert" className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </p>
-        )}
-
-        <p className="mt-4 text-sm text-[var(--text)]">
-          You will only receive the permissions associated with your assigned project role.
-        </p>
-
-        <div className="mt-6 flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onAccept(invitation)}
-            className={`${primaryButton} flex-1`}
-          >
-            {busy ? 'Please wait...' : 'Accept invitation'}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onDecline(invitation)}
-            className={`${secondaryButton} flex-1`}
-          >
-            Decline
-          </button>
-        </div>
-
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="invitation-preview-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) {
+          onClose()
+        }
+      }}
+      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+    >
+      <div className="flex items-center justify-between">
+        <StatusBadge status={invitation.status} />
         <button
+          ref={closeRef}
           type="button"
           disabled={busy}
           onClick={onClose}
-          className="mt-4 w-full text-center text-sm text-[var(--text)] hover:underline"
+          aria-label="Close project preview"
+          className="min-h-9 min-w-9 rounded-md px-3 py-1 text-xl text-[var(--text)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          Cancel
+          ×
         </button>
-      </section>
-    </div>
+      </div>
+
+      <div className="mt-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--accent-bg)] text-[var(--accent)]">
+        <FolderIcon size={25} />
+      </div>
+
+      <h2 id="invitation-preview-title" className="mt-4 text-2xl font-semibold text-[var(--text-h)]">
+        {invitation.projectName}
+      </h2>
+
+      <p className="mt-2 text-sm leading-6 text-[var(--text)]">
+        {invitation.projectDescription || invitation.description || 'No project description available.'}
+      </p>
+
+      <dl className="mt-6 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-4">
+        {details.map(([label, value]) => (
+          <div key={label} className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <dt className="text-sm text-[var(--text)]">{label}</dt>
+            <dd className="text-right text-sm font-semibold text-[var(--text-h)]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {error && (
+        <p role="alert" className="mt-4 rounded-lg border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] p-3 text-sm text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+
+      <p className="mt-4 text-sm text-[var(--text)]">
+        You will only receive the permissions associated with your assigned project role.
+      </p>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onAccept(invitation)}
+          className={`${primaryButton} flex-1`}
+        >
+          {busy ? 'Please wait...' : 'Accept invitation'}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onDecline(invitation)}
+          className={`${secondaryButton} flex-1`}
+        >
+          Decline
+        </button>
+      </div>
+
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onClose}
+        className="mt-4 min-h-9 w-full rounded-md py-1.5 text-center text-sm text-[var(--text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      >
+        Cancel
+      </button>
+    </dialog>
   )
 }
 
@@ -292,7 +289,7 @@ function InvitationCard({ invitation, busy, onPreview, onAccept, onDecline }) {
               type="button"
               disabled={busy}
               onClick={() => onPreview(invitation)}
-              className="px-2 text-sm font-medium text-[var(--accent)] hover:underline"
+              className="min-h-9 rounded-md px-2 py-1.5 text-sm font-medium text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               Preview project
             </button>
@@ -341,6 +338,7 @@ function Invitations() {
   const [sent, setSent] = useState([])
 
   const [activeTab, setActiveTab] = useState('received')
+  const tabRefs = useRef([])
   const [search, setSearch] = useState('')
   const [sortOrder, setSortOrder] = useState('newest')
 
@@ -546,7 +544,7 @@ function Invitations() {
       {message && (
         <div
           role="status"
-          className="mt-5 rounded-lg border border-green-300 bg-green-50 p-4 text-sm text-green-800"
+          className="mt-5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] p-4 text-sm text-[var(--accent)]"
         >
           <p>{message}</p>
           {message.startsWith('You successfully joined') && (
@@ -555,7 +553,7 @@ function Invitations() {
               onClick={() => {
                 window.location.hash = '#members'
               }}
-              className="mt-2 font-semibold underline"
+              className="mt-2 inline-flex min-h-9 items-center rounded-sm py-1 font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               View project members
             </button>
@@ -564,7 +562,7 @@ function Invitations() {
       )}
 
       {error && !previewInvitation && (
-        <div role="alert" className="mt-5 rounded-lg border border-red-300 p-4 text-sm text-red-600">
+        <div role="alert" className="mt-5 rounded-lg border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] p-4 text-sm text-[var(--danger)]">
           {error}
         </div>
       )}
@@ -573,32 +571,58 @@ function Invitations() {
         {[
           { key: 'received', label: `Received (${received.length})` },
           { key: 'sent', label: `Sent (${sent.length})` },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.key}
-            disabled={busy || loadingPreview}
-            onClick={() => {
-              setActiveTab(tab.key)
-              setSearch('')
-              setError('')
-              setMessage('')
-            }}
-            className={`border-b-2 pb-3 text-sm font-semibold ${
-              activeTab === tab.key
-                ? 'border-[var(--accent)] text-[var(--text-h)]'
-                : 'border-transparent text-[var(--text)]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+        ].map((tab, index, tabs) => {
+          const selectTab = (nextTab) => {
+            setActiveTab(nextTab.key)
+            setSearch('')
+            setError('')
+            setMessage('')
+          }
+          return (
+            <button
+              key={tab.key}
+              ref={(el) => {
+                tabRefs.current[index] = el
+              }}
+              id={`invitations-tab-${tab.key}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.key}
+              aria-controls={`invitations-panel-${tab.key}`}
+              tabIndex={activeTab === tab.key ? 0 : -1}
+              disabled={busy || loadingPreview}
+              onClick={() => selectTab(tab)}
+              onKeyDown={(event) => {
+                let nextIndex = -1
+                if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
+                else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length
+                else if (event.key === 'Home') nextIndex = 0
+                else if (event.key === 'End') nextIndex = tabs.length - 1
+                if (nextIndex !== -1) {
+                  event.preventDefault()
+                  selectTab(tabs[nextIndex])
+                  tabRefs.current[nextIndex]?.focus()
+                }
+              }}
+              className={`border-b-2 pb-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                activeTab === tab.key
+                  ? 'border-[var(--accent)] text-[var(--text-h)]'
+                  : 'border-transparent text-[var(--text)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="min-w-0">
+        <div
+          role="tabpanel"
+          id={`invitations-panel-${activeTab}`}
+          aria-labelledby={`invitations-tab-${activeTab}`}
+          className="min-w-0"
+        >
           {activeTab === 'received' && (
             <form
               onSubmit={handleLoadInvitation}
@@ -664,7 +688,7 @@ function Invitations() {
           {(activeTab === 'received' ? loadingReceived : loadingSent) ? (
             <p className="mt-6 text-sm text-[var(--text)]">Loading invitations...</p>
           ) : (activeTab === 'received' ? receivedError : sentError) ? (
-            <div role="alert" className="mt-6 rounded-lg border border-red-300 p-4 text-sm text-red-600">
+            <div role="alert" className="mt-6 rounded-lg border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] p-4 text-sm text-[var(--danger)]">
               {activeTab === 'received' ? receivedError : sentError}
             </div>
           ) : visibleInvitations.length === 0 ? (
@@ -721,14 +745,14 @@ function Invitations() {
           <div
             className="rounded-xl p-5 text-white"
             style={{
-              background: 'linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%)',
+              background: 'var(--hero-card-bg)',
             }}
           >
             <span
               className="flex h-10 w-10 items-center justify-center rounded-lg"
-              style={{ background: 'rgba(0,237,100,0.18)' }}
+              style={{ background: 'rgba(255, 241, 220, 0.14)' }}
             >
-              <FolderIcon />
+              <FolderIcon color="#fff" />
             </span>
 
             <h2 className="mt-3 text-base font-semibold">Your invitations</h2>

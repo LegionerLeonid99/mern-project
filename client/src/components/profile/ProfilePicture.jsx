@@ -17,6 +17,7 @@
 // - Preserve existing picture editing and removal functionality.
 
 import { useRef, useState } from 'react'
+import VerifiedBadge from '../ui/VerifiedBadge'
 
 // SPRINT 4 - Reuse the shared profile picture component.
 import UserAvatar from '../UserAvatar'
@@ -24,7 +25,15 @@ import UserAvatar from '../UserAvatar'
 // SPRINT 4 - Import the profile picture editing modal.
 import ProfilePictureModal from './ProfilePictureModal'
 
-function ProfilePicture({ picture, name, onChange }) {
+function ProfilePicture({
+  picture,
+  name,
+  onChange,
+  verified = false,
+  canImportGithub = false,
+  importingGithub = false,
+  onImportGithub,
+}) {
   const fileInputRef = useRef(null)
   const [error, setError] = useState('')
 
@@ -146,34 +155,41 @@ function ProfilePicture({ picture, name, onChange }) {
       </div>
 
       <div className="myprofile-picture-layout">
-
-        {/* SPRINT 4 - Make the profile picture clickable.
-            Open the picture editor when a picture exists.
-            Open the file selector when no picture exists. */}
-        <button
-          type="button"
-          className="myprofile-avatar-button"
-          onClick={handleEditPicture}
-          aria-label={
-            picture
-              ? 'Edit your profile picture'
-              : 'Upload a profile picture'
-          }
-          title={
-            picture
-              ? 'Click to edit your profile picture'
-              : 'Click to upload a profile picture'
-          }
-        >
-          {/* SPRINT 4 - Display the saved profile picture
-              using the shared avatar component.
-              Display initials when no picture is available. */}
-          <UserAvatar
-            picture={picture}
-            name={name}
-            className="myprofile-avatar"
-          />
-        </button>
+        <div className="relative w-fit shrink-0">
+          {/* SPRINT 4 - Make the profile picture clickable.
+              Open the picture editor when a picture exists.
+              Open the file selector when no picture exists. */}
+          <button
+            type="button"
+            className="myprofile-avatar-button"
+            onClick={handleEditPicture}
+            aria-label={
+              picture
+                ? 'Edit your profile picture'
+                : 'Upload a profile picture'
+            }
+            title={
+              picture
+                ? 'Click to edit your profile picture'
+                : 'Click to upload a profile picture'
+            }
+          >
+            {/* SPRINT 4 - Display the saved profile picture
+                using the shared avatar component.
+                Display initials when no picture is available. */}
+            <UserAvatar
+              picture={picture}
+              name={name}
+              className="myprofile-avatar"
+            />
+          </button>
+          {verified && (
+            <VerifiedBadge
+              className="absolute -bottom-1 -right-1 h-7 w-7 ring-2 ring-[var(--bg)]"
+              label="Your email address is verified"
+            />
+          )}
+        </div>
 
         <div className="myprofile-picture-details">
           <div className="myprofile-picture-actions">
@@ -210,6 +226,17 @@ function ProfilePicture({ picture, name, onChange }) {
             >
               Remove
             </button>
+
+            {canImportGithub && onImportGithub && (
+              <button
+                type="button"
+                className="myprofile-button myprofile-button-secondary"
+                onClick={onImportGithub}
+                disabled={importingGithub}
+              >
+                {importingGithub ? 'Importing…' : 'Import from GitHub'}
+              </button>
+            )}
           </div>
 
           <p className="myprofile-help">

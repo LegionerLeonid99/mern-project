@@ -2,6 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronIcon, CloseIcon, PlusIcon } from './kanbanIcons.jsx';
 import TaskCard from './TaskCard.jsx';
 import { STAGES } from '../../utils/kanban.js';
+import {
+  KANBAN_TOGGLE_COLUMNS_EVENT,
+  isDesktopViewport,
+  isInsideOpenPopover,
+  isTypingTarget,
+} from '../../utils/shortcuts.js';
+import { notify } from '../../utils/toasts.js';
 
 const columnButtonClass =
   'kanban-button kanban-button-square text-[var(--text)] enabled:hover:bg-[var(--accent-bg)] enabled:hover:text-[var(--accent)] disabled:opacity-50';
@@ -23,7 +30,7 @@ const COLOUR_KEY = [
   { swatch: 'kanban-priority-high bg-[var(--kanban-priority-ink)]', label: 'High priority' },
 ];
 
-export function KanbanColourKey({ buttonClass }) {
+export function KanbanColourKey({ buttonClass, buttonRef, allowShortcuts = false }) {
   const id = useId();
   const container = useRef(null);
   const [display, setDisplay] = useState('closed');
@@ -71,10 +78,13 @@ export function KanbanColourKey({ buttonClass }) {
       }}
     >
       <button
+        ref={buttonRef}
         type="button"
         aria-expanded={open}
         aria-controls={id}
         aria-describedby={open ? id : undefined}
+        aria-keyshortcuts={allowShortcuts ? 'k' : undefined}
+        title={allowShortcuts ? 'Colour key (K)' : undefined}
         onFocus={showPreview}
         onClick={() => setDisplay((current) => (current === 'pinned' ? 'closed' : 'pinned'))}
         className={`${buttonClass} items-center justify-center bg-[var(--bg)] px-2.5 text-[var(--text-h)] hover:bg-[var(--code-bg)]`}
@@ -126,6 +136,8 @@ export default function KanbanBoard({
   onDismissFeedback,
   showWipLimits = true,
   showDeadlineBadges = true,
+  allowShortcuts = false,
+  mobileShortcuts = false,
   canCreateTasks = false,
   canEditTask = () => false,
   canMoveTask = () => false,
@@ -147,6 +159,49 @@ export default function KanbanBoard({
       // Column toggles remain usable when storage is unavailable.
     }
   }, [storageKey, collapsedColumns]);
+
+  useEffect(() => {
+    const onToggleAllColumns = (event) => {
+      if (event?.detail?.projectId && event.detail.projectId !== projectId) return;
+      if (collapsedColumns.length > 0) {
+        setCollapsedColumns([]);
+        notify('Expanded all columns.', 'info');
+      } else {
+        setCollapsedColumns(STAGES.map((stage) => stage.id));
+        notify('Collapsed all columns.', 'info');
+      }
+    };
+    window.addEventListener(KANBAN_TOGGLE_COLUMNS_EVENT, onToggleAllColumns);
+    return () => window.removeEventListener(KANBAN_TOGGLE_COLUMNS_EVENT, onToggleAllColumns);
+  }, [projectId, collapsedColumns]);
+
+  function handleCardKeyDown(event, task) {
+    if (!allowShortcuts || (!isDesktopViewport() && !mobileShortcuts)) return;
+    if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (busy || isTypingTarget(event.target) || isInsideOpenPopover(event.target)) return;
+
+    const stageIndex = STAGES.findIndex((stage) => stage.id === task.status);
+    const nextIndex = stageIndex + (event.key === 'ArrowRight' ? 1 : -1);
+    if (stageIndex === -1 || nextIndex < 0 || nextIndex >= STAGES.length) return;
+
+    event.preventDefault();
+    if (!canMoveTask(task)) {
+      notify('You do not have permission to move this task.', 'error');
+      return;
+    }
+
+    const nextStageId = STAGES[nextIndex].id;
+    Promise.resolve(onMove(task.id, nextStageId)).finally(() => {
+      requestAnimationFrame(() => {
+        const escapedId =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(String(task.id))
+            : String(task.id).replace(/"/g, '\\"');
+        document.querySelector(`[data-task-card-id="${escapedId}"]`)?.focus();
+      });
+    });
+  }
 
   function endDrag() {
     dragging.current = null;
@@ -238,12 +293,9 @@ export default function KanbanBoard({
                 >
                   <ChevronIcon size={14} className={collapsed ? '-rotate-90' : undefined} />
                 </button>
-                <h3
-                  id={`${columnId}-heading`}
-                  className="min-w-0 text-[11px] font-semibold uppercase tracking-[0.6px]"
-                >
+                <h2 id={`${columnId}-heading`} className="min-w-0 !m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
                   {stage.label}
-                </h3>
+                </h2>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {(showWipLimits || collapsed) && (
@@ -283,7 +335,7 @@ export default function KanbanBoard({
               ) : (
                 <ul className="space-y-4 sm:space-y-3">
                   {columnTasks.map((task) => (
-                    <li key={task.id}>
+                    <li key={task.id} onKeyDown={(event) => handleCardKeyDown(event, task)}>
                       <TaskCard
                         task={task}
                         members={members}

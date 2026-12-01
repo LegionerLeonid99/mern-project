@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { notify } from './toasts.js';
 
 export default function useKanbanSave() {
   const lock = useRef(false);
@@ -14,6 +15,7 @@ export default function useKanbanSave() {
       await operation();
     } catch (failure) {
       setError(failure.message);
+      notify(failure.message, 'error');
     } finally {
       lock.current = false;
       setBusy(false);

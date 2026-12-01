@@ -5,9 +5,12 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const User = require('../models/User');
+const githubImport = require('../utils/githubImport');
 const ProjectPreference = require('../models/ProjectPreference');
 const { sortByMyOrder, favouriteIds } = require('../utils/projectOrder');
 const { EMAIL_PATTERN, cleanInvites } = require('../utils/inviteEmails');
+const emailService = require('../services/emailService');
 const { INVITATION_ROLES } = require('../utils/projectRoles');
 const { logActivity } = require('../utils/activityLog');
 
@@ -136,7 +139,10 @@ async function getTaskCounts(projects) {
 
   if (projects.length === 0) return counts;
 
-  if (!Task) {
+  const unmockedDisconnectedDb =
+    !mongoose.connection.db && Task && Task.find === mongoose.Model.find;
+
+  if (!Task || mongoose.connection.readyState !== 1 || unmockedDisconnectedDb) {
     projects.forEach((project) =>
       counts.set(String(project._id), project.getPlaceholderCounts()),
     );
@@ -217,6 +223,7 @@ function formatProject(project, counts, req, favourite = false) {
     // SPRINT 3 - Additional metadata for frontend RBAC.
     currentUserRole: currentMember?.role || null,
     permissions,
+    githubRepo: project.githubRepo || null,
   };
 }
 
@@ -331,6 +338,7 @@ router.post('/', async (req, res) => {
         userId: userId(req),
         name: userName(req),
         email: userEmail(req),
+        username: req.user.handle || req.user.username || '',
         role: 'owner',
         joinedAt: new Date(),
       },
@@ -340,6 +348,20 @@ router.post('/', async (req, res) => {
   });
 
   res.set('Cache-Control', 'no-store');
+
+  for (const invitation of secureInvitations) {
+    emailService
+      .sendProjectInviteEmail({
+        to: invitation.email,
+        inviterName: userName(req),
+        projectName: project.name,
+        role: invitation.role,
+        projectId: String(project._id),
+        token: invitation.token,
+        expiresAt: invitation.expiresAt,
+      })
+      .catch(() => {});
+  }
 
   res.status(201).json({
     ok: true,
@@ -352,6 +374,144 @@ router.post('/', async (req, res) => {
         token: invitation.token,
         expiresAt: invitation.expiresAt,
       })),
+    },
+  });
+});
+
+async function loadGithubUserContext(req) {
+  let token = '';
+  let handle = req.user.handle || req.user.username || '';
+  let githubConnected = Boolean(req.user.githubId);
+
+  const actorId = userId(req);
+  if (actorId && mongoose.connection.readyState === 1 && mongoose.isValidObjectId(actorId)) {
+    const dbUser = await User.findById(actorId)
+      .select('+githubAccessToken handle githubId')
+      .lean();
+    if (dbUser) {
+      token = dbUser.githubAccessToken || '';
+      if (dbUser.handle) handle = dbUser.handle;
+      githubConnected = Boolean(dbUser.githubId || dbUser.githubAccessToken);
+    }
+  }
+
+  return { token, handle, githubConnected };
+}
+
+// GET /api/projects/github/repos : list GitHub repositories for the signed-in user.
+router.get('/github/repos', async (req, res) => {
+  const { token, handle, githubConnected } = await loadGithubUserContext(req);
+  const repos = await githubImport.fetchUserGithubRepos({ token, handle });
+  res.json({
+    ok: true,
+    data: {
+      githubConnected,
+      handle: handle || '',
+      repos,
+    },
+  });
+});
+
+// POST /api/projects/import-github : import GitHub repository issues into a new separate Kanban board & tasks.
+router.post('/import-github', async (req, res) => {
+  const {
+    repo,
+    boardName,
+    description,
+    state = 'all',
+    limit = 50,
+    githubToken = '',
+  } = req.body || {};
+
+  const { owner, repo: repoSlug } = githubImport.parseGithubRepoInput(repo);
+  const { token: oauthToken, handle: ownerHandle } = await loadGithubUserContext(req);
+  const effectiveToken =
+    typeof githubToken === 'string' && githubToken.trim() ? githubToken.trim() : oauthToken;
+
+  const { repoMeta, issues } = await githubImport.fetchGithubRepoAndIssues({
+    owner,
+    repo: repoSlug,
+    state,
+    limit,
+    token: effectiveToken,
+  });
+
+  const fullName = repoMeta.full_name || `${owner}/${repoSlug}`;
+  const htmlUrl = repoMeta.html_url || `https://github.com/${fullName}`;
+  const finalName = githubImport.deriveBoardName(boardName, repoMeta.name || repoSlug);
+  const rawDesc =
+    description !== undefined && description !== null && String(description).trim() !== ''
+      ? String(description).trim()
+      : typeof repoMeta.description === 'string' && repoMeta.description.trim()
+        ? repoMeta.description.trim()
+        : `Imported from GitHub (${fullName}).`;
+  const finalDescription = rawDesc.slice(0, 280);
+
+  const problem = checkProjectText(finalName, finalDescription);
+  if (problem) throw httpError(400, problem);
+
+  const order = await nextOrder();
+  const ownerEmail = userEmail(req);
+
+  const project = await Project.create({
+    name: finalName,
+    description: finalDescription,
+    order,
+    githubRepo: {
+      fullName,
+      htmlUrl,
+      importedAt: new Date(),
+    },
+    members: [
+      {
+        userId: userId(req),
+        name: userName(req),
+        email: ownerEmail,
+        username: ownerHandle || '',
+        role: 'owner',
+        joinedAt: new Date(),
+      },
+    ],
+    invites: [],
+    inviteDetails: [],
+  });
+
+  const today = new Date().toISOString().slice(0, 10);
+  const taskDocs = issues.map((issue, idx) =>
+    githubImport.mapGithubIssueToTask(issue, {
+      projectId: String(project._id),
+      fullName,
+      taskNumber: idx + 1,
+      ownerHandle,
+      ownerEmail,
+      today,
+    }),
+  );
+
+  try {
+    if (taskDocs.length > 0) {
+      const kanbanModels = require('../kanban/models');
+      await kanbanModels.Task.insertMany(taskDocs);
+      if (mongoose.connection.readyState === 1 && kanbanModels.TaskCounter) {
+        await kanbanModels.TaskCounter.findOneAndUpdate(
+          { _id: String(project._id) },
+          { $set: { lastNumber: taskDocs.length } },
+          { upsert: true },
+        );
+      }
+    }
+  } catch (err) {
+    await project.deleteOne();
+    throw err;
+  }
+
+  res.set('Cache-Control', 'no-store');
+  res.status(201).json({
+    ok: true,
+    data: {
+      project: await formatOne(project, req),
+      importedCount: taskDocs.length,
+      repoFullName: fullName,
     },
   });
 });
@@ -425,7 +585,7 @@ router.post('/:id/accept-invitation', async (req, res) => {
     userId: actorId,
     name: userName(req),
     email,
-    username: req.user.username || '',
+    username: req.user.handle || req.user.username || '',
     role: invitation.role,
     joinedAt: now,
     lastActivityAt: now,
@@ -741,6 +901,18 @@ router.post('/:id/invite', async (req, res) => {
   }
 
   res.set('Cache-Control', 'no-store');
+
+  emailService
+    .sendProjectInviteEmail({
+      to: email,
+      inviterName: userName(req),
+      projectName: savedProject.name,
+      role,
+      projectId: String(savedProject._id),
+      token,
+      expiresAt,
+    })
+    .catch(() => {});
 
   res.status(201).json({
     ok: true,

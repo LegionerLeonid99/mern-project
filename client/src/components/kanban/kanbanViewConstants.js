@@ -5,7 +5,7 @@ export const taskButtonClass = 'kanban-button kanban-button-bordered kanban-dial
 export const retryButtonClass = `${headerButtonClass} items-center px-2.5`;
 
 export const VIEWS = [
-  { id: 'board', label: 'Kanban Board' },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'milestones', label: 'Milestones' },
+  { id: 'board', label: 'Kanban Board', shortcut: 'B' },
+  { id: 'calendar', label: 'Calendar', shortcut: 'C' },
+  { id: 'milestones', label: 'Milestones', shortcut: 'M' },
 ];
