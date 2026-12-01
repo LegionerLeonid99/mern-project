@@ -956,15 +956,19 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   const unassigned = await request(beta, `/tasks/${second._id}`, 'PATCH', { assigneeUserId: null });
   assert.equal(unassigned.status, 200);
   assert.equal(unassigned.data.assigneeUserId, null);
-  const changeDueDate = (id, item, authenticated = true) =>
-    request(id, `/assigned-tasks/${item._id}`, 'PATCH', { dueDate: '2026-11-30' }, authenticated);
-  assert.equal((await changeDueDate(alpha, first, false)).status, 401);
-  assert.equal((await changeDueDate(outside, privateTask)).status, 404);
-  assert.equal((await changeDueDate(alpha, other)).status, 404);
-  const rescheduled = await changeDueDate(alpha, first);
-  assert.equal(rescheduled.status, 200);
-  assert.equal(rescheduled.data.assignedToViewer, true);
-  assert.equal((await calendar(true)).data.tasks[0].dueDate, '2026-11-30');
+  const originalDueDate = first.dueDate;
+  const calendarUpdate = await fetch(`${base}/${alpha}/assigned-tasks/${first._id}`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer calendar-test', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dueDate: '2026-11-30' }),
+  });
+  assert.equal(calendarUpdate.status, 404);
+  const refreshedSchedule = await calendar(true);
+  assert.equal(refreshedSchedule.status, 200);
+  assert.equal(
+    refreshedSchedule.data.tasks.find(({ _id }) => _id === first._id).dueDate,
+    originalDueDate,
+  );
 
   await t.test(
     'Kanban assignment follows task ownership and keeps assignees stored as email',
@@ -983,16 +987,13 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
       assert.equal(created.status, 201);
       assert.equal(created.data.assigneeUserId, viewer.email);
       const path = `/tasks/${created.data._id}`;
-      const calendarPath = `/assigned-tasks/${created.data._id}`;
-      const assign = (assigneeUserId, auth, route = path) =>
-        request(alpha, route, 'PATCH', { assigneeUserId }, auth);
+      const assign = (assigneeUserId, auth) =>
+        request(alpha, path, 'PATCH', { assigneeUserId }, auth);
 
       const blocked = await assign(authorMember.email, contributor);
       assert.equal(blocked.status, 403);
       assert.match(blocked.data.error, /Only the current assignee/);
-      assert.equal((await assign(authorMember.email, contributor, calendarPath)).status, 404);
       assert.equal((await assign(observerMember.email, 'observer-test')).status, 403);
-      assert.equal((await assign(observerMember.email, 'observer-test', calendarPath)).status, 403);
 
       otherMember.role = 'project manager';
       try {
@@ -1008,10 +1009,9 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
       assert.equal(ownToOther.data.assigneeUserId, viewer.email);
       // The other owner can reassign a task they do not own individually.
       assert.equal((await assign(authorMember.email, 'teammate-test')).status, 200);
-      const calendarUnassign = await assign(null, contributor, calendarPath);
-      assert.equal(calendarUnassign.status, 200);
-      assert.equal(calendarUnassign.data.assigneeUserId, null);
-      assert.equal(calendarUnassign.data.assignedToViewer, false);
+      const unassignedOwnTask = await assign(null, contributor);
+      assert.equal(unassignedOwnTask.status, 200);
+      assert.equal(unassignedOwnTask.data.assigneeUserId, null);
       assert.equal((await assign(authorMember.email, 'observer-test')).status, 403);
       const assignUnassigned = await assign(viewer.email, contributor);
       assert.equal(assignUnassigned.status, 200);

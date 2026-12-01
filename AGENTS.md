@@ -255,7 +255,7 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 - `client/src/components/kanban/ExpandableTaskText.jsx` & `MilestoneCardText.jsx` — Expandable Board task titles and descriptions, milestone titles, and milestone descriptions and completion criteria. Controls appear when text overflows.
 - `client/src/components/kanban/DeliverablesBoard.jsx` — Deliverable link groups and editing controls. Group indicators use the shared Kanban green in both themes.
 - `client/src/components/kanban/kanban.css` — Scoped board, dialog, and form-control styles. Kanban fields share a surface and border treatment, with sizing rules for standard controls and large textareas. Update status colours here through `--kanban-green`, `--kanban-yellow`, and `--kanban-red`. Each uses `light-dark(light, dark)` and follows the shell's CSS `color-scheme`. “Kanban light green” means the first value of `--kanban-green`, and “Kanban dark green” means the second. Use the same convention for yellow and red. Deadline labels, card stripes, task-type labels and icons, and deliverable indicators consume these variables.
-- `client/src/api/tasks.js` — Kanban API client for task and deliverable CRUD, Personal Calendar, milestones and task links, comments, current briefings, and Prompt Library records.
+- `client/src/api/tasks.js` — Kanban API client for task and deliverable CRUD, read-only Personal Calendar loading, milestones and task links, comments, current briefings, and Prompt Library records.
 - `client/src/utils/deadline.js` — Deadline states and display labels based on local calendar dates.
 - `client/src/utils/kanban.js` — Board stages and display-label lookup, deliverable types, default filters, task title limit, assignee lookup and display, reassignment permissions, briefing template, Copy Markdown, and deliverable link helpers.
 - `client/src/utils/taskFilters.js` — Composes the board filters and checks overdue status.
@@ -286,14 +286,14 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 - `server/kanban/.prettierrc.cjs` — Applies the shared Kanban formatting settings inside `server/kanban/`.
 - `server/kanban/router.js` — Exports `createKanbanRouter` and passes injected models to each registrar on one Express router. Registers readiness and parameter checks first, Personal Calendar and comments before project membership middleware, then prompt records, tasks, deliverables, and milestones. Registers the shared error handler last.
 - `server/kanban/routeHelpers.js` — Project membership middleware, permission and assignee helpers, current briefing edit checks, and task activity logging shared by route registrars. The activity logger guards the real Mongoose connection so model-double tests never buffer logging writes.
-- `server/kanban/routes/personalCalendar.js` — Assigned task listing across the viewer's projects and updates to their assigned tasks.
+- `server/kanban/routes/personalCalendar.js` — Read-only assigned task listing across the viewer's projects.
 - `server/kanban/routes/comments.js` — Task comment listing, creation, and author-owned updates and deletion.
 - `server/kanban/routes/promptRecords.js` — Prompt Library history, publication, edits and deletion, and current briefing saves. Only Library records contribute to the task context mirror.
 - `server/kanban/routes/tasks.js` — Project task listing, creation, updates, reassignment, archival, and deletion.
 - `server/kanban/routes/deliverables.js` — Project deliverable link listing and updates.
 - `server/kanban/routes/milestones.js` — Milestone CRUD, linked tasks, and review transitions.
 - `server/kanban/validation.js` — Stage and deliverable constants (plus `STAGE_LABELS`, display names for each `STAGES` value, used when logging a task move to the activity feed so a "moved to" entry reads "Review" rather than the raw `review` status), task field validation, and deliverable link validation.
-- `server/kanban/taskAssignment.js` — Shared reassignment permission helper used by the Board and Personal Calendar PATCH routes.
+- `server/kanban/taskAssignment.js` — Reassignment permission helper used by the Board task PATCH route.
 - `server/kanban/promptRecordFilters.js` — Shared Library filter that excludes current task briefings and includes older records without `inLibrary`.
 - `server/kanban/initialBriefingGrant.js` — Scoped, short-lived authorization to finish saving an initial briefing when the task creator lacks ongoing edit rights.
 - `server/models/ActivityLog.js` — Mongoose `ActivityLog` schema (`activity_log` collection, compound index on `projectId`+`createdAt`): `projectId`, `projectName`, `verb` (enum `created`/`moved`/`marked_done`/`updated_description`/`joined_project`), `targetType` (`task`/`project`), `targetId`, `targetTitle`, `detail`, `actorEmail`/`actorName` (whoever performed the action), and `inviterEmail`/`inviterName` (the project owner who sent the invite, set only on `joined_project` entries) — timestamped. Backs the Activity Log feature (`dashboardRoutes.js`'s `GET /activity`).

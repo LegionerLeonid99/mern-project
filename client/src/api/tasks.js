@@ -162,14 +162,6 @@ export async function loadPersonalCalendar(signal) {
   return { ...data, tasks: data.tasks.map(taskFromApi) };
 }
 
-export async function updatePersonalCalendarTask(projectId, id, fields) {
-  const task = await request(projectId, `/assigned-tasks/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body: fields,
-  });
-  return taskFromApi(task);
-}
-
 export function loadTaskComments(projectId, taskId, signal) {
   return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments`, { signal });
 }

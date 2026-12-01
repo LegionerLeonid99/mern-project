@@ -61,7 +61,7 @@ function createKanbanRouter({
   });
 
   const logTaskActivity = createTaskActivityLogger(Project);
-  registerPersonalCalendar(router, { Project, Task, logTaskActivity });
+  registerPersonalCalendar(router, { Project, Task });
   registerComments(router, { Project, Task, TaskComment });
   registerProjectMembership(router, Project);
   registerPromptRecords(router, { Task, TaskPromptRecord });
