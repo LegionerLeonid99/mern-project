@@ -1,0 +1,226 @@
+// Prompt Library history, publication, and the current task briefing.
+const { hasPermission, requirePermission } = require('../../middleware/projectPermissions');
+const { promptRecordFields } = require('../validation');
+const { libraryRecordsOnly } = require('../promptRecordFilters');
+const { allowsInitialBriefing } = require('../initialBriefingGrant');
+const { canEditCurrentBriefing, forbidden } = require('../routeHelpers');
+
+function registerPromptRecords(router, { Task, TaskPromptRecord }) {
+  async function loadPromptRecordTask(req, res, next) {
+    const task = await Task.findOne({
+      _id: req.params.taskId,
+      projectId: req.params.projectId,
+    }).lean();
+    if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
+    req.promptRecordTask = task;
+    req.promptRecordScope = {
+      projectId: req.params.projectId,
+      taskId: req.params.taskId,
+    };
+    next();
+  }
+
+  function canCreatePromptRecords(req) {
+    return hasPermission(req.currentMember?.role, 'create_tasks');
+  }
+
+  function isProjectOwner(req) {
+    return req.currentMember?.role?.trim().toLowerCase() === 'owner';
+  }
+
+  function promptRecordResponse(record, req) {
+    const {
+      _id,
+      authorId,
+      authorName,
+      briefing,
+      contextSnapshot,
+      tool,
+      outcome,
+      note,
+      createdAt,
+      updatedAt,
+      editedAt,
+    } = record;
+    const mine = Boolean(authorId) && authorId === String(req.user._id);
+    return {
+      id: String(_id),
+      authorName,
+      briefing: briefing || contextSnapshot || '',
+      tool,
+      outcome,
+      note: note || '',
+      createdAt,
+      updatedAt,
+      editedAt,
+      mine,
+      canEdit: mine || isProjectOwner(req),
+    };
+  }
+
+  function editablePromptRecordQuery(req) {
+    return {
+      ...req.promptRecordScope,
+      ...libraryRecordsOnly,
+      _id: req.params.promptRecordId,
+      ...(isProjectOwner(req) ? {} : { authorId: String(req.user._id) }),
+    };
+  }
+
+  async function promptRecordsNewestFirst(scope) {
+    return TaskPromptRecord.find({ ...scope, ...libraryRecordsOnly })
+      .sort({ createdAt: -1, _id: -1 })
+      .lean();
+  }
+
+  function samePromptRecord(record, fields) {
+    return (
+      Boolean(record) &&
+      record.briefing === fields.briefing &&
+      (record.tool || null) === (fields.tool || null) &&
+      (record.outcome || null) === (fields.outcome || null) &&
+      (record.note || '') === (fields.note || '')
+    );
+  }
+
+  // The dashboard mirror tracks the latest Library record, so saving a current briefing leaves it alone.
+  async function syncTaskPromptMirror(scope) {
+    const [latest] = await promptRecordsNewestFirst(scope);
+    await Task.findOneAndUpdate(
+      { _id: scope.taskId, projectId: scope.projectId },
+      {
+        $set: {
+          context: latest?.briefing || '',
+          contextTool: latest?.tool || null,
+          contextUpdatedAt: latest ? latest.updatedAt || latest.createdAt || new Date() : null,
+        },
+      },
+      { new: false, runValidators: true },
+    );
+    return latest;
+  }
+
+  router
+    .route('/tasks/:taskId/prompt-records')
+    .all(requirePermission('view_tasks'), loadPromptRecordTask)
+    .get(async (req, res) => {
+      const [records, currentBriefing] = await Promise.all([
+        promptRecordsNewestFirst(req.promptRecordScope),
+        TaskPromptRecord.findOne({ ...req.promptRecordScope, inLibrary: false }).lean(),
+      ]);
+      res.json({
+        records: records.map((record) => promptRecordResponse(record, req)),
+        currentBriefing: currentBriefing
+          ? {
+              briefing: currentBriefing.briefing,
+              tool: currentBriefing.tool,
+              outcome: currentBriefing.outcome,
+              note: currentBriefing.note,
+            }
+          : null,
+        canCreate: canCreatePromptRecords(req),
+      });
+    })
+    .post(async (req, res) => {
+      if (!canCreatePromptRecords(req)) {
+        return forbidden(res, 'You do not have permission to save prompt records.');
+      }
+      const fields = promptRecordFields(req.body);
+      const clearCurrent = canEditCurrentBriefing(req);
+      const currentQuery = { ...req.promptRecordScope, inLibrary: false };
+      const [[latest], current] = await Promise.all([
+        promptRecordsNewestFirst(req.promptRecordScope),
+        clearCurrent ? TaskPromptRecord.findOne(currentQuery).lean() : null,
+      ]);
+      const duplicate = samePromptRecord(latest, fields);
+      const record = duplicate
+        ? latest
+        : await TaskPromptRecord.create({
+            ...req.promptRecordScope,
+            ...fields,
+            authorId: String(req.user._id),
+            authorName: req.user.name,
+          });
+      await syncTaskPromptMirror(req.promptRecordScope);
+      if (current) {
+        // A briefing updated while publishing belongs to the new editor's save.
+        await TaskPromptRecord.findOneAndDelete({
+          ...currentQuery,
+          _id: current._id,
+          updatedAt: current.updatedAt,
+        });
+      }
+      res.status(duplicate ? 200 : 201).json(promptRecordResponse(record, req));
+    });
+
+  router.put(
+    '/tasks/:taskId/current-briefing',
+    requirePermission('view_tasks'),
+    loadPromptRecordTask,
+    async (req, res) => {
+      const canEdit = canEditCurrentBriefing(req);
+      const initialGrant = req.body?.initialBriefingGrant;
+      if (
+        !canEdit &&
+        (!initialGrant || !canCreatePromptRecords(req) || req.body.briefing === null)
+      ) {
+        return forbidden(res, 'You do not have permission to edit this task’s briefing.');
+      }
+
+      const query = { ...req.promptRecordScope, inLibrary: false };
+      if (req.body?.briefing === null) {
+        await TaskPromptRecord.findOneAndDelete(query);
+      } else {
+        const fields = promptRecordFields(req.body, false, false);
+        if (
+          !canEdit &&
+          !allowsInitialBriefing(initialGrant, req.user._id, req.promptRecordScope, fields)
+        ) {
+          return forbidden(res, 'You do not have permission to edit this task’s briefing.');
+        }
+        const update = {
+          ...fields,
+          inLibrary: false,
+          authorId: String(req.user._id),
+          authorName: req.user.name,
+        };
+        // Writes must wait until the model's partial unique index is ready.
+        await TaskPromptRecord.init?.();
+        const record = await TaskPromptRecord.findOneAndUpdate(
+          query,
+          canEdit ? { $set: update } : { $setOnInsert: update },
+          { upsert: true, new: true, runValidators: true },
+        );
+        if (!canEdit && !samePromptRecord(record, fields)) {
+          return res
+            .status(409)
+            .json({ error: 'The task already has a different current briefing.' });
+        }
+      }
+      res.status(204).end();
+    },
+  );
+
+  router
+    .route('/tasks/:taskId/prompt-records/:promptRecordId')
+    .all(requirePermission('view_tasks'), loadPromptRecordTask)
+    .patch(async (req, res) => {
+      const fields = promptRecordFields(req.body, true);
+      const record = await TaskPromptRecord.findOneAndUpdate(
+        editablePromptRecordQuery(req),
+        { $set: { ...fields, editedAt: new Date() } },
+        { new: true, runValidators: true },
+      );
+      if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      await syncTaskPromptMirror(req.promptRecordScope);
+      res.json(promptRecordResponse(record, req));
+    })
+    .delete(async (req, res) => {
+      const record = await TaskPromptRecord.findOneAndDelete(editablePromptRecordQuery(req));
+      if (!record) return res.status(404).json({ error: 'Editable prompt record not found.' });
+      await syncTaskPromptMirror(req.promptRecordScope);
+      res.status(204).end();
+    });
+}
+
+module.exports = registerPromptRecords;
