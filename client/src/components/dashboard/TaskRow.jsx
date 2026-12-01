@@ -32,16 +32,24 @@ import { openTaskOnBoard } from '../../utils/taskLinks';
  * commentId, which scrolls to and highlights that exact comment once the
  * task's modal opens, rather than just landing on the task in general.
  *
- * isNew (only ever set on "Assigned to me" rows — see ForYouSection.jsx's
- * utils/assignedTaskAlerts.js use) renders a small "New" pill stacked
- * above the timestamp/avatar column: a labeled badge, not a bare colour
- * dot, so it still reads without relying on colour alone. Deliberately
- * its own stacked column rather than sitting inline next to the title —
- * putting it in the title row (which has its own `flex: '1 1 auto'`)
- * pushed the pill to the title line's top edge while the timestamp/avatar
- * stayed vertically centered in the whole row, visibly higher than them.
+ * isNew (set on "Assigned to me" rows via utils/assignedTaskAlerts.js, and
+ * on "Mentions" rows via utils/mentionAlerts.js — see ForYouSection.jsx)
+ * renders a small "New" pill stacked above the timestamp/avatar column: a
+ * labeled badge, not a bare colour dot, so it still reads without relying
+ * on colour alone. Deliberately its own stacked column rather than sitting
+ * inline next to the title — putting it in the title row (which has its
+ * own `flex: '1 1 auto'`) pushed the pill to the title line's top edge
+ * while the timestamp/avatar stayed vertically centered in the whole row,
+ * visibly higher than them.
+ *
+ * isNew only clears once the row is actually opened, not on the next
+ * poll/reload — onOpen (optional) is ForYouSection's hook for that: it
+ * fires right alongside the openTaskOnBoard() navigation below, so the
+ * parent can both persist the acknowledgment (markAssignedTaskOpened /
+ * markMentionOpened) and update its own isNew state immediately, rather
+ * than waiting for the next fetch to notice.
  */
-export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId, commentId, isNew = false }) {
+export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId, commentId, isNew = false, onOpen }) {
   const isTaskLink = metaLabel !== 'Project' && !!taskId && !!projectId;
   const targetHash = isTaskLink ? '#kanban' : metaLabel === 'Project' ? '#projects' : '#tasksitems';
 
@@ -53,6 +61,7 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
       onClick={(event) => {
         if (!isTaskLink) return;
         event.preventDefault();
+        onOpen?.();
         openTaskOnBoard({ id: taskId, projectId, projectName: metaProject, commentId });
       }}
     >

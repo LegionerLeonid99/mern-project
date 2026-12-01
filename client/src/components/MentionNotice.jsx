@@ -10,6 +10,13 @@ import { DASHBOARD_COLORS } from "./dashboard/dashboardColors";
 // left from a *different* browser session never fires a window event here;
 // polling is what eventually notices it.
 const POLL_INTERVAL_MS = 20000;
+// Fallback top offset when there's no InvitationsBar pill to measure (no
+// pending invitations, or a page other than #home that never renders one)
+// — just clear of the sticky header (see Header.jsx's own height) with a
+// small gap, so this notice still doesn't sit flush against it.
+const FALLBACK_TOP = 76;
+// Gap kept below the invitations pill's measured bottom edge.
+const STACK_GAP = 8;
 // Fetch well past the 4 rows ForYouSection's "Mentions" tab displays, so
 // the count reflects every unopened mention, not just whichever ones are
 // currently visible in that tab.
@@ -50,18 +57,25 @@ const MENTION_BLUE_BG = "rgba(51,79,215,0.1)";
  * un-dismisses it, so dismissing once can't silently suppress every
  * mention for the rest of the session.
  *
- * Fixed `top` offset: approximates sitting just under where the
- * dashboard's "pending invitations" pill renders (WelcomeStrip.jsx, top
- * of the page, right-aligned) so the two stack visually on #home. It's a
- * plain pixel guess based on the header's and welcome strip's normal
- * height, not a measurement of that pill's actual position — on a very
- * narrow viewport (where both the header and the welcome strip wrap onto
- * extra lines) it can sit a little high or low rather than flush beneath
- * it.
+ * Position: measures InvitationsBar.jsx's actual rendered pill (its
+ * `data-invitations-pill` attribute) via getBoundingClientRect and sits
+ * STACK_GAP below its bottom edge, right-aligned to match
+ * WelcomeStrip.jsx's own padding — rather than a fixed pixel guess at
+ * where that pill "usually" is. That pill moves a lot: it drops onto its
+ * own line below the header once WelcomeStrip's row wraps on a narrower
+ * viewport, and isn't there at all on any page but #home, or on #home
+ * with no pending invitations — a hardcoded offset tuned for one layout
+ * either overlapped the pill or left a large gap under it in the other.
+ * Re-measured on resize and shortly after mount (the invitations fetch
+ * that decides whether that pill renders at all is async, so it may not
+ * exist yet on the very first measurement) via a MutationObserver on
+ * <body>, and falls back to FALLBACK_TOP — just clear of the sticky
+ * header — when no such pill is found at all.
  */
 export default function MentionNotice() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const [topOffset, setTopOffset] = useState(FALLBACK_TOP);
   const openedRef = useRef(undefined);
   const openedEmailRef = useRef(undefined);
   const lastCountRef = useRef(0);
@@ -143,6 +157,28 @@ export default function MentionNotice() {
     lastCountRef.current = unreadCount;
   }, [unreadCount]);
 
+  useEffect(() => {
+    const measure = () => {
+      const pill = document.querySelector("[data-invitations-pill]");
+      setTopOffset(pill ? pill.getBoundingClientRect().bottom + STACK_GAP : FALLBACK_TOP);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    // InvitationsBar can mount, unmount (its own count reaching 0,
+    // dismissal) or move (a page navigation) well after this component's
+    // own first measurement — including the very first one, since its
+    // invitation-count fetch is async and may not have resolved yet.
+    // Watching <body> for any DOM change is coarser than listening for a
+    // dedicated event, but needs no new cross-component signal and stays
+    // correct even if WelcomeStrip's layout changes later.
+    const observer = new MutationObserver(measure);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer.disconnect();
+    };
+  }, []);
+
   if (unreadCount === 0 || dismissed) return null;
 
   const label = `${unreadCount} new ${unreadCount === 1 ? "mention" : "mentions"}`;
@@ -151,9 +187,15 @@ export default function MentionNotice() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed right-4 z-50 sm:right-6"
+      className="fixed z-50"
       style={{
-        top: 142,
+        top: topOffset,
+        // Matches WelcomeStrip.jsx's own right-side padding
+        // (`clamp(20px, 4vw, 56px)`) exactly, rather than Tailwind's fixed
+        // right-4/right-6 breakpoints, so this pill's right edge lines up
+        // with InvitationsBar's right edge at every viewport width instead
+        // of sitting further out toward the screen edge than it.
+        right: "clamp(20px, 4vw, 56px)",
         display: "flex",
         alignItems: "center",
         gap: 8,
