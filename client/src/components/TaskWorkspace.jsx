@@ -66,6 +66,10 @@ function buildFilterOptions(projectNames) {
         { id: "due-week", group: "Due", key: "Due", op: "=", value: "Due this week", initials: null },
         { id: "due-overdue", group: "Due", key: "Due", op: "=", value: "Overdue", initials: null },
         { id: "due-upcoming", group: "Due", key: "Due", op: "=", value: "Due & overdue", initials: null },
+        // Filters on mapDbTask's hasContext flag (a logged AI-prompt context),
+        // so this list doubles as a manual coverage filter, not just a deep-link target.
+        { id: "ai-context-logged", group: "AI context", key: "AI context", op: "=", value: "Logged", initials: null },
+        { id: "ai-context-not-logged", group: "AI context", key: "AI context", op: "=", value: "Not logged", initials: null },
     ];
 }
 
@@ -113,6 +117,10 @@ function matchesToken(task, token, todayIso, weekEndIso) {
         if (token.value === "Due & overdue") {
             return dueStatus === "overdue" || dueStatus === "due-today" || dueStatus === "due-week";
         }
+    }
+    if (token.key === "AI context") {
+        if (token.value === "Logged") return task.hasContext === true;
+        if (token.value === "Not logged") return task.hasContext !== true;
     }
     return true;
 }
@@ -1032,7 +1040,7 @@ function TaskWorkspace({
                                         aria-label="Add filter token"
                                         className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
-                                        {["Assignee", "Project", "Priority", "Due"].map((group) => (
+                                        {["Assignee", "Project", "Priority", "Due", "AI context"].map((group) => (
                                             <div key={group} className="border-b border-[var(--border)] py-1 last:border-b-0">
                                                 <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                                     {group}

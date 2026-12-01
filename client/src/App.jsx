@@ -3,8 +3,10 @@ import Menu from './components/Menu'
 import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
+import ToastHost from './components/ToastHost'
+import MentionNotice from './components/MentionNotice'
 import ViceModeEffects from './components/ViceModeEffects'
-import ToastHost from './components/ui/ToastHost'
+import UiToastHost from './components/ui/ToastHost'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
@@ -329,6 +331,7 @@ function App() {
         </main>
         {switchState.phase === 'loading' && <UserSwitchOverlay targetName={switchState.name} />}
         <ToastHost />
+        <UiToastHost />
         <ViceModeEffects />
       </div>
     )
@@ -368,7 +371,11 @@ function App() {
         />
       )}
       <ToastHost />
+      <UiToastHost />
       <ViceModeEffects />
+      {/* Only mounted here, not on the chrome-free auth screens below — those
+          are for signed-out users, so there's nothing yet to watch for. */}
+      <MentionNotice />
     </div>
   )
 }

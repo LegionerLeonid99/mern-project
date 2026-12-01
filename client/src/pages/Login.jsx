@@ -46,6 +46,7 @@ import {
 import kardexLogo from "../assets/kardex-logo.png";
 import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
 import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import { showToast } from "../utils/toast";
 
 // SPRINT 4 - Shared profile picture and initials component.
 import UserAvatar from "../components/UserAvatar";
@@ -162,7 +163,8 @@ function readSwitchFromHash() {
  * - Renders recent-login cards from this browser that prefill email and focus password input.
  * - Provides "Forgot password?" link to `#forgot` route.
  * - Renders OAuth buttons that redirect to `/api/auth/:provider?mode=login`.
- * - Displays pop-in toast notifications (errors, success, info) in an aria-live region.
+ * - Fires pop-in toast notifications (errors, success, info) via the shared `utils/toast.js` /
+ *   `<ToastHost />` system (mounted once in App.jsx), rather than rendering its own.
  *
  * SPRINT 4 - Recent login cards display saved profile pictures
  * using the shared UserAvatar component.
@@ -182,44 +184,29 @@ function Login() {
     const [sessionConflict, setSessionConflict] = useState(null);
     const [fieldErrors, setFieldErrors] = useState({});
     const [formError, setFormError] = useState("");
-    const toastIdRef = useRef(1);
-    // Initial toast: surface OAuth error or ?email= switch prompt if present; otherwise stay hidden.
-    const [toast, setToast] = useState(() => {
-        const oauthError = readOAuthErrorFromHash();
-        if (oauthError) return { id: 1, message: oauthError, type: "error" };
-        if (initialPrefillEmail) {
-            return {
-                id: 1,
-                message: `Enter the password for ${initialPrefillEmail} to sign in.`,
-                type: "info",
-            };
-        }
-        return null;
-    });
-    const showToast = (message, type = "info") => {
-        toastIdRef.current += 1;
-        setToast({ id: toastIdRef.current, message, type });
-    };
     const [providers, setProviders] = useState(null);
     const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(3));
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
     const emailInputRef = useRef(null); // ref to focus email input when switching to a different account
     const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
     const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
+    const initialPrefillEmailRef = useRef(initialPrefillEmail); // mount-time snapshot, so the effect below has no reactive dep on it
     const hasSwitchRef = useRef(initialSwitchAccount);
     const [prefs, updatePrefs] = usePreferences();
     const theme = resolveEffectiveTheme(prefs.theme);
 
-    // Auto-dismiss pop-in toast after 5 seconds.
+    // Surface an initial toast — OAuth error or ?email= switch prompt, if
+    // either is present in the hash — then clear those params so they don't
+    // persist on refresh, and focus the appropriate input when routed via
+    // #login?email=... or #login?switch=1. The toast itself is shared (see
+    // utils/toast.js + <ToastHost /> in App.jsx).
     useEffect(() => {
-        if (!toast) return undefined;
-        const timer = setTimeout(() => setToast(null), 5000);
-        return () => clearTimeout(timer);
-    }, [toast]);
-
-    // Clear OAuth error / email / switch query params from hash on mount so they don't persist on refresh,
-    // and focus the appropriate input when routed via #login?email=... or #login?switch=1.
-    useEffect(() => {
+        const oauthError = readOAuthErrorFromHash();
+        if (oauthError) {
+            showToast(oauthError, "error");
+        } else if (initialPrefillEmailRef.current) {
+            showToast(`Enter the password for ${initialPrefillEmailRef.current} to switch accounts.`, "info");
+        }
         if (
             window.location.hash.includes("oauthError=") ||
             window.location.hash.includes("email=") ||
@@ -307,7 +294,6 @@ function Login() {
             return;
         }
         setBusy(true);
-        setToast(null);
         setSessionConflict(null);
         try {
             const { user, token } = await signIn({ email: trimmedEmail, password, remember });
@@ -338,7 +324,6 @@ function Login() {
         setFormError("");
         setEmail("");
         setPassword("");
-        setToast(null);
         emailInputRef.current?.focus();
     };
 
@@ -355,57 +340,6 @@ function Login() {
 
     return (
         <div className="grid w-full flex-1 items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
-            {toast && (
-                <div
-                    key={toast.id}
-                    role={toast.type === "error" ? "alert" : "status"}
-                    aria-live={toast.type === "error" ? "assertive" : "polite"}
-                    className={`kardex-toast-in fixed top-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-[var(--bg)] px-4 py-3 text-sm text-[var(--text-h)] shadow-[var(--shadow)] sm:top-6 sm:right-6 ${toast.type === "error"
-                        ? "border-[var(--danger)]/50 border-l-4 border-l-[var(--danger)]"
-                        : "border-[var(--accent-border)] border-l-4 border-l-[var(--accent)]"
-                        }`}
-                >
-                    <svg
-                        viewBox="0 0 24 24"
-                        width={18}
-                        height={18}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                        className={`mt-0.5 shrink-0 ${toast.type === "error"
-                            ? "text-[var(--danger)]"
-                            : "text-[var(--accent)]"
-                            }`}
-                    >
-                        {toast.type === "error" ? (
-                            <>
-                                <circle cx="12" cy="12" r="10" />
-                                <line x1="12" y1="8" x2="12" y2="12" />
-                                <line x1="12" y1="16" x2="12.01" y2="16" />
-                            </>
-                        ) : (
-                            <>
-                                <circle cx="12" cy="12" r="10" />
-                                <path d="m9 12 2 2 4-4" />
-                            </>
-                        )}
-                    </svg>
-                    <p className="m-0 flex-1 text-xs leading-relaxed font-medium text-[var(--text-h)]">
-                        {toast.message}
-                    </p>
-                    <button
-                        type="button"
-                        onClick={() => setToast(null)}
-                        aria-label="Dismiss notification"
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-base leading-none text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    >
-                        ×
-                    </button>
-                </div>
-            )}
             {/* ---- Section: Left welcome & value-proposition panel (AnchorFlow reference) ----
                 Desktop-only: hidden below lg so mobile users land straight on the sign-in
                 section, which already carries its own KARDEX logo. */}
@@ -536,7 +470,6 @@ function Login() {
                                     return;
                                 }
                                 setBusy(true);
-                                setToast(null);
                                 try {
                                     const result = await verifyAndSwitchAccount(user.email);
                                     if (result.ok) {

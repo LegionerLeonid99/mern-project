@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { fetchRecentActivity } from '../api/dashboard'
+import { api as fetchProjects } from '../api/projects'
 import { activityPhrase, activityActionLabel, initialsFor, timeAgo } from '../utils/activityFeed'
 
 // Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
@@ -99,15 +100,36 @@ function Activity() {
   const [scope, setScope] = useState('everyone')
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [items, setItems] = useState([])
+  // '' = every project the signed-in user belongs to (the previous,
+  // only behaviour). A specific value scopes the GET /activity call
+  // itself (see fetchRecentActivity's projectId param) rather than
+  // filtering client-side, so paging/limits stay meaningful per project.
+  const [projectFilter, setProjectFilter] = useState('')
+  const [projectOptions, setProjectOptions] = useState([])
+  const projectFilterId = useId()
+
+  useEffect(() => {
+    let cancelled = false
+    fetchProjects()
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) setProjectOptions(data)
+      })
+      .catch(() => {
+        /* Project list is just for the filter dropdown — leave it empty on failure. */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const load = useCallback(() => {
-    fetchRecentActivity(100)
+    fetchRecentActivity(100, projectFilter)
       .then((data) => {
         setItems(buildRows(data))
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
-  }, [])
+  }, [projectFilter])
 
   useEffect(() => {
     load()
@@ -223,29 +245,51 @@ function Activity() {
               })}
             </div>
 
-            <div
-              role="group"
-              aria-label="Filter activity by who"
-              className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]"
-            >
-              {SCOPE_OPTIONS.map((opt) => {
-                const selected = scope === opt.value
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setScope(opt.value)}
-                    className={`min-h-9 px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                      selected
-                        ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
-                        : 'text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {/* Scopes the GET /activity call itself to one project
+                  (see fetchRecentActivity's projectId param) — '' keeps
+                  the previous, every-project-the-user-belongs-to behaviour. */}
+              <label htmlFor={projectFilterId} className="sr-only">
+                Filter activity by project
+              </label>
+              <select
+                id={projectFilterId}
+                value={projectFilter}
+                onChange={(e) => setProjectFilter(e.target.value)}
+                className="min-h-9 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+              >
+                <option value="">All projects</option>
+                {projectOptions.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+
+              <div
+                role="group"
+                aria-label="Filter activity by who"
+                className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]"
+              >
+                {SCOPE_OPTIONS.map((opt) => {
+                  const selected = scope === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setScope(opt.value)}
+                      className={`min-h-9 px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                        selected
+                          ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
+                          : 'text-[var(--text)] hover:bg-[var(--social-bg)] hover:text-[var(--text-h)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
 

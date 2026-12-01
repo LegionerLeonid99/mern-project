@@ -20,6 +20,13 @@ import { ClockIcon } from './dashboardIcons';
  * page). Capped at MAX_ROWS rows per scope — paging past that belongs
  * behind "All activity", not in a card that grows.
  *
+ * Refreshes on taskschange/projectschange (same-tab mutations) AND on a
+ * POLL_INTERVAL_MS timer — this app has no websocket/push layer, so an
+ * activity entry created by someone else's browser session (a different
+ * account, or the same account in another tab) would otherwise never
+ * reach an already-open dashboard until it's manually reloaded. The
+ * timer is this card's only way to notice that kind of change.
+ *
  * Always exactly MAX_ROWS rows' worth of height, whatever is being shown
  * (loading, an error, a full list, fewer real rows than MAX_ROWS, or none
  * at all) and whichever scope is picked ("Everyone" almost always has
@@ -33,6 +40,9 @@ import { ClockIcon } from './dashboardIcons';
  * instead, same as every other truncated row on this dashboard.
  */
 const MAX_ROWS = 5;
+// How often to poll for activity from other sessions/accounts while this
+// card is open — see the "Refreshes on" note above.
+const POLL_INTERVAL_MS = 20000;
 
 const SCOPE_OPTIONS = [
   { value: 'everyone', label: 'Everyone' },
@@ -200,9 +210,11 @@ export default function RecentActivity({ onSeeAllClick }) {
     load();
     window.addEventListener('taskschange', load);
     window.addEventListener('projectschange', load);
+    const pollId = window.setInterval(load, POLL_INTERVAL_MS);
     return () => {
       window.removeEventListener('taskschange', load);
       window.removeEventListener('projectschange', load);
+      window.clearInterval(pollId);
     };
   }, [load]);
 

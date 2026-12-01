@@ -10,7 +10,15 @@ import { BellIcon } from './dashboardIcons';
  */
 export default function InvitationsBar({ invitationCount, onReviewClick, onDismissClick }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', borderRadius: 8, padding: '9px 10px 9px 16px', whiteSpace: 'nowrap', flex: 'none' }}>
+    <div
+      // Lets MentionNotice.jsx measure this pill's actual on-screen
+      // position (via getBoundingClientRect) so its own notice can sit
+      // flush beneath it at any viewport width — WelcomeStrip.jsx wraps
+      // at narrower widths, moving this pill well below the header, so a
+      // fixed pixel guess alone can't track it everywhere.
+      data-invitations-pill=""
+      style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', borderRadius: 8, padding: '9px 10px 9px 16px', whiteSpace: 'nowrap', flex: 'none' }}
+    >
       <button
         type="button"
         onClick={onReviewClick}
