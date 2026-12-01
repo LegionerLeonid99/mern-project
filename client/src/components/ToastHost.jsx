@@ -71,12 +71,18 @@ function Toast({ toast, onDismiss }) {
  *
  * Queues toasts rather than the single-toast-replaces-the-last behaviour this
  * started with: now that more than one independent source can fire a toast
- * (Login.jsx's own call sites, Sprint 5's mention-toast polling, and
- * presumably more down the line — invitations, etc.), two arriving close
- * together must both actually be seen rather than the second silently
- * clobbering the first mid-read. Each queued toast stacks downward from the
- * top-right corner and dismisses on its own 5-second timer, independent of
- * the others.
+ * (Login.jsx's own call sites, and presumably more down the line —
+ * invitations, etc.), two arriving close together must both actually be seen
+ * rather than the second silently clobbering the first mid-read. Each queued
+ * toast stacks downward from the top-right corner and dismisses on its own
+ * 5-second timer, independent of the others.
+ *
+ * This used to also render a `persist: true` variant that stayed up until
+ * dismissed, for the mention notification — removed, since a toast only
+ * ever lives in this component's React state, which a page refresh wipes
+ * even while the thing it represented (an unread mention) still is. The
+ * mention notification is its own always-rendered, persistently-backed
+ * component now — see MentionNotice.jsx — not a toast.
  */
 export default function ToastHost() {
   const [toasts, setToasts] = useState([]);

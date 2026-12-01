@@ -14,6 +14,17 @@ let nextToastId = 1;
 /**
  * Fires a toast notification. Picked up by any mounted <ToastHost /> (there
  * should only ever be one, in App.jsx) via the 'toast' window event.
+ *
+ * There used to be a `persist` option here, keeping a toast up until
+ * dismissed instead of auto-clearing after 5s, added for the mention
+ * notification. It's gone: a toast only ever lives in ToastHost's React
+ * state, so a page refresh silently wiped it even while the mention it
+ * represented was still unread — not what a persistent notice needs. The
+ * mention notification is now MentionNotice.jsx's own aggregate "N new
+ * mentions" pill, computed fresh on every mount from the same localStorage
+ * "opened" tracking that drives its row's New pill (utils/mentionAlerts.js),
+ * so it survives a refresh for as long as the mention stays unread —
+ * independent of this toast system entirely.
  * @param {string} message
  * @param {'info'|'success'|'error'} [type]
  * @returns {number} the toast's id, in case a caller ever needs to track it

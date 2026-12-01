@@ -4,7 +4,7 @@ import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
 import ToastHost from './components/ToastHost'
-import MentionToastWatcher from './components/MentionToastWatcher'
+import MentionNotice from './components/MentionNotice'
 import Activity from './pages/Activity'
 import Home from './pages/Home'
 import Invitations from './pages/Invitations'
@@ -252,7 +252,7 @@ function App() {
       <ToastHost />
       {/* Only mounted here, not on the chrome-free auth screens below — those
           are for signed-out users, so there's nothing yet to watch for. */}
-      <MentionToastWatcher />
+      <MentionNotice />
     </div>
   )
 }
