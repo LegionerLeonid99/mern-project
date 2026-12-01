@@ -11,8 +11,6 @@ async function request(projectId, path, { signal, method = 'GET', body } = {}) {
     response = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(projectId)}${path}`, {
       method,
       signal,
-      // SPRINT 3 - Send authentication headers with every request so the backend
-      // can enforce project membership and RBAC.
       headers: authHeaders(baseHeaders),
       ...(body !== undefined && {
         body: JSON.stringify(body),
@@ -97,11 +95,22 @@ export async function loadBoard(projectId, signal) {
   };
 }
 
-export async function createTask(projectId, fields) {
+export async function loadTaskAssignees(projectId, signal) {
+  const members = await request(projectId, '/task-assignees', { signal });
+  if (
+    !Array.isArray(members) ||
+    members.some((member) => typeof member?.email !== 'string' || typeof member.name !== 'string')
+  ) {
+    throw new Error('The server returned invalid task assignees.');
+  }
+  return members;
+}
+
+export async function createTask(projectId, fields, initialBriefing) {
   return taskFromApi(
     await request(projectId, '/tasks', {
       method: 'POST',
-      body: fields,
+      body: initialBriefing ? { ...fields, initialBriefing } : fields,
     }),
   );
 }
@@ -164,14 +173,6 @@ export async function loadPersonalCalendar(signal) {
   return { ...data, tasks: data.tasks.map(taskFromApi) };
 }
 
-export async function updatePersonalCalendarTask(projectId, id, fields) {
-  const task = await request(projectId, `/assigned-tasks/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body: fields,
-  });
-  return taskFromApi(task);
-}
-
 export function loadTaskComments(projectId, taskId, signal) {
   return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments`, { signal });
 }
@@ -185,13 +186,24 @@ export function saveTaskComment(projectId, taskId, commentId, fields) {
 }
 
 export function deleteTaskComment(projectId, taskId, commentId) {
-  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`, {
-    method: 'DELETE',
-  });
+  return request(
+    projectId,
+    `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
 }
 
 export function loadTaskPromptRecords(projectId, taskId, signal) {
   return request(projectId, `/tasks/${encodeURIComponent(taskId)}/prompt-records`, { signal });
+}
+
+export function saveCurrentBriefing(projectId, taskId, fields, initialBriefingGrant) {
+  return request(projectId, `/tasks/${encodeURIComponent(taskId)}/current-briefing`, {
+    method: 'PUT',
+    body: fields ? { ...fields, initialBriefingGrant } : { briefing: null },
+  });
 }
 
 export function saveTaskPromptRecord(projectId, taskId, recordId, fields) {
