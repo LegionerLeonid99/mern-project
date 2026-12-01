@@ -1190,10 +1190,7 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     (await request(alpha, commentPath, 'PATCH', { text: 'Not mine' }, 'teammate-test')).status,
     404,
   );
-  assert.equal(
-    (await request(alpha, commentPath, 'DELETE', undefined, 'teammate-test')).status,
-    404,
-  );
+  assert.equal((await request(alpha, commentPath, 'DELETE', undefined, 'author-test')).status, 404);
   const editedComment = await request(
     alpha,
     commentPath,
@@ -1210,6 +1207,93 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     (await request(alpha, commentsPath, 'GET', undefined, true)).data.comments.map(({ id }) => id),
     [reply.data.id],
   );
+
+  await t.test('owners can delete former members’ comments but cannot edit them', async () => {
+    const posted = await request(
+      alpha,
+      commentsPath,
+      'POST',
+      { text: 'Former member comment.' },
+      'author-test',
+    );
+    assert.equal(posted.status, 201);
+    assert.equal(posted.data.canDelete, true);
+    const path = `${commentsPath}/${posted.data.id}`;
+    const members = projects[0].members;
+    const index = members.indexOf(authorMember);
+    members.splice(index, 1);
+    try {
+      const ownerThread = await request(alpha, commentsPath);
+      const comment = ownerThread.data.comments.find(({ id }) => id === posted.data.id);
+      assert.equal(comment.mine, false);
+      assert.equal(comment.canDelete, true);
+      assert.equal(
+        (await request(alpha, path, 'PATCH', { text: 'Not editable by owner' })).status,
+        404,
+      );
+      assert.equal(
+        (await request(alpha, `${anotherTaskPath}/${posted.data.id}`, 'DELETE')).status,
+        404,
+      );
+      assert.equal((await request(alpha, path, 'DELETE')).status, 204);
+    } finally {
+      members.splice(index, 0, authorMember);
+    }
+  });
+
+  await t.test('project managers can delete their own comments only', async () => {
+    const priorRole = otherMember.role;
+    otherMember.role = 'project manager';
+    try {
+      const thread = await request(alpha, commentsPath, 'GET', undefined, 'teammate-test');
+      assert.equal(thread.data.comments.find(({ id }) => id === reply.data.id).canDelete, true);
+      const otherComment = await request(alpha, commentsPath, 'POST', { text: 'Owner comment.' });
+      assert.equal(otherComment.status, 201);
+      const path = `${commentsPath}/${otherComment.data.id}`;
+      const updatedThread = await request(alpha, commentsPath, 'GET', undefined, 'teammate-test');
+      assert.equal(
+        updatedThread.data.comments.find(({ id }) => id === otherComment.data.id).canDelete,
+        false,
+      );
+      assert.equal((await request(alpha, path, 'DELETE', undefined, 'teammate-test')).status, 404);
+      assert.equal((await request(alpha, path, 'DELETE')).status, 204);
+      const ownComment = await request(
+        alpha,
+        commentsPath,
+        'POST',
+        { text: 'Manager comment.' },
+        'teammate-test',
+      );
+      assert.equal(ownComment.status, 201);
+      assert.equal(
+        (
+          await request(
+            alpha,
+            `${commentsPath}/${ownComment.data.id}`,
+            'DELETE',
+            undefined,
+            'teammate-test',
+          )
+        ).status,
+        204,
+      );
+    } finally {
+      otherMember.role = priorRole;
+    }
+  });
+
+  await t.test('Observers can post, edit, and delete their own comments', async () => {
+    const auth = 'observer-test';
+    const posted = await request(alpha, commentsPath, 'POST', { text: 'Observer comment.' }, auth);
+    assert.equal(posted.status, 201);
+    assert.equal(posted.data.mine, true);
+    assert.equal(posted.data.canDelete, true);
+    const path = `${commentsPath}/${posted.data.id}`;
+    const edited = await request(alpha, path, 'PATCH', { text: 'Observer edit.' }, auth);
+    assert.equal(edited.status, 200);
+    assert.equal(edited.data.canDelete, true);
+    assert.equal((await request(alpha, path, 'DELETE', undefined, auth)).status, 204);
+  });
 
   const promptRecordsPath = `/tasks/${first._id}/prompt-records`;
   const currentBriefingPath = `/tasks/${first._id}/current-briefing`;

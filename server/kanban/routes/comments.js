@@ -1,9 +1,14 @@
-// Task comment history and author-owned comment updates.
+// Task comment history, author edits, and author or owner deletion.
 const mongoose = require('mongoose');
 const { requireAuth } = require('../../middleware/auth');
 const { hasPermission } = require('../../middleware/projectPermissions');
 const { commentFields } = require('../validation');
-const { findProjectMember, forbidden, membershipQuery } = require('../routeHelpers');
+const {
+  findProjectMember,
+  forbidden,
+  isProjectOwner,
+  membershipQuery,
+} = require('../routeHelpers');
 
 function registerComments(router, { Project, Task, TaskComment }) {
   // Task comments — scoped to authenticated members of the project (returns 404 to outsiders).
@@ -22,11 +27,13 @@ function registerComments(router, { Project, Task, TaskComment }) {
     if (!task) return res.status(404).json({ error: 'Task not found in this project.' });
     req.commentScope = { projectId, taskId };
     req.commentMembers = project.members;
+    req.commentMember = member;
     next();
   }
 
-  function commentResponse(comment, user) {
+  function commentResponse(comment, req) {
     const { _id, authorId, authorName, text, mentions, createdAt, editedAt } = comment;
+    const mine = authorId === String(req.user._id);
     return {
       id: String(_id),
       authorName,
@@ -34,7 +41,8 @@ function registerComments(router, { Project, Task, TaskComment }) {
       mentions,
       createdAt,
       editedAt,
-      mine: authorId === String(user._id),
+      mine,
+      canDelete: mine || isProjectOwner(req.commentMember),
     };
   }
 
@@ -50,7 +58,7 @@ function registerComments(router, { Project, Task, TaskComment }) {
         .sort({ createdAt: 1, _id: 1 })
         .lean();
       res.json({
-        comments: comments.map((comment) => commentResponse(comment, req.user)),
+        comments: comments.map((comment) => commentResponse(comment, req)),
         members: req.commentMembers.map(({ email, name }) => ({ id: email, name })),
       });
     })
@@ -62,7 +70,7 @@ function registerComments(router, { Project, Task, TaskComment }) {
         authorId: String(req.user._id),
         authorName: req.user.name,
       });
-      res.status(201).json(commentResponse(comment, req.user));
+      res.status(201).json(commentResponse(comment, req));
     });
 
   router
@@ -79,10 +87,13 @@ function registerComments(router, { Project, Task, TaskComment }) {
         { new: true, runValidators: true },
       );
       if (!comment) return res.status(404).json({ error: 'Editable comment not found.' });
-      res.json(commentResponse(comment, req.user));
+      res.json(commentResponse(comment, req));
     })
     .delete(async (req, res) => {
-      const comment = await TaskComment.findOneAndDelete(ownCommentQuery(req));
+      const query = isProjectOwner(req.commentMember)
+        ? { ...req.commentScope, _id: req.params.commentId }
+        : ownCommentQuery(req);
+      const comment = await TaskComment.findOneAndDelete(query);
       if (!comment) return res.status(404).json({ error: 'Editable comment not found.' });
       res.status(204).end();
     });

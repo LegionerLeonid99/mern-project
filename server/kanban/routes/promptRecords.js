@@ -3,7 +3,7 @@ const { hasPermission, requirePermission } = require('../../middleware/projectPe
 const { promptRecordFields } = require('../validation');
 const { libraryRecordsOnly } = require('../promptRecordFilters');
 const { allowsInitialBriefing } = require('../initialBriefingGrant');
-const { canEditCurrentBriefing, forbidden } = require('../routeHelpers');
+const { canEditCurrentBriefing, forbidden, isProjectOwner } = require('../routeHelpers');
 
 function registerPromptRecords(router, { Task, TaskPromptRecord }) {
   async function loadPromptRecordTask(req, res, next) {
@@ -24,12 +24,8 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
     return hasPermission(req.currentMember?.role, 'create_tasks');
   }
 
-  function isProjectOwner(req) {
-    return req.currentMember?.role?.trim().toLowerCase() === 'owner';
-  }
-
   function libraryRecordWriteScope(req) {
-    if (isProjectOwner(req)) return {};
+    if (isProjectOwner(req.currentMember)) return {};
     return canCreateTasks(req) ? { authorId: String(req.user._id) } : null;
   }
 

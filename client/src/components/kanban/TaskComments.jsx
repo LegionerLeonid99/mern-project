@@ -275,39 +275,43 @@ function TaskComments({ projectId, taskId }) {
                     {comment.editedAt && <span className="text-[var(--text)]">· edited</span>}
                   </div>
                   {editing === comment.id ? commentEditor : <CommentText comment={comment} />}
-                  {comment.mine && (
+                  {(comment.mine || comment.canDelete) && (
                     <div className={editing === comment.id ? 'hidden' : 'flex gap-3'}>
-                      <button
-                        type="button"
-                        className={inlineAction}
-                        disabled={busy || editing !== null || deleting !== null}
-                        onClick={(event) => {
-                          commentAction.current = event.currentTarget;
-                          composeDraft.current = draft;
-                          setEditing(comment.id);
-                          setDraft({ text: comment.text, mentions: comment.mentions });
-                          setCursor(null);
-                          setError('');
-                        }}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className={inlineAction}
-                        disabled={busy || editing !== null || deleting !== null}
-                        onClick={(event) => {
-                          commentAction.current = event.currentTarget;
-                          setDeleting(comment.id);
-                          setCursor(null);
-                          setError('');
-                        }}
-                      >
-                        Delete
-                      </button>
+                      {comment.mine && (
+                        <button
+                          type="button"
+                          className={inlineAction}
+                          disabled={busy || editing !== null || deleting !== null}
+                          onClick={(event) => {
+                            commentAction.current = event.currentTarget;
+                            composeDraft.current = draft;
+                            setEditing(comment.id);
+                            setDraft({ text: comment.text, mentions: comment.mentions });
+                            setCursor(null);
+                            setError('');
+                          }}
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {comment.canDelete && (
+                        <button
+                          type="button"
+                          className={inlineAction}
+                          disabled={busy || editing !== null || deleting !== null}
+                          onClick={(event) => {
+                            commentAction.current = event.currentTarget;
+                            setDeleting(comment.id);
+                            setCursor(null);
+                            setError('');
+                          }}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   )}
-                  {deleting === comment.id && (
+                  {comment.canDelete && deleting === comment.id && (
                     <div>
                       <div className="flex flex-wrap items-center gap-3">
                         <span>Delete this comment?</span>

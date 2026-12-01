@@ -17,6 +17,10 @@ function canPerform(req, permission) {
   return hasPermission(req.currentMember?.role, permission);
 }
 
+function isProjectOwner(member) {
+  return member?.role?.trim().toLowerCase() === 'owner';
+}
+
 // Return permission errors using the Kanban response format.
 function forbidden(res, message) {
   return res.status(403).json({ error: message });
@@ -154,6 +158,7 @@ module.exports = {
   createTaskActivityLogger,
   findProjectMember,
   forbidden,
+  isProjectOwner,
   membershipQuery,
   registerProjectMembership,
   REASSIGN_DENIED,
