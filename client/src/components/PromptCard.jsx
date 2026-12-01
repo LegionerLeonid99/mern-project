@@ -1,5 +1,5 @@
 // client/src/components/PromptCard.jsx
-// One prompt record as a card: title, AI tool, a few facts, a short preview and two buttons.
+// One prompt record as a card: title, AI tool, a few facts, a short preview and the buttons (Delete only when allowed).
 // It only displays what it is given. The page (Prompts.jsx) does the copying and opens the popup.
 
 import { metaParts, promptText } from '../utils/promptView';
@@ -8,7 +8,7 @@ const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 const button = `min-h-9 rounded-md border border-[var(--border-strong)] px-3 text-[var(--text-h)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] ${focusRing}`;
 
-export default function PromptCard({ prompt, showProject, onCopy, onView }) {
+export default function PromptCard({ prompt, showProject, onCopy, onView, onDelete }) {
   const preview = promptText(prompt);
 
   return (
@@ -34,6 +34,12 @@ export default function PromptCard({ prompt, showProject, onCopy, onView }) {
         <button type="button" onClick={() => onView(prompt.entryId)} aria-label={`View ${prompt.title}`} className={button}>
           View
         </button>
+        {/* canDelete comes from the server (the author of the prompt or the owner of the project) */}
+        {prompt.canDelete && (
+          <button type="button" onClick={() => onDelete(prompt)} aria-label={`Delete ${prompt.title}`} className={`${button} text-[var(--danger)]`}>
+            Delete
+          </button>
+        )}
       </div>
     </article>
   );

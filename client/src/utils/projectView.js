@@ -1,7 +1,7 @@
 // client/src/utils/projectView.js
 // How the Projects page picks and orders the projects it shows: search, "Show" (active or inactive)
 // and "Sort by". These are plain functions with no React in them, so they are easy to test.
-// They only change what is displayed. They never change the order that is saved on the server.
+// Favourites are always shown first. They only change what is displayed. They never change the order that is saved on the server.
 
 // A project that has not been visited for this many days counts as inactive.
 export const INACTIVE_AFTER_DAYS = 14;
@@ -22,6 +22,7 @@ export const SHOW_OPTIONS = [
   { value: 'all', label: 'All projects' },
   { value: 'active', label: 'Active' },
   { value: 'inactive', label: 'Inactive' },
+  { value: 'favourites', label: 'Favourites' },
 ];
 
 // When the project was last used. A project nobody has opened yet counts from the day it was created,
@@ -44,6 +45,7 @@ export function getVisibleProjects(projects, { search = '', show = 'all', sort =
     if (text && !project.name.toLowerCase().includes(text)) return false;
     if (show === 'active') return isActive(project, now);
     if (show === 'inactive') return !isActive(project, now);
+    if (show === 'favourites') return Boolean(project.favourite);
     return true;
   });
 
@@ -56,5 +58,6 @@ export function getVisibleProjects(projects, { search = '', show = 'all', sort =
   if (sort === 'created-oldest') shown.sort((a, b) => created(a) - created(b));
   if (sort === 'name') shown.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 
-  return shown;
+  // Favourites always come first, in the order chosen above. The two lists are new arrays, so nothing is changed in place.
+  return [...shown.filter((project) => project.favourite), ...shown.filter((project) => !project.favourite)];
 }

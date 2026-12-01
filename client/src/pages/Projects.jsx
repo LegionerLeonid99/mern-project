@@ -7,6 +7,7 @@ import Breadcrumb from '../components/Breadcrumb';
 import CreateProjectDialog from '../components/CreateProjectDialog';
 import ConfirmNameDialog from '../components/ConfirmNameDialog';
 import ProjectPopup from '../components/ProjectPopup';
+import FavouriteButton from '../components/FavouriteButton';
 import { api } from '../api/projects';
 import { formatDate, formatDateTime } from '../utils/formatDate';
 import { SORT_OPTIONS, SHOW_OPTIONS, INACTIVE_AFTER_DAYS, getVisibleProjects } from '../utils/projectView';
@@ -288,6 +289,21 @@ export default function Projects() {
     window.dispatchEvent(new Event('projectschange'));
   };
 
+  // Star or unstar a project. The star changes straight away, then it is saved. If the server refuses, it goes back.
+  const handleFavourite = async (project) => {
+    const favourite = !project.favourite;
+    setError('');
+    setProjects((current) => current.map((p) => (p.id === project.id ? { ...p, favourite } : p)));
+    try {
+      await api(`/${project.id}/favourite`, { method: 'PATCH', body: JSON.stringify({ favourite }) });
+      setMessage(favourite ? `${project.name} added to favourites.` : `${project.name} removed from favourites.`);
+      window.dispatchEvent(new Event('projectschange'));
+    } catch (err) {
+      setProjects((current) => current.map((p) => (p.id === project.id ? { ...p, favourite: !favourite } : p)));
+      setError(err.message);
+    }
+  };
+
   // The projects to show. While managing, every project is shown in the saved order, because
   // reordering needs the full list (the search, Show and Sort by are hidden then).
   const visibleProjects = managing ? projects : getVisibleProjects(projects, { search, show, sort });
@@ -368,6 +384,7 @@ export default function Projects() {
           <div className="text-xs text-[var(--text)]">
             <p>Drag the dots or use Up / Down to reorder.</p>
             <p>Click a name or description to edit it.</p>
+            <p>Favourites always show first outside manage mode.</p>
           </div>
         ) : (
           /* Search, Show and Sort by (hidden while managing, because reordering needs the full list) */
@@ -409,7 +426,7 @@ export default function Projects() {
       </div>
 
       {/* Explains the word "inactive" so the filter is not a mystery */}
-      {!managing && show !== 'all' && (
+      {!managing && (show === 'active' || show === 'inactive') && (
         <p className="page-note">
           {show === 'active' ? 'Active' : 'Inactive'} means {show === 'active' ? 'visited' : 'not visited'} in the last {INACTIVE_AFTER_DAYS} days.
           A new project counts from the day it was created.
@@ -544,32 +561,36 @@ export default function Projects() {
                 )}
               </div>
 
-              {/* The + button (hidden while managing). It opens the popup in the middle of the page. */}
-              {!managing && (
-                <div>
-                  <button
-                    type="button"
-                    id={`plus-${project.id}`}
-                    onClick={() => setSelectedId(selectedId === project.id ? null : project.id)}
-                    aria-label={`Overview of ${project.name}`}
-                    aria-haspopup="dialog"
-                    aria-expanded={selectedId === project.id}
-                    className={`flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--text-h)] hover:text-[var(--accent)] ${focusRing}`}
-                  >
-                    <PlusIcon />
-                  </button>
+              {/* The star, then the + button (hidden while managing). The + opens the popup in the middle of the page. */}
+              <div className="flex items-center">
+                <FavouriteButton favourite={Boolean(project.favourite)} name={project.name} onToggle={() => handleFavourite(project)} />
+                {!managing && (
+                  <div>
+                    <button
+                      type="button"
+                      id={`plus-${project.id}`}
+                      onClick={() => setSelectedId(selectedId === project.id ? null : project.id)}
+                      aria-label={`Overview of ${project.name}`}
+                      aria-haspopup="dialog"
+                      aria-expanded={selectedId === project.id}
+                      className={`flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--text-h)] hover:text-[var(--accent)] ${focusRing}`}
+                    >
+                      <PlusIcon />
+                    </button>
 
-                  {selectedId === project.id && (
-                    <ProjectPopup
-                      project={project}
-                      onClose={closePopup}
-                      onInvite={handleInvite}
-                      onDelete={() => askToConfirm('delete', project)}
-                      onEnter={enterProject}
-                    />
-                  )}
-                </div>
-              )}
+                    {selectedId === project.id && (
+                      <ProjectPopup
+                        project={project}
+                        onClose={closePopup}
+                        onInvite={handleInvite}
+                        onDelete={() => askToConfirm('delete', project)}
+                        onEnter={enterProject}
+                        onFavourite={() => handleFavourite(project)}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* The date, team size and when someone last opened it */}
