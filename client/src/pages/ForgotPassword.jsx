@@ -17,7 +17,7 @@
 // There is no email transport in this project, so the server returns the
 // single-use reset token and we render the reset link right on the card.
 // Forgot password page — created by c24059454 on 2026-11-18 (branch Daniil-Sprint2, commit "feat: forgot-password and reset-password pages")
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { forgotPassword, getSession } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
 import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
@@ -72,18 +72,9 @@ function ForgotPassword() {
   // UI state machine: null = email form; { email, token } = "link ready" panel.
   // token is the raw single-use reset token returned by the server (only for known emails).
   const [sent, setSent] = useState(null);
-  // Copied toast state for the "Copy link" button — shows "Copied ✓" for 2.5s.
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef(null);
   // Light/dark toggle state — unified with workspace preferences.
   const [prefs, updatePrefs] = usePreferences();
   const theme = resolveEffectiveTheme(prefs.theme);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-    };
-  }, []);
 
   /**
    * Submit handler for the "Create reset link" form.
@@ -108,14 +99,8 @@ function ForgotPassword() {
     setError("");
     setStatus("Sending reset email…");
     try {
-      const data = await forgotPassword(trimmed);
-      // Server returns { sent: true, emailSent, devFallback, resetToken? }.
-      // Only show the on-screen fallback link in local dev when SMTP is not configured.
-      setSent({
-        email: trimmed.toLowerCase(),
-        token: data.devFallback && data.resetToken ? data.resetToken : null,
-        emailSent: Boolean(data.emailSent),
-      });
+      await forgotPassword(trimmed);
+      setSent({ email: trimmed.toLowerCase() });
       setStatus("");
     } catch (err) {
       setStatus("");
@@ -123,35 +108,6 @@ function ForgotPassword() {
       emailInputRef.current?.focus();
     } finally {
       setBusy(false);
-    }
-  };
-
-  /**
-   * Builds the full client-side reset link from the token returned by the server.
-   * Format: <origin>/<pathname>#resetpassword?token=<token>
-   * The ResetPassword page reads the token from the hash query via readTokenFromHash().
-   * Using window.location.origin + pathname ensures the link works regardless of base path.
-   */
-  const resetLink = sent?.token
-    ? `${window.location.origin}${window.location.pathname}#resetpassword?token=${sent.token}`
-    : "";
-
-  /**
-   * Copies the full reset link to the system clipboard.
-   * Shows a 2.5s "Copied ✓" toast on the button via the copied state.
-   * Falls back to a status message if the browser blocks clipboard access (e.g., insecure context).
-   */
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(resetLink);
-      setCopied(true);
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 2500);
-    } catch {
-      setStatus("Your browser blocked clipboard access — select the token and copy it manually.");
     }
   };
 
@@ -255,42 +211,12 @@ function ForgotPassword() {
             // --- LINK READY PANEL (sent !== null) ---
             <>
               <p className="mt-2 text-sm text-[var(--text)]">
-                {sent.token
-                  ? `Local Dev Inbox captured the email for ${sent.email}, and your dev reset link is shown below.`
-                  : `If ${sent.email} has an account, we sent a password reset link. Check your inbox (and spam folder).`}
+                If {sent.email} has an account, we sent a password reset link. Check your inbox (and spam folder).
               </p>
-
-              {sent.token && (
-                <div className="mt-4 flex flex-col gap-3">
-                  {/* Direct anchor to the reset page — same token in hash query */}
-                  <a
-                    href={`#resetpassword?token=${sent.token}`}
-                    className="inline-flex min-h-10 items-center justify-center rounded-sm bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--code-bg)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                  >
-                    Open reset link
-                  </a>
-                  <p className="text-xs text-[var(--text)]">
-                    Or paste this one-time token into the reset form later:
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <code className="min-w-0 flex-1 truncate rounded-sm border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--text-h)]">
-                      {sent.token}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={copyLink}
-                      aria-label="Copy the full reset link"
-                      className="min-h-9 shrink-0 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    >
-                      {copied ? "Copied ✓" : "Copy link"}
-                    </button>
-                  </div>
-                </div>
-              )}
 
               <button
                 type="button"
-                onClick={() => { setSent(null); setCopied(false); setStatus(""); setError(""); }}
+                onClick={() => { setSent(null); setStatus(""); setError(""); }}
                 className="mt-4 inline-flex min-h-9 items-center text-sm text-[var(--accent)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
                 Use a different email

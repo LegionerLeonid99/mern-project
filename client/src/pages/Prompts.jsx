@@ -261,7 +261,17 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
             onClose={() => setDeleting(null)}
           />
         )}
-        {viewing && <PromptDialog prompt={viewing} showProject={isAll} onClose={() => setViewingId(null)} />}
+        {viewing && (
+          <PromptDialog
+            prompt={viewing}
+            showProject={isAll}
+            onClose={() => setViewingId(null)}
+            onDelete={(prompt) => {
+              setViewingId(null);
+              setDeleting(prompt);
+            }}
+          />
+        )}
       </section>
     </div>
   );

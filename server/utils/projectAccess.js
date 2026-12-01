@@ -26,7 +26,8 @@ function actorEmail(req) {
 async function findProjectForMember(Project, projectId, req) {
   if (!mongoose.isValidObjectId(projectId)) throw httpError(400, 'That project id is not valid.');
   const project = await Project.findById(projectId).lean();
-  if (!project || !project.members.some((member) => member.email === actorEmail(req))) {
+  const email = actorEmail(req).toLowerCase();
+  if (!project || !project.members.some((member) => String(member.email || '').toLowerCase() === email)) {
     throw httpError(404, 'Project not found.');
   }
   return project;
@@ -34,7 +35,8 @@ async function findProjectForMember(Project, projectId, req) {
 
 // The member entry of the person asking, or undefined.
 function currentMember(project, req) {
-  return project.members.find((member) => member.email === actorEmail(req));
+  const email = actorEmail(req).toLowerCase();
+  return project.members.find((member) => String(member.email || '').toLowerCase() === email);
 }
 
 // A member saved without a role counts as a plain "member" (the same default as the Project model).

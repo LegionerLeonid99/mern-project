@@ -15,7 +15,7 @@ const button = `min-h-9 rounded-md border border-[var(--border-strong)] px-4 tex
 const codeBox =
   'm-0 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-xs text-[var(--text-h)]';
 
-export default function PromptDialog({ prompt, showProject, onClose }) {
+export default function PromptDialog({ prompt, showProject, onClose, onDelete }) {
   const dialogRef = useDialog();
   const titleId = useId();
   const [notice, copy] = useCopy();
@@ -77,6 +77,16 @@ export default function PromptDialog({ prompt, showProject, onClose }) {
           <button type="button" onClick={() => copy(promptRecordMarkdown(prompt), 'Markdown')} className={button}>
             Copy as Markdown
           </button>
+          {prompt.canDelete && onDelete && (
+            <button
+              type="button"
+              onClick={() => onDelete(prompt)}
+              aria-label={`Delete ${prompt.title}`}
+              className={`${button} text-[var(--danger)]`}
+            >
+              Delete
+            </button>
+          )}
           {/* The message is inside the popup because the page behind a modal dialog is not read out */}
           <p role="status" className={`m-0 text-xs ${notice.error ? 'text-[var(--danger)]' : 'text-[var(--text)]'}`}>
             {notice.text}
