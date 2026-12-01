@@ -1,3 +1,4 @@
+
 // Session storage and the /api/auth calls (sign up, sign in, logout, who am I).
 // The token from the server is kept in the browser: localStorage when
 // "Remember for 30 days" is ticked, sessionStorage otherwise (cleared at tab close).
@@ -193,12 +194,17 @@ export async function logout() {
   clearSession();
 }
 
+// SPRINT 4 - Profile picture integration for recent logins.
+// Pass browser storage to the recent login helper so each account
+// can retrieve its own saved profile picture from the profile cache.
+// Preserve existing recent login and saved account functionality.
 export function getRecentLogins(limit = 5) {
   if (typeof window === 'undefined') return [];
   return mergeClientRecentUsers(
     readRecentLogins(window.localStorage, limit),
     getSavedAccounts(),
-    limit
+    limit,
+    window.localStorage
   );
 }
 
