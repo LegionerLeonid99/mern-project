@@ -3,6 +3,7 @@ import { authHeaders } from "../api/auth";
 import { usePreferences } from "../utils/preferences";
 import { hasLoggedContext } from "../utils/kanban.js";
 import { notify } from "../utils/toasts.js";
+import { openTaskOnBoard } from "../utils/taskLinks";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -1189,18 +1190,40 @@ function TaskWorkspace({
                                                                 )}
                                                             </span>
 
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setExpandedTaskId((id) => (id === task.id ? null : task.id))}
-                                                                aria-expanded={isExpanded}
-                                                                className={`min-h-7 rounded-sm text-left text-sm font-semibold transition-colors hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                                                                    isClosed
-                                                                        ? "text-[var(--text)] line-through decoration-[var(--border-strong)]"
-                                                                        : "text-[var(--text-h)]"
-                                                                }`}
-                                                            >
-                                                                {task.title}
-                                                            </button>
+                                                            {task.projectId ? (
+                                                                <a
+                                                                    href="#kanban"
+                                                                    onClick={(e) => {
+                                                                        e.preventDefault();
+                                                                        openTaskOnBoard({
+                                                                            id: task.dbId || task.id,
+                                                                            projectId: task.projectId,
+                                                                            projectName: task.project,
+                                                                        });
+                                                                    }}
+                                                                    aria-label={`Open ${task.title} on the Kanban board`}
+                                                                    className={`inline-flex min-h-7 items-center rounded-sm text-left text-sm font-semibold transition-colors hover:text-[var(--accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                                                        isClosed
+                                                                            ? "text-[var(--text)] line-through decoration-[var(--border-strong)]"
+                                                                            : "text-[var(--text-h)]"
+                                                                    }`}
+                                                                >
+                                                                    {task.title}
+                                                                </a>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setExpandedTaskId((id) => (id === task.id ? null : task.id))}
+                                                                    aria-expanded={isExpanded}
+                                                                    className={`min-h-7 rounded-sm text-left text-sm font-semibold transition-colors hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                                                        isClosed
+                                                                            ? "text-[var(--text)] line-through decoration-[var(--border-strong)]"
+                                                                            : "text-[var(--text-h)]"
+                                                                    }`}
+                                                                >
+                                                                    {task.title}
+                                                                </button>
+                                                            )}
                                                         </div>
 
                                                         <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text)] tabular-nums">
