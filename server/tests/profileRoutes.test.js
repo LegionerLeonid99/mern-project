@@ -1,4 +1,4 @@
-// server/tests/profileRoutes.test.js
+﻿// server/tests/profileRoutes.test.js
 //
 // SPRINT 5 - Automated tests for My Profile and Account Security.
 //
@@ -60,10 +60,30 @@ const VALID_PICTURE =
 // but replace database operations with in-memory operations.
 
 async function withServer(t, check, options = {}) {
-  const origReadyDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  // SPRINT 6 - Simulate an active MongoDB connection
+  // for the updated authentication middleware.
+  const origReadyDescriptor = Object.getOwnPropertyDescriptor(
+    mongoose.connection,
+    'readyState'
+  );
+
   Object.defineProperty(mongoose.connection, 'readyState', {
     configurable: true,
     get: () => 1,
+  });
+
+  // SPRINT 6 - Restore the original connection state
+  // after each test, even if test setup fails.
+  t.after(() => {
+    if (origReadyDescriptor) {
+      Object.defineProperty(
+        mongoose.connection,
+        'readyState',
+        origReadyDescriptor
+      );
+    } else {
+      delete mongoose.connection.readyState;
+    }
   });
 
   const user = new User({
@@ -274,11 +294,7 @@ async function withServer(t, check, options = {}) {
       calls,
     });
   } finally {
-    if (origReadyDescriptor) {
-      Object.defineProperty(mongoose.connection, 'readyState', origReadyDescriptor);
-    } else {
-      delete mongoose.connection.readyState;
-    }
+
     await new Promise((resolve) => {
       server.close(resolve);
       server.closeAllConnections();
@@ -810,7 +826,7 @@ test('password: rejects passwords exceeding 72 bytes', async (t) => {
 test('password: checks UTF-8 byte length for Unicode passwords', async (t) => {
   await withServer(t, async ({ request }) => {
     // Each character uses four UTF-8 bytes.
-    const longPassword = '🔒'.repeat(19);
+    const longPassword = '\u{1F512}'.repeat(19);
 
     assert.equal(
       Buffer.byteLength(longPassword, 'utf8'),
