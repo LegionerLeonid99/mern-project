@@ -23,12 +23,15 @@ const iconProps = {
 // "Claude (2)" becomes "Claude". The counts are good in the menu, but they would be wrong in a chip.
 const plainLabel = (label) => label.replace(/ \(\d+\)$/, '');
 
+// noun and idPrefix let other pages reuse the bar (the Task Archive uses 'archived tasks' and 'archive').
 // groups: the menu, like [{ key: 'tool', label: 'AI tool', options: [{ value, label }] }]
 // filters: the chosen value for each group key, like { tool: 'Claude' } (empty or missing means not chosen)
 export default function PromptFilterBar({
   search,
   onSearch,
   searchLabel,
+  noun = 'prompts',
+  idPrefix = 'prompt',
   groups,
   filters,
   onFilter,
@@ -102,15 +105,15 @@ export default function PromptFilterBar({
               </span>
             </span>
           ))}
-          <label htmlFor="prompt-search" className="sr-only">
+          <label htmlFor={`${idPrefix}-search`} className="sr-only">
             {searchLabel}
           </label>
           <input
-            id="prompt-search"
+            id={`${idPrefix}-search`}
             type="text"
             value={search}
             onChange={(event) => onSearch(event.target.value)}
-            placeholder={chips.length > 0 ? 'Search or add filter…' : 'Search or filter prompts…'}
+            placeholder={chips.length > 0 ? 'Search or add filter…' : `Search or filter ${noun}…`}
             className="min-h-7 min-w-36 flex-1 bg-transparent px-1 text-xs text-[var(--text-h)] placeholder:text-[var(--text)] focus:outline-none"
           />
         </div>
@@ -189,11 +192,11 @@ export default function PromptFilterBar({
 
       {/* Sort: what to sort by, and the direction */}
       <div className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]">
-        <label htmlFor="prompt-sort" className="sr-only">
-          Sort prompts by
+        <label htmlFor={`${idPrefix}-sort`} className="sr-only">
+          Sort {noun} by
         </label>
         <select
-          id="prompt-sort"
+          id={`${idPrefix}-sort`}
           value={sortBy}
           onChange={(event) => onSortBy(event.target.value)}
           className={`min-h-9 flex-1 bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text-h)] ${focusRing}`}

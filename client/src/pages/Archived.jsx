@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import Breadcrumb from '../components/Breadcrumb';
 import { api } from '../api/projects';
+import { notify } from '../utils/toasts.js';
 import { formatDate, formatDateTime } from '../utils/formatDate';
 import './Projects.css';
 
@@ -51,9 +52,11 @@ export default function Archived() {
       await api(`/${project.id}`, { method: 'PATCH', body: JSON.stringify({ archived: false }) });
       setProjects((current) => current.filter((p) => p.id !== project.id));
       setMessage(`${project.name} restored.`);
+      notify(`${project.name} restored.`);
       window.dispatchEvent(new Event('projectschange'));
     } catch (err) {
       setError(err.message);
+      notify(err.message, 'error');
     } finally {
       setBusy(false);
     }

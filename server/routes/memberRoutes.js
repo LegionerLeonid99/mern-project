@@ -17,6 +17,13 @@
  * member management actions. Only the member performing the action
  * has their activity timestamp updated.
  *
+ * SPRINT 4 - Profile Picture Integration.
+ * Retrieves saved profile pictures from the User collection
+ * using each project member's linked user ID.
+ *
+ * Ensures profile pictures remain consistent between My Profile,
+ * the Members page and individual Member Profiles.
+ *
  * Existing authentication, permissions and invitation functionality
  * are preserved.
  *
@@ -35,11 +42,15 @@ const {
 // SPRINT 3 - Project model for atomic invitation updates.
 const Project = require('../models/Project');
 
+// SPRINT 4 - User model for retrieving saved profile pictures.
+const User = require('../models/User');
+
 // SPRINT 3 - Secure invitation token utilities.
 const {
   createInvitationToken,
   isInvitationExpired,
 } = require('../utils/invitationTokens');
+const emailService = require('../services/emailService');
 
 // SPRINT 4 - Reuse project-specific member activity tracking.
 const { updateMemberActivity } = require('../utils/memberActivity');
@@ -77,6 +88,7 @@ async function recordMemberActivity(req) {
     console.error('Member activity update failed:', error.name);
   }
 }
+
 // SPRINT 3 - Supported roles for invitations and role changes.
 // Owner is protected and cannot be assigned here.
 // Legacy admin is excluded from new role assignments.
@@ -120,17 +132,60 @@ function getMember(project, email) {
   );
 }
 
-function formatMember(member) {
+// SPRINT 4 - Include the saved account profile picture
+// while preserving existing project membership information.
+// Members without a saved picture will display initials
+// through the shared UserAvatar component.
+function formatMember(member, user = null) {
   return {
     id: member.email,
     userId: member.userId || null,
     name: member.name,
     email: member.email,
     username: member.username || '',
+    picture: user?.picture || '',
     role: member.role,
     joinedAt: member.joinedAt || null,
     lastActivityAt: member.lastActivityAt || null,
   };
+}
+
+// SPRINT 4 - Retrieve saved profile pictures for project members.
+// Use linked user IDs to ensure each picture belongs to
+// the correct account, including users with similar names.
+async function loadMemberUsers(members) {
+  // Remove duplicate IDs and exclude invalid or missing user IDs.
+  const userIds = [
+    ...new Set(
+      members
+        .map((member) => String(member.userId || ''))
+        .filter((id) => /^[a-f0-9]{24}$/i.test(id))
+    ),
+  ];
+
+  // Members without linked user accounts will display initials.
+  if (userIds.length === 0) {
+    return new Map();
+  }
+
+  // Retrieve only the account ID and saved profile picture.
+  // Profile pictures are excluded by default in the User model,
+  // so the picture field must be explicitly selected.
+  const users = await User.find(
+    {
+      _id: { $in: userIds },
+    },
+    {
+      _id: 1,
+      picture: 1,
+    }
+  ).lean();
+
+  // Create a lookup map to avoid making a separate database
+  // request for every member displayed in the Members table.
+  return new Map(
+    users.map((user) => [String(user._id), user])
+  );
 }
 
 // SPRINT 3 - Protect every Members endpoint.
@@ -160,26 +215,48 @@ function canManageRole(currentMember, targetRole) {
 
 // GET /api/projects/:projectId/members
 // SPRINT 3 - Require permission to view project members.
+// SPRINT 4 - Include saved profile pictures in the Members table.
 router.get(
   '/',
   requirePermission('view_members'),
-  async (req, res) => {
-    // SPRINT 4 - Record an authorised Members page visit.
-    await recordMemberActivity(req);
+  async (req, res, next) => {
+    try {
+      // SPRINT 4 - Record an authorised Members page visit.
+      await recordMemberActivity(req);
 
-    res.set('Cache-Control', 'no-store');
+      // SPRINT 4 - Retrieve saved profile pictures for all
+      // members belonging to the current project.
+      const users = await loadMemberUsers(req.project.members);
 
-    res.json({
-      ok: true,
-      data: req.project.members.map(formatMember),
+      res.set('Cache-Control', 'no-store');
 
-      // SPRINT 3 - Return the authenticated member's role and permissions.
-      // The frontend can use these to display permitted actions.
-      meta: {
-        currentMember: formatMember(req.currentMember),
-        permissions: getPermissions(req.currentMember.role),
-      },
-    });
+      res.json({
+        ok: true,
+
+        // SPRINT 4 - Match each project member to their
+        // saved account profile picture.
+        data: req.project.members.map((member) =>
+          formatMember(
+            member,
+            users.get(String(member.userId))
+          )
+        ),
+
+        // SPRINT 3 - Return the authenticated member's role and permissions.
+        // The frontend can use these to display permitted actions.
+        meta: {
+          // SPRINT 4 - Include the authenticated member's
+          // saved profile picture in the current member information.
+          currentMember: formatMember(
+            req.currentMember,
+            users.get(String(req.currentMember.userId))
+          ),
+          permissions: getPermissions(req.currentMember.role),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
   }
 );
 
@@ -392,6 +469,7 @@ router.post(
                       },
                     },
                   },
+
                   { $literal: [newInvitation] },
                 ],
               },
@@ -414,6 +492,18 @@ router.post(
 
       // SPRINT 4 - Record a successfully created invitation.
       await recordMemberActivity(req);
+
+      emailService
+        .sendProjectInviteEmail({
+          to: email,
+          inviterName: req.user?.name || req.currentMember?.name || 'A teammate',
+          projectName: updatedProject.name || req.project.name,
+          role,
+          projectId: String(project._id),
+          token,
+          expiresAt,
+        })
+        .catch(() => {});
 
       // SPRINT 3 - Do not cache responses containing invitation tokens.
       res.set('Cache-Control', 'no-store');
@@ -535,25 +625,40 @@ router.get(
 
 // GET /api/projects/:projectId/members/:memberId
 // SPRINT 3 - Protect individual Member Profiles.
+// SPRINT 4 - Include the member's saved account profile picture.
 router.get(
   '/:memberId',
   requirePermission('view_members'),
-  async (req, res) => {
-    const member = getMember(req.project, req.params.memberId);
+  async (req, res, next) => {
+    try {
+      const member = getMember(req.project, req.params.memberId);
 
-    if (!member) {
-      return sendError(res, 404, 'Member not found.');
+      if (!member) {
+        return sendError(res, 404, 'Member not found.');
+      }
+
+      // SPRINT 4 - Record an authorised profile view.
+      await recordMemberActivity(req);
+
+      // SPRINT 4 - Retrieve the saved profile picture
+      // belonging to the selected project member.
+      const users = await loadMemberUsers([member]);
+
+      res.set('Cache-Control', 'no-store');
+
+      res.json({
+        ok: true,
+
+        // SPRINT 4 - Return the saved account picture alongside
+        // the existing project-specific member information.
+        data: formatMember(
+          member,
+          users.get(String(member.userId))
+        ),
+      });
+    } catch (error) {
+      next(error);
     }
-
-    // SPRINT 4 - Record an authorised profile view.
-    await recordMemberActivity(req);
-
-    res.set('Cache-Control', 'no-store');
-
-    res.json({
-      ok: true,
-      data: formatMember(member),
-    });
   }
 );
 
@@ -591,6 +696,11 @@ router.patch(
         );
       }
 
+      // SPRINT 4 - Retrieve the saved profile picture before
+      // updating the role so the picture remains available
+      // in the updated member response.
+      const users = await loadMemberUsers([member]);
+
       member.role = role;
 
       await req.project.save();
@@ -598,9 +708,19 @@ router.patch(
       // SPRINT 4 - Record the successful member management action.
       await recordMemberActivity(req);
 
+      // SPRINT 4 - Prevent outdated profile pictures from
+      // being returned through cached member responses.
+      res.set('Cache-Control', 'no-store');
+
       res.json({
         ok: true,
-        data: formatMember(member),
+
+        // SPRINT 4 - Preserve the member's saved profile picture
+        // when returning the updated role information.
+        data: formatMember(
+          member,
+          users.get(String(member.userId))
+        ),
       });
     } catch (error) {
       next(error);

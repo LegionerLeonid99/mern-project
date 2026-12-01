@@ -119,10 +119,10 @@ export default function CreateProjectDialog({ onCreate, onClose, initialName = '
           />
         </div>
 
-        {/* Invite people: type an email, choose a role (required), press Add and the person joins the list below */}
+        {/* Invite people: type an email, choose a role (required), press Invite and the person joins the list below */}
         <fieldset className="m-0 flex flex-col gap-2 rounded-md border border-[var(--border)] p-3">
           <legend className="px-1">Invite team members (optional)</legend>
-          <label htmlFor="new-invite">Email</label>
+          <label htmlFor="new-invite">Invite Someone (email)</label>
           <input
             id="new-invite"
             type="email"
@@ -147,9 +147,9 @@ export default function CreateProjectDialog({ onCreate, onClose, initialName = '
             </p>
           )}
           <div className="flex items-center justify-between gap-3">
-            <p className="m-0 text-xs text-[var(--text)]">They see the invitation on their Invitations page.</p>
+            <p className="m-0 text-xs text-[var(--text)]">They get the invitation when the project is created, and see it on their Invitations page.</p>
             <button type="button" onClick={addPerson} className={`${button} shrink-0`}>
-              Add person
+              Invite
             </button>
           </div>
         </fieldset>

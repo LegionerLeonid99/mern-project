@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { authHeaders } from "../api/auth";
 import { usePreferences } from "../utils/preferences";
 import { hasLoggedContext } from "../utils/kanban.js";
+import { notify } from "../utils/toasts.js";
 
 // Shared GitLab Work Items workspace for TasksItems, TasksDone, and TasksDue.
 // Visual structure follows the GitLab Work items header, status tabs, scoped filter
@@ -513,12 +514,14 @@ function TaskWorkspace({
                     throw new Error(json.error || "Could not update task status.");
                 }
                 setStatusMessage(`${target.key} marked ${nextStatus}.`);
+                notify(`${target.key} marked ${nextStatus}.`);
                 window.dispatchEvent(new Event("taskschange"));
             } catch (err) {
                 setDbTasks((prev) =>
                     prev.map((task) => (task.id === taskId ? target : task))
                 );
                 setStatusMessage(err.message || "Failed to update task status.");
+                notify(err.message || "Failed to update task status.", "error");
             }
             return;
         }
@@ -572,10 +575,12 @@ function TaskWorkspace({
             setCreateFormOpen(false);
             setActiveTab("open");
             setStatusMessage(`Created #${mapped.key} in ${selectedCreateProject}.`);
+            notify(`Created #${mapped.key} in ${selectedCreateProject}.`);
             window.dispatchEvent(new Event("taskschange"));
             return;
         } catch (err) {
             setStatusMessage(err.message || "Could not create work item. Nothing was saved.");
+            notify(err.message || "Could not create work item. Nothing was saved.", "error");
         }
     };
 

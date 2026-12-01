@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { api } from '../api/projects';
 import { recordProjectVisit } from '../utils/recentProjects';
 import CreateProjectDialog from './CreateProjectDialog';
+import ImportGithubModal from './ImportGithubModal';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
@@ -46,6 +47,7 @@ export default function NewUserSetupCard({
 }) {
   const [selectedId, setSelectedId] = useState(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [showGithubImport, setShowGithubImport] = useState(false);
 
   const headingId = useId();
   const HeadingTag = headingLevel === 'h1' ? 'h1' : 'h2';
@@ -160,13 +162,23 @@ export default function NewUserSetupCard({
               : 'Pick a template above, or create a blank project and set it up yourself.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreateDialog(true)}
-          className={`min-h-10 shrink-0 rounded-md bg-[var(--accent)] px-5 py-2 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 ${focusRing}`}
-        >
-          + Create a project
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowGithubImport(true)}
+            aria-haspopup="dialog"
+            className={`min-h-10 shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-semibold text-[var(--text-h)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] ${focusRing}`}
+          >
+            Import from GitHub
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreateDialog(true)}
+            className={`min-h-10 shrink-0 rounded-md bg-[var(--accent)] px-5 py-2 text-sm font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 ${focusRing}`}
+          >
+            + Create a project
+          </button>
+        </div>
       </div>
 
       {showCreateDialog && (
@@ -175,6 +187,19 @@ export default function NewUserSetupCard({
           initialDescription={selected ? selected.description : ''}
           onCreate={handleDialogCreate}
           onClose={() => setShowCreateDialog(false)}
+        />
+      )}
+      {showGithubImport && (
+        <ImportGithubModal
+          onImported={({ project }) => {
+            setShowGithubImport(false);
+            if (onCreated) {
+              onCreated(project);
+            } else {
+              window.location.assign('#kanban');
+            }
+          }}
+          onClose={() => setShowGithubImport(false)}
         />
       )}
     </section>

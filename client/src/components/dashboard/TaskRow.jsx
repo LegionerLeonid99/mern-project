@@ -114,7 +114,7 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
                 "Recently viewed" visit-log rows have no actor, so they
                 show just the timestamp. */}
             {avatarInitials && (
-              <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: '#0B1F1A', color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+              <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', color: 'var(--accent)', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
                 {avatarInitials}
               </span>
             )}

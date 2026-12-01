@@ -10,6 +10,7 @@
  *   - c24059454 (5 commits)
  *   - c24059454 (3 commits)
  *   - Laurat Koki (1 commit)
+ *   - Aiysha Asif (1 commit)
  * Commit history:
  *   2026-11-20 c24059454: Merge origin/UserDashboardSprint2-Laurat into Daniil-Sprint2
  *   2026-11-20 Laurat Koki: Replace the G10/CM6311 placeholder brand with the Kardex logo and name in the sidebar, login page, and browser tab
@@ -20,6 +21,13 @@
  *   2026-11-17 c24059454: feat: add authentication, user preferences, and dashboard enhancements
  *   2026-11-15 c24059454: feat: implement split welcome panel and recent logins on login page
  *   2026-11-14 c24059454: feat: initialise Kanban board SPA client and Express server with UI components and pages
+ *
+ * SPRINT 4 - Profile picture integration. - Aiysha Asif
+ * - Display saved profile pictures on recent login cards.
+ * - Reuse the shared UserAvatar component.
+ * - Fall back to initials when no profile picture is available.
+ * - Synchronise recent login pictures with personal profile settings.
+ * - Preserve existing authentication and account-switching functionality.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -36,9 +44,12 @@ import {
     verifyAndSwitchAccount,
 } from "../api/auth";
 import kardexLogo from "../assets/kardex-logo.png";
-import { initialsFor } from "../utils/assignees";
-import { resolveEffectiveTheme, usePreferences } from "../utils/preferences";
+import kardexViceLogo from "../assets/kardex-alt-mark.jpg";
+import { isDarkLikeTheme, resolveEffectiveTheme, usePreferences } from "../utils/preferences";
 import { showToast } from "../utils/toast";
+
+// SPRINT 4 - Shared profile picture and initials component.
+import UserAvatar from "../components/UserAvatar";
 
 // Sign-in screen combining a two-column split layout (left welcome & Kanban
 // overview panel inspired by the AnchorFlow desktop sign-in reference; right
@@ -138,6 +149,11 @@ function readEmailFromHash() {
     return new URLSearchParams(query).get("email") || "";
 }
 
+function readSwitchFromHash() {
+    const query = window.location.hash.split("?")[1] || "";
+    return new URLSearchParams(query).get("switch") === "1";
+}
+
 /**
  * Login page component.
  * - Checks for an existing session via `getSession()` (reads JWT from localStorage/sessionStorage).
@@ -149,31 +165,41 @@ function readEmailFromHash() {
  * - Renders OAuth buttons that redirect to `/api/auth/:provider?mode=login`.
  * - Fires pop-in toast notifications (errors, success, info) via the shared `utils/toast.js` /
  *   `<ToastHost />` system (mounted once in App.jsx), rather than rendering its own.
+ *
+ * SPRINT 4 - Recent login cards display saved profile pictures
+ * using the shared UserAvatar component.
  */
 function Login() {
     // Check for existing session or prefilled ?email=... switch-account target on initial render.
     const existingSession = getSession(); // a saved session keeps you signed in
     const initialPrefillEmail = readEmailFromHash();
-    const [email, setEmail] = useState(initialPrefillEmail || existingSession?.user?.email || "");
+    const initialSwitchAccount = readSwitchFromHash();
+    const [email, setEmail] = useState(
+        initialSwitchAccount ? "" : (initialPrefillEmail || existingSession?.user?.email || "")
+    );
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
+    const [sessionConflict, setSessionConflict] = useState(null);
+    const [fieldErrors, setFieldErrors] = useState({});
+    const [formError, setFormError] = useState("");
     const [providers, setProviders] = useState(null);
     const [recentUsers, setRecentUsers] = useState(() => getRecentLogins(3));
     const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts());
+    const emailInputRef = useRef(null); // ref to focus email input when switching to a different account
     const passwordInputRef = useRef(null); // ref to focus password input after selecting a recent login
     const hasPrefillEmailRef = useRef(Boolean(initialPrefillEmail));
     const initialPrefillEmailRef = useRef(initialPrefillEmail); // mount-time snapshot, so the effect below has no reactive dep on it
+    const hasSwitchRef = useRef(initialSwitchAccount);
     const [prefs, updatePrefs] = usePreferences();
     const theme = resolveEffectiveTheme(prefs.theme);
 
     // Surface an initial toast — OAuth error or ?email= switch prompt, if
     // either is present in the hash — then clear those params so they don't
-    // persist on refresh, and focus the password input immediately when
-    // routed via #login?email=... The toast itself is now shared (see
-    // utils/toast.js + <ToastHost /> in App.jsx), so this just fires the
-    // same showToast() any other call site on this page uses.
+    // persist on refresh, and focus the appropriate input when routed via
+    // #login?email=... or #login?switch=1. The toast itself is shared (see
+    // utils/toast.js + <ToastHost /> in App.jsx).
     useEffect(() => {
         const oauthError = readOAuthErrorFromHash();
         if (oauthError) {
@@ -181,10 +207,16 @@ function Login() {
         } else if (initialPrefillEmailRef.current) {
             showToast(`Enter the password for ${initialPrefillEmailRef.current} to switch accounts.`, "info");
         }
-        if (window.location.hash.includes("oauthError=") || window.location.hash.includes("email=")) {
+        if (
+            window.location.hash.includes("oauthError=") ||
+            window.location.hash.includes("email=") ||
+            window.location.hash.includes("switch=")
+        ) {
             window.history.replaceState(null, "", "#login");
         }
-        if (hasPrefillEmailRef.current) {
+        if (hasSwitchRef.current) {
+            emailInputRef.current?.focus();
+        } else if (hasPrefillEmailRef.current) {
             passwordInputRef.current?.focus();
         }
     }, []);
@@ -199,15 +231,27 @@ function Login() {
                 !e.key ||
                 e.key === "g10.session" ||
                 e.key === "g10.savedAccounts" ||
-                e.key === "g10.recentLogins"
+                e.key === "g10.recentLogins" ||
+
+                // SPRINT 4 - Refresh recent login pictures when
+                // account-specific profile information changes.
+                e.key.startsWith("cm6311_user_profile:")
             ) {
                 syncAccounts();
             }
         };
         window.addEventListener("sessionchange", syncAccounts);
+
+        // SPRINT 4 - Listen for profile picture updates.
+        window.addEventListener("profilechange", syncAccounts);
+
         window.addEventListener("storage", onStorage);
         return () => {
             window.removeEventListener("sessionchange", syncAccounts);
+
+            // SPRINT 4 - Clean up the profile change listener.
+            window.removeEventListener("profilechange", syncAccounts);
+
             window.removeEventListener("storage", onStorage);
         };
     }, []);
@@ -238,17 +282,49 @@ function Login() {
      */
     const submitSignIn = async (e) => {
         e.preventDefault();
+        const trimmedEmail = email.trim();
+        const nextErrors = {};
+        if (!trimmedEmail) nextErrors.email = "Enter your email or username.";
+        if (!password) nextErrors.password = "Enter your password.";
+        setFieldErrors(nextErrors);
+        setFormError("");
+        if (Object.keys(nextErrors).length > 0) {
+            if (nextErrors.email) emailInputRef.current?.focus();
+            else if (nextErrors.password) passwordInputRef.current?.focus();
+            return;
+        }
         setBusy(true);
+        setSessionConflict(null);
         try {
-            const { user, token } = await signIn({ email: email.trim(), password, remember });
+            const { user, token } = await signIn({ email: trimmedEmail, password, remember });
             saveSession({ user, token }, remember); // tick box decides where the token is kept
             showToast(`Signed in as ${user.name}. Opening home…`, "success");
             window.location.assign("#home");
         } catch (error) {
-            showToast(error.message || "Sign-in failed. Please try again.", "error");
+            const message = error.message || "Sign-in failed. Please try again.";
+            if (error?.status === 409) {
+                setSessionConflict({
+                    identifier: trimmedEmail,
+                    message:
+                        error.message ||
+                        "This account is already signed in on another browser. Please log out from that browser first.",
+                });
+            } else {
+                setFormError(message);
+            }
+            showToast(message, "error");
         } finally {
             setBusy(false);
         }
+    };
+
+    const handleUseDifferentAccount = () => {
+        setSessionConflict(null);
+        setFieldErrors({});
+        setFormError("");
+        setEmail("");
+        setPassword("");
+        emailInputRef.current?.focus();
     };
 
     const logoHref = getSession()?.token ? "#home" : "#login";
@@ -276,8 +352,12 @@ function Login() {
                     onClick={handleLogoClick}
                     className="flex min-h-9 w-fit items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 >
-                    <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                    <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                    <img
+                        src={theme === "vice" ? kardexViceLogo : kardexLogo}
+                        alt=""
+                        className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                    />
+                    <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                 </a>
 
                 <div className="my-auto py-2">
@@ -326,16 +406,21 @@ function Login() {
                         onClick={handleLogoClick}
                         className="flex items-center gap-2 rounded px-1 py-1 transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
-                        <img src={kardexLogo} alt="" className="h-6 w-6 shrink-0 rounded-sm" />
-                        <span className="text-sm font-semibold tracking-wide text-[var(--text-h)]">KARDEX</span>
+                        <img
+                            src={theme === "vice" ? kardexViceLogo : kardexLogo}
+                            alt=""
+                            className="h-6 w-6 shrink-0 rounded-sm object-cover"
+                        />
+                        <span className={theme === "vice" ? "gta-wordmark text-base leading-none" : "text-sm font-semibold tracking-wide text-[var(--text-h)]"}>KARDEX</span>
                     </a>
+                    {theme !== "vice" && (
                     <button
                         type="button"
-                        onClick={() => updatePrefs({ theme: theme === "dark" ? "light" : "dark" })}
-                        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                        onClick={() => updatePrefs({ theme: isDarkLikeTheme(theme) ? "light" : "dark" })}
+                        aria-label={isDarkLikeTheme(theme) ? "Switch to light theme" : "Switch to dark theme"}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-[var(--border)] bg-[var(--code-bg)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                     >
-                        {theme === "dark" ? (
+                        {isDarkLikeTheme(theme) ? (
                             <svg {...iconProps} aria-hidden="true">
                                 <circle cx="12" cy="12" r="4" />
                                 <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
@@ -346,6 +431,7 @@ function Login() {
                             </svg>
                         )}
                     </button>
+                    )}
                 </div>
 
                 {/* Compact greeting block. */}
@@ -376,6 +462,7 @@ function Login() {
                                 (acct) => acct.user?.email?.toLowerCase() === user.email.toLowerCase()
                             );
                             const handleRecentClick = async () => {
+                                setSessionConflict(null);
                                 if (!isSavedSession) {
                                     setEmail(user.email);
                                     showToast(`Selected ${user.name}. Enter your password to sign in.`, "info");
@@ -425,12 +512,14 @@ function Login() {
                                             : "border-[var(--border)] bg-[var(--code-bg)] hover:border-[var(--border-strong)] hover:bg-[var(--social-bg)]"
                                             }`}
                                     >
-                                        <span
-                                            aria-hidden="true"
+                                        {/* SPRINT 4 - Display the account's saved profile picture.
+                                            Fall back to initials when no picture is available.
+                                            Preserve the existing avatar size and theme styling. */}
+                                        <UserAvatar
+                                            name={user.name || user.email}
+                                            picture={user.picture}
                                             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[11px] font-semibold text-[var(--accent)]"
-                                        >
-                                            {initialsFor(user.name, "U", user.email)}
-                                        </span>
+                                        />
                                         <span className="min-w-0 flex-1">
                                             <span className="block truncate text-xs font-medium text-[var(--text-h)]">
                                                 {user.name}
@@ -480,32 +569,80 @@ function Login() {
                 <div className="flex items-center gap-3" aria-hidden="true">
                     <span className="h-px flex-1 bg-[var(--border-strong)]" />
                     <span className="text-xs font-medium uppercase tracking-wide text-[var(--text)]">
-                        or sign in with email
+                        or sign in with email or username
                     </span>
                     <span className="h-px flex-1 bg-[var(--border-strong)]" />
                 </div>
 
                 {/* ---- Section: Separate slim sign-in form card ---- */}
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-5 shadow-[var(--shadow)] sm:p-6">
-                    <h2 className="sr-only">Sign in with email</h2>
-                    <form onSubmit={submitSignIn} className="flex flex-col gap-3.5">
+                    <h2 className="sr-only">Sign in with email or username</h2>
+                    {sessionConflict && (
+                        <div
+                            role="alert"
+                            className="mb-4 flex flex-col gap-2.5 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-3.5 text-sm text-[var(--text-h)]"
+                        >
+                            <p className="m-0 font-medium">{sessionConflict.message}</p>
+                            <p className="m-0 text-xs text-[var(--text)]">
+                                You can sign in with a different account below.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handleUseDifferentAccount}
+                                    className="inline-flex min-h-9 items-center justify-center rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--text-h)] transition-colors hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    Sign in with a different account
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    {formError && (
+                        <p
+                            id="login-form-error"
+                            role="alert"
+                            className="mb-3 rounded-sm border border-[var(--danger)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--danger)]"
+                        >
+                            {formError}
+                        </p>
+                    )}
+                    <form onSubmit={submitSignIn} noValidate className="flex flex-col gap-3.5">
                         <div>
                             <label
                                 htmlFor="login-email"
                                 className="mb-1.5 block text-sm font-medium text-[var(--text-h)]"
                             >
-                                Email
+                                Email or username
                             </label>
                             <input
                                 id="login-email"
-                                type="email"
+                                ref={emailInputRef}
+                                type="text"
                                 value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                placeholder="you@cardiff.ac.uk"
-                                autoComplete="email"
+                                onChange={(e) => {
+                                    const next = e.target.value;
+                                    setEmail(next);
+                                    if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: "" }));
+                                    if (formError) setFormError("");
+                                    if (sessionConflict && next.trim() !== sessionConflict.identifier) {
+                                        setSessionConflict(null);
+                                    }
+                                }}
+                                autoComplete="username"
                                 required
+                                aria-invalid={fieldErrors.email || formError ? "true" : undefined}
+                                aria-describedby={
+                                    [fieldErrors.email && "login-email-error", formError && "login-form-error"]
+                                        .filter(Boolean)
+                                        .join(" ") || undefined
+                                }
                                 className={inputClass}
                             />
+                            {fieldErrors.email && (
+                                <p id="login-email-error" role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">
+                                    {fieldErrors.email}
+                                </p>
+                            )}
                         </div>
                         <div>
                             <label
@@ -520,10 +657,19 @@ function Login() {
                                     ref={passwordInputRef}
                                     type={showPassword ? "text" : "password"}
                                     value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    placeholder="Password"
+                                    onChange={(e) => {
+                                        setPassword(e.target.value);
+                                        if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: "" }));
+                                        if (formError) setFormError("");
+                                    }}
                                     autoComplete="current-password"
                                     required
+                                    aria-invalid={fieldErrors.password || formError ? "true" : undefined}
+                                    aria-describedby={
+                                        [fieldErrors.password && "login-password-error", formError && "login-form-error"]
+                                            .filter(Boolean)
+                                            .join(" ") || undefined
+                                    }
                                     className={`${inputClass} pr-10`}
                                 />
                                 <button
@@ -548,6 +694,11 @@ function Login() {
                                     )}
                                 </button>
                             </div>
+                            {fieldErrors.password && (
+                                <p id="login-password-error" role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">
+                                    {fieldErrors.password}
+                                </p>
+                            )}
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             {/* Label wraps the input (implicit association, no htmlFor needed) so the
@@ -595,17 +746,9 @@ function Login() {
                         <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
 
-                    {/* OAuth provider buttons (GitLab & GitHub). */}
-                    <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    {/* OAuth provider button (GitHub). */}
+                    <div className="mt-3 grid grid-cols-1 gap-2.5">
                         {[
-                            {
-                                id: "gitlab",
-                                defaultLabel: "Cardiff GitLab",
-                                defaultHost: "git.cardiff.ac.uk",
-                                path: (
-                                    <path d="m22 13.3-1-3.1-2-6.2a.5.5 0 0 0-.9 0l-2 6.2H7.9l-2-6.2a.5.5 0 0 0-.9 0l-2 6.2-1 3.1a1 1 0 0 0 .4 1.1L12 21l9.6-6.6a1 1 0 0 0 .4-1.1Z" />
-                                ),
-                            },
                             {
                                 id: "github",
                                 defaultLabel: "GitHub",
@@ -639,13 +782,6 @@ function Login() {
                         })}
                     </div>
                 </div>
-
-                {/* Fine print (reference: legal line at the bottom). */}
-                <p className="text-center text-[11px] leading-relaxed text-[var(--text)]">
-                    Sign-in is live: your email goes to <code className="!px-1 !py-0.5 !text-xs">POST /api/auth/login</code>{" "}
-                    and your account lives in our MongoDB Atlas database. Passwords are stored as bcrypt hashes, never
-                    as plain text.
-                </p>
             </section>
         </div>
     );

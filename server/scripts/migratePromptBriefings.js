@@ -2,6 +2,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const { Task, TaskPromptRecord } = require('../kanban/models');
+const { libraryRecordsOnly } = require('../kanban/promptRecordFilters');
 const { hasRealBriefing } = require('../kanban/validation');
 
 const TEMPLATE = '## Background\n\n## Constraints\n\n## Prompt Used\n\n## Tried so far\n\n## Pick up';
@@ -31,7 +32,7 @@ async function run() {
   const apply = process.argv.includes('--apply');
   if (!process.env.MONGO_URI) throw new Error('MONGO_URI is required.');
   await mongoose.connect(process.env.MONGO_URI);
-  const [tasks, records] = await Promise.all([Task.find({}).lean(), TaskPromptRecord.collection.find({}).toArray()]);
+  const [tasks, records] = await Promise.all([Task.find({}).lean(), TaskPromptRecord.collection.find(libraryRecordsOnly).toArray()]);
   const taskRecordIds = new Set(records.map((record) => String(record.taskId)));
   const create = tasks.filter((task) => !taskRecordIds.has(String(task._id)) && hasRealBriefing(task.context));
   const merge = records.filter((record) => record.prompt?.trim() || (!record.briefing && record.contextSnapshot));
@@ -64,7 +65,7 @@ async function run() {
   }
   const affectedTaskIds = new Set([...create.map((task) => String(task._id)), ...merge.map((record) => String(record.taskId))]);
   for (const taskId of affectedTaskIds) {
-    const latest = await TaskPromptRecord.findOne({ taskId }).sort({ createdAt: -1, _id: -1 }).lean();
+    const latest = await TaskPromptRecord.findOne({ taskId, ...libraryRecordsOnly }).sort({ createdAt: -1, _id: -1 }).lean();
     if (latest) {
       await Task.updateOne({ _id: taskId }, { $set: {
         context: latest.briefing,

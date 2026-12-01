@@ -23,7 +23,8 @@ export default function InvitationsBar({ invitationCount, onReviewClick, onDismi
         type="button"
         onClick={onReviewClick}
         aria-label={`Review your ${invitationCount} pending invitations`}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 28, fontSize: 13, fontWeight: 700, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px', borderRadius: 4 }}
       >
         <BellIcon />
         {invitationCount} pending invitations
@@ -33,7 +34,8 @@ export default function InvitationsBar({ invitationCount, onReviewClick, onDismi
         type="button"
         onClick={onDismissClick}
         aria-label="Dismiss invitations notice"
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, border: 'none', background: 'none', color: 'var(--accent)', cursor: 'pointer', padding: 0, flex: 'none' }}
+        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 28, minHeight: 28, border: 'none', background: 'none', color: 'var(--accent)', cursor: 'pointer', padding: 0, borderRadius: 4, flex: 'none' }}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M18 6 6 18M6 6l12 12" />

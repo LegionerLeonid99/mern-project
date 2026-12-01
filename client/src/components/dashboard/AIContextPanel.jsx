@@ -210,7 +210,7 @@ export default function AIContextPanel({ onViewAllClick }) {
 
       <div style={{ height: 5, borderRadius: 3, background: 'var(--ai-ctx-track)', overflow: 'hidden', marginTop: 10 }}>
         <div
-          style={{ height: '100%', width: `${isLoading || isError || isNoTasks ? 0 : percent}%`, borderRadius: 3, background: 'linear-gradient(90deg, #C084FC 0%, #9333EA 100%)' }}
+          style={{ height: '100%', width: `${isLoading || isError || isNoTasks ? 0 : percent}%`, borderRadius: 3, background: 'var(--ai-ctx-bar-bg)' }}
         />
       </div>
 
@@ -237,7 +237,7 @@ export default function AIContextPanel({ onViewAllClick }) {
               // row rather than a blank gap, so the reserved space still
               // reads as "deliberately empty" instead of looking broken.
               return (
-                <div key={`recent-filler-${index}`} style={{ display: 'flex', alignItems: 'center', height: RECENT_ROW_HEIGHT, marginTop, opacity: 0.45 }}>
+                <div key={`recent-filler-${index}`} style={{ display: 'flex', alignItems: 'center', height: RECENT_ROW_HEIGHT, marginTop }}>
                   <p style={{ margin: 0, fontSize: 12, fontStyle: 'italic', color: 'var(--ai-ctx-text)' }}>Nothing else logged yet</p>
                 </div>
               );

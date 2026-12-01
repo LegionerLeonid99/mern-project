@@ -1,4 +1,17 @@
 @import "tailwindcss";
+
+@theme {
+  --color-twilight-950: #0C0D1B;
+  --color-twilight-900: #1F1F38;
+  --color-sunset-dusk: #4C5FCA;
+  --color-sunset-orchid: #813DBB;
+  --color-sunset-flamingo: #CC46A0;
+  --color-sunset-coral: #F76685;
+  --color-sunset-tangerine: #FF885F;
+  --color-sunset-amber: #FFA948;
+  --color-cream: #FFF1DC;
+}
+
 :root,
 :root[data-theme="light"] {
   --text: #3d4f58;
@@ -28,10 +41,12 @@
   --ai-ctx-bg: var(--accent-bg);
   --ai-ctx-border: 1px solid var(--accent-border);
   --ai-ctx-heading: #001e2b;
-  --ai-ctx-text: #6b6f8a;
-  --ai-ctx-label: #9b8fb8;
+  --ai-ctx-text: #4c4f69;
+  --ai-ctx-label: #5b4b8a;
   --ai-ctx-track: rgba(147, 51, 234, 0.14);
   --ai-ctx-link: #9333ea;
+  --hero-card-bg: linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%);
+  --ai-ctx-bar-bg: linear-gradient(90deg, #C084FC 0%, #9333EA 100%);
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
@@ -86,10 +101,12 @@
   --ai-ctx-label: #caa6f2;
   --ai-ctx-track: rgba(255, 255, 255, 0.14);
   --ai-ctx-link: #c084fc;
+  --hero-card-bg: linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%);
+  --ai-ctx-bar-bg: linear-gradient(90deg, #C084FC 0%, #9333EA 100%);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]):not([data-theme="vice"]) {
     --text: #b3b3b3;
     --text-h: #ffffff;
     --bg: #0f0f10;
@@ -115,7 +132,49 @@
     --ai-ctx-label: #caa6f2;
     --ai-ctx-track: rgba(255, 255, 255, 0.14);
     --ai-ctx-link: #c084fc;
+    --hero-card-bg: linear-gradient(160deg, #04140F 0%, #0B2B22 55%, #00684A 100%);
+    --ai-ctx-bar-bg: linear-gradient(90deg, #C084FC 0%, #9333EA 100%);
   }
+}
+
+/* Secret Theme: Leonida Sunset / GTA 6 ("Vice Mode") */
+:root[data-theme="vice"] {
+  --text: #D7CCE8;
+  --text-h: #FFF1DC;
+  --bg: #0C0D1B;
+  --border: #362C58;
+  --border-strong: #A85CD6;
+  --code-bg: #1F1F38;
+  --accent: #FF885F;
+  --accent-bright: #FFA948;
+  --accent-bg: rgba(204, 70, 160, 0.16);
+  --accent-border: #F76685;
+  --danger: #FF6B8B;
+  --social-bg: rgba(255, 241, 220, 0.08);
+  --shadow:
+    0 12px 28px -4px rgba(5, 4, 14, 0.72),
+    0 0 22px -4px rgba(204, 70, 160, 0.28);
+  color-scheme: dark;
+  scrollbar-color: #813DBB #0C0D1B;
+
+  --ai-ctx-bg:
+    radial-gradient(120% 140% at 10% 0%, rgba(247, 102, 133, 0.32) 0%, rgba(247, 102, 133, 0) 55%),
+    linear-gradient(155deg, #171636 0%, #2D1E52 50%, #4C215E 100%);
+  --ai-ctx-border: 1px solid rgba(247, 102, 133, 0.45);
+  --ai-ctx-heading: #FFF1DC;
+  --ai-ctx-text: #E5D4EC;
+  --ai-ctx-label: #FFA948;
+  --ai-ctx-track: rgba(255, 241, 220, 0.16);
+  --ai-ctx-link: #FFA948;
+  --hero-card-bg: linear-gradient(155deg, #171638 0%, #4C5FCA 32%, #813DBB 64%, #CC46A0 100%);
+  --ai-ctx-bar-bg: linear-gradient(90deg, #CC46A0 0%, #F76685 52%, #FFA948 100%);
+
+  --vice-display: 'Bebas Neue', 'Impact', 'Arial Narrow', sans-serif;
+  --sans: 'Outfit', 'Segoe UI', system-ui, sans-serif;
+  --heading: 'Space Grotesk', 'Outfit', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
 }
 
 body {
@@ -128,6 +187,7 @@ body {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  isolation: isolate;
 }
 
 h1,
@@ -202,7 +262,7 @@ code {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"])[data-contrast="high-contrast"] {
+  :root:not([data-theme="light"]):not([data-theme="vice"])[data-contrast="high-contrast"] {
     --bg: #000000;
     --code-bg: #0a0a0a;
     --text: #f3f4f6;
@@ -216,8 +276,22 @@ code {
   }
 }
 
+:root[data-theme="vice"][data-contrast="high-contrast"] {
+  --bg: #080914;
+  --code-bg: #16162B;
+  --text: #EFE6FF;
+  --text-h: #FFF6E8;
+  --border: #9E86D8;
+  --border-strong: #FFF1DC;
+  --accent: #FFA948;
+  --accent-bright: #FFC16E;
+  --accent-border: #F76685;
+  --accent-bg: rgba(247, 102, 133, 0.24);
+  --danger: #FF8AA5;
+}
+
 /* Accessibility: Colorblind-safe Kanban palette (Deuteranopia / Protanopia) */
-:root[data-contrast="colorblind-safe"]:not([data-theme="dark"]) :is(.prototype-kanban, .prototype-dialog),
+:root[data-contrast="colorblind-safe"]:not([data-theme="dark"]):not([data-theme="vice"]) :is(.prototype-kanban, .prototype-dialog),
 :root[data-theme="light"][data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
   --kanban-green: #1d4ed8;
   --kanban-yellow: #b45309;
@@ -241,7 +315,7 @@ code {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"])[data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+  :root:not([data-theme="light"]):not([data-theme="vice"])[data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
     --kanban-green: #60a5fa;
     --kanban-yellow: #fbbf24;
     --kanban-red: #f472b6;
@@ -251,6 +325,17 @@ code {
     --kanban-due-warning: #fbbf24;
     --kanban-due-overdue: #f472b6;
   }
+}
+
+:root[data-theme="vice"][data-contrast="colorblind-safe"] :is(.prototype-kanban, .prototype-dialog) {
+  --kanban-green: #7AA2FF;
+  --kanban-yellow: #FFA948;
+  --kanban-red: #F472B6;
+  --kanban-feature: #7AA2FF;
+  --kanban-bug: #F472B6;
+  --kanban-due-safe: #7AA2FF;
+  --kanban-due-warning: #FFA948;
+  --kanban-due-overdue: #F472B6;
 }
 
 /* Accessibility: Reduce motion */
@@ -537,6 +622,163 @@ dialog[open]::backdrop {
   animation: none !important;
 }
 
+/* ============================================================================
+   Leonida Sunset / GTA 6 ("Vice Mode") Custom Utilities & Global Styling
+   ============================================================================ */
+
+.leonida-sunset-gradient {
+  background-image: linear-gradient(90deg, #4c5fca 0%, #813dbb 25%, #cc46a0 52%, #f76685 76%, #ffa948 100%);
+}
+
+.gta-wordmark {
+  font-family: var(--vice-display, 'Bebas Neue', 'Impact', 'Arial Narrow', sans-serif);
+  color: var(--color-cream);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.65px #111222;
+  paint-order: stroke fill;
+  text-shadow:
+    0 1.5px 0 #111222,
+    0 0 12px rgba(204, 70, 160, 0.65),
+    0 0 24px rgba(255, 136, 95, 0.42);
+}
+
+@keyframes vice-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes vice-shake {
+  0%, 100% { transform: translateX(0); }
+  15%, 45%, 75% { transform: translateX(-6px); }
+  30%, 60%, 90% { transform: translateX(6px); }
+}
+
+@keyframes vice-hud-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, -8px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vice-hud-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 20px rgba(204, 70, 160, 0.48),
+      0 0 38px rgba(255, 136, 95, 0.24);
+  }
+  50% {
+    box-shadow:
+      0 0 30px rgba(247, 102, 133, 0.78),
+      0 0 54px rgba(255, 169, 72, 0.36);
+  }
+}
+
+.vice-terminal-caret {
+  display: inline-block;
+  width: 0.55rem;
+  height: 1.15rem;
+  vertical-align: middle;
+  background-color: var(--color-sunset-coral);
+  box-shadow: 0 0 8px rgba(247, 102, 133, 0.7);
+  animation: vice-blink 1.05s steps(1, end) infinite;
+}
+
+.vice-shake {
+  animation: vice-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.vice-hud-banner {
+  animation:
+    vice-hud-in 260ms var(--ease-out-smooth) both,
+    vice-hud-pulse 1.8s ease-in-out 2;
+}
+
+.vice-film-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  opacity: 0.025;
+  mix-blend-mode: overlay;
+}
+
+.vice-palm-vignette {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(76, 95, 202, 0.14) 0%, transparent 55%),
+    radial-gradient(ellipse at 50% 100%, rgba(255, 136, 95, 0.1) 0%, transparent 50%);
+}
+
+:root[data-theme="vice"][data-contrast="high-contrast"] .vice-atmosphere-layer {
+  display: none;
+}
+
+/* Global Vice Mode styling across every surface, shell rail, form, card, and dialog */
+:root[data-theme="vice"] body {
+  background-color: #0C0D1B;
+  background-image:
+    radial-gradient(90% 55% at 15% 0%, rgba(76, 95, 202, 0.22) 0%, transparent 65%),
+    radial-gradient(70% 45% at 85% 100%, rgba(255, 169, 72, 0.16) 0%, transparent 60%),
+    radial-gradient(60% 40% at 60% 25%, rgba(204, 70, 160, 0.12) 0%, transparent 65%);
+  background-attachment: fixed;
+}
+
+:root[data-theme="vice"] :is(h1, h2, h3) {
+  font-family: var(--heading);
+}
+
+:root[data-theme="vice"] ::selection {
+  background: rgba(204, 70, 160, 0.45);
+  color: #FFF1DC;
+}
+
+:root[data-theme="vice"] .kardex-shell-sidebar {
+  box-shadow:
+    inset -1px 0 0 rgba(204, 70, 160, 0.34),
+    4px 0 24px rgba(12, 13, 27, 0.55);
+}
+
+:root[data-theme="vice"] .kardex-shell-header {
+  background-color: rgba(12, 13, 27, 0.88);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 -1px 0 rgba(247, 102, 133, 0.32);
+}
+
+:root[data-theme="vice"] .kardex-shell-footer {
+  box-shadow: inset 0 1px 0 rgba(255, 169, 72, 0.26);
+}
+
+:root[data-theme="vice"] dialog[open] {
+  border-color: rgba(247, 102, 133, 0.5);
+  box-shadow:
+    0 22px 54px rgba(5, 4, 14, 0.85),
+    0 0 28px rgba(204, 70, 160, 0.28);
+}
+
+:root[data-theme="vice"] :is(input, select, textarea):focus-visible {
+  border-color: #F76685;
+  box-shadow: 0 0 0 3px rgba(247, 102, 133, 0.25);
+}
+
+:root[data-theme="vice"] .kardex-card-lift:hover {
+  border-color: rgba(247, 102, 133, 0.58) !important;
+  box-shadow:
+    0 12px 26px -6px rgba(5, 4, 14, 0.78),
+    0 0 20px -4px rgba(204, 70, 160, 0.34);
+}
+
+/* Global role-badge overrides in Vice Mode (e.g. MemberProfile.jsx outside .members-page) */
+:root[data-theme="vice"] .bg-purple-100 { background-color: rgba(129, 61, 187, 0.28) !important; color: #E2B8FF !important; }
+:root[data-theme="vice"] .bg-blue-100 { background-color: rgba(76, 95, 202, 0.28) !important; color: #B4C8FF !important; }
+:root[data-theme="vice"] .bg-green-100 { background-color: rgba(92, 229, 181, 0.16) !important; color: #79F0C5 !important; }
+:root[data-theme="vice"] .bg-teal-100 { background-color: rgba(76, 201, 240, 0.16) !important; color: #8DE0FA !important; }
+:root[data-theme="vice"] .bg-pink-100 { background-color: rgba(204, 70, 160, 0.24) !important; color: #FF9FD2 !important; }
+:root[data-theme="vice"] .bg-amber-100 { background-color: rgba(255, 169, 72, 0.2) !important; color: #FFC073 !important; }
+:root[data-theme="vice"] .bg-gray-100 { background-color: rgba(255, 241, 220, 0.1) !important; color: #D7CCE8 !important; }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -555,6 +797,9 @@ dialog[open]::backdrop {
   .kardex-panel-in,
   .kardex-toast-in,
   .kardex-stagger > *,
+  .vice-terminal-caret,
+  .vice-shake,
+  .vice-hud-banner,
   dialog[open],
   dialog[open]::backdrop {
     animation-duration: 0.01ms !important;

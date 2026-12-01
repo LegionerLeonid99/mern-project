@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const ProjectPreference = require('../models/ProjectPreference');
 const projectRoutes = require('../routes/projectRoutes');
 
 const ME = 'me@test.com';
@@ -17,6 +18,7 @@ const OTHER = 'other@test.com';
 
 let docs = []; // the "database": the projects that exist right now
 let updates = []; // what Project.updateOne was asked to do
+let prefRows = []; // the ProjectPreference rows: { userKey, projectId, favourite, position }
 let currentUser; // the signed-in user for the next request (undefined means the demo user)
 
 // Adds a project to the fake database. It gets fake save() and deleteOne() so nothing is sent anywhere.
@@ -36,8 +38,10 @@ function addProject(fields) {
 
 // The fake database calls that the routes use.
 const original = {};
+const originalOrder = {};
 function installFakes() {
   for (const name of ['find', 'findOne', 'findById', 'create', 'updateOne']) original[name] = Project[name];
+  for (const name of ['find', 'findOne', 'updateOne', 'bulkWrite', 'deleteMany']) originalOrder[name] = ProjectPreference[name];
 
   // Understands only the two things the routes ask for: archived true / $ne true, and members.email.
   const matches = (doc, query) =>
@@ -54,15 +58,32 @@ function installFakes() {
   Project.updateOne = async (filter, change) => {
     updates.push({ filter, change });
   };
+  // The personal preferences (ProjectPreference) are kept in the prefRows list instead of the database.
+  const rowFor = (userKey, projectId) => prefRows.find((row) => row.userKey === userKey && String(row.projectId) === String(projectId));
+  const upsert = (userKey, projectId, fields) => {
+    const row = rowFor(userKey, projectId) || { userKey, projectId: String(projectId), favourite: false, position: null };
+    if (!prefRows.includes(row)) prefRows.push(row);
+    Object.assign(row, fields);
+  };
+  ProjectPreference.find = (query) => ({ lean: async () => prefRows.filter((row) => row.userKey === query.userKey) });
+  ProjectPreference.findOne = (query) => ({ lean: async () => rowFor(query.userKey, query.projectId) || null });
+  ProjectPreference.updateOne = async (filter, change) => upsert(filter.userKey, filter.projectId, change.$set);
+  ProjectPreference.bulkWrite = async (operations) =>
+    operations.forEach(({ updateOne }) => upsert(updateOne.filter.userKey, updateOne.filter.projectId, updateOne.update.$set));
+  ProjectPreference.deleteMany = async (query) => {
+    prefRows = prefRows.filter((row) => String(row.projectId) !== String(query.projectId));
+  };
 }
 function removeFakes() {
   Object.assign(Project, original);
+  Object.assign(ProjectPreference, originalOrder);
 }
 
 // Starts the router on a free port, runs the checks, then stops it.
 async function withServer(check) {
   docs = [];
   updates = [];
+  prefRows = [];
   currentUser = { email: ME, name: 'Me' };
   installFakes();
   const app = express();
@@ -310,6 +331,90 @@ test('PATCH /reorder: needs a list of valid project ids', () =>
     assert.equal((await call('/reorder', 'PATCH', { ids: ['x'] })).status, 400);
     assert.equal((await call('/reorder', 'PATCH', {})).status, 400);
     const project = addProject({});
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(project._id), String(project._id)] })).status, 400); // twice
     assert.equal((await call('/reorder', 'PATCH', { ids: [String(project._id)] })).status, 200);
-    assert.equal(updates[0].change.order, 0);
+    assert.deepEqual(prefRows.map((row) => [row.userKey, row.projectId, row.position]), [[ME, String(project._id), 0]]);
+  }));
+
+test('PATCH /reorder: saves the order for this person only, and GET / shows it', () =>
+  withServer(async (call) => {
+    const a = addProject({ name: 'A', order: 0 });
+    const b = addProject({ name: 'B', order: 1 });
+    const c = addProject({ name: 'C', order: 2 });
+    const names = async () => (await call('/')).body.data.map((p) => p.name);
+    assert.deepEqual(await names(), ['A', 'B', 'C']); // nothing saved yet: the default order
+
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(c._id), String(a._id), String(b._id)] })).status, 200);
+    assert.deepEqual(await names(), ['C', 'A', 'B']);
+
+    // Somebody else still sees the default order, because the order is not shared.
+    currentUser = { email: OTHER, name: 'Other' };
+    [a, b, c].forEach((project) => project.members.push({ name: 'Other', email: OTHER, role: 'member' }));
+    assert.deepEqual(await names(), ['A', 'B', 'C']);
+  }));
+
+test('PATCH /reorder: a plain member can reorder, and a project they never moved goes after the others', () =>
+  withServer(async (call) => {
+    const a = addProject({ name: 'A', order: 0, members: [{ name: 'Me', email: ME, role: 'member' }] });
+    const b = addProject({ name: 'B', order: 1, members: [{ name: 'Me', email: ME, role: 'observer' }] });
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(b._id), String(a._id)] })).status, 200);
+    addProject({ name: 'New', order: 2, members: [{ name: 'Me', email: ME, role: 'member' }] });
+    assert.deepEqual((await call('/')).body.data.map((p) => p.name), ['B', 'A', 'New']);
+  }));
+
+test('PATCH /reorder: a project the person is not a member of gives 403 and nothing is saved', () =>
+  withServer(async (call) => {
+    const mine = addProject({ name: 'Mine' });
+    const theirs = addProject({ name: 'Theirs', members: [{ name: 'Other', email: OTHER, role: 'owner' }] });
+    assert.equal((await call('/reorder', 'PATCH', { ids: [String(mine._id), String(theirs._id)] })).status, 403);
+    assert.deepEqual(prefRows, []);
+  }));
+
+test('PATCH /:id/favourite: stars a project for this person only, and GET / says which are favourites', () =>
+  withServer(async (call) => {
+    const a = addProject({ name: 'A' });
+    addProject({ name: 'B' });
+    const starred = await call(`/${a._id}/favourite`, 'PATCH', { favourite: true });
+    assert.equal(starred.status, 200);
+    assert.deepEqual(starred.body.data, { id: String(a._id), favourite: true });
+    assert.deepEqual((await call('/')).body.data.map((p) => [p.name, p.favourite]), [['A', true], ['B', false]]);
+
+    // Somebody else on the same project does not see it as a favourite.
+    a.members.push({ name: 'Other', email: OTHER, role: 'observer' });
+    currentUser = { email: OTHER, name: 'Other' };
+    assert.deepEqual((await call('/')).body.data.map((p) => [p.name, p.favourite]), [['A', false]]);
+    // ...and an observer can still star it for themselves.
+    assert.equal((await call(`/${a._id}/favourite`, 'PATCH', { favourite: true })).status, 200);
+    assert.equal(prefRows.length, 2);
+  }));
+
+test('PATCH /:id/favourite: a plain true or false is needed, and a stranger gets 404', () =>
+  withServer(async (call) => {
+    const mine = addProject({ name: 'Mine' });
+    const theirs = addProject({ name: 'Theirs', members: [{ name: 'Other', email: OTHER, role: 'owner' }] });
+    assert.equal((await call(`/${mine._id}/favourite`, 'PATCH', { favourite: 'yes' })).status, 400);
+    assert.equal((await call(`/${mine._id}/favourite`, 'PATCH', {})).status, 400);
+    assert.equal((await call(`/${theirs._id}/favourite`, 'PATCH', { favourite: true })).status, 404);
+    assert.deepEqual(prefRows, []);
+  }));
+
+test('a favourite stays a favourite after the project is changed, and moving it keeps the favourite', () =>
+  withServer(async (call) => {
+    const a = addProject({ name: 'A' });
+    await call(`/${a._id}/favourite`, 'PATCH', { favourite: true });
+    await call('/reorder', 'PATCH', { ids: [String(a._id)] });
+    assert.equal(prefRows.length, 1); // still one row: the position went into the same row
+    assert.equal(prefRows[0].favourite, true);
+    const renamed = await call(`/${a._id}`, 'PATCH', { name: 'A renamed' });
+    assert.equal(renamed.body.data.favourite, true); // the page replaces the project with this answer
+  }));
+
+test('DELETE /:id: the favourites and positions saved for the project are removed with it', () =>
+  withServer(async (call) => {
+    const a = addProject({ name: 'A' });
+    const b = addProject({ name: 'B' });
+    await call(`/${a._id}/favourite`, 'PATCH', { favourite: true });
+    await call(`/${b._id}/favourite`, 'PATCH', { favourite: true });
+    assert.equal((await call(`/${a._id}`, 'DELETE')).status, 200);
+    assert.deepEqual(prefRows.map((row) => row.projectId), [String(b._id)]);
   }));

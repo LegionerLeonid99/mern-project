@@ -1137,6 +1137,7 @@ function Members() {
             >
               <a
                 href="#projects"
+                className="inline-flex min-h-6 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 style={{
                   color: 'inherit',
                   textDecoration: 'none',
@@ -1151,6 +1152,7 @@ function Members() {
 
               <a
                 href="#kanban"
+                className="inline-flex min-h-6 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 style={{
                   color: 'inherit',
                   textDecoration: 'none',
@@ -1252,6 +1254,7 @@ function Members() {
                 setMessageIsError(false)
               }}
               aria-label="Dismiss message"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               ✕
             </button>
@@ -1262,7 +1265,7 @@ function Members() {
         {acceptSuccess && (
           <div
             role="status"
-            className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800"
+            className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] p-4 text-sm text-[var(--accent)]"
           >
             <p>{acceptSuccess}</p>
 
@@ -1270,6 +1273,7 @@ function Members() {
               type="button"
               onClick={() => setAcceptSuccess('')}
               aria-label="Dismiss invitation message"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               ✕
             </button>

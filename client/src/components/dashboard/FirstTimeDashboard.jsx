@@ -59,9 +59,9 @@ export default function FirstTimeDashboard({ onProjectCreated }) {
       <button
         type="button"
         onClick={() => setShowCreate(true)}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 8, border: 'none', background: 'var(--accent)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 8, border: 'none', background: 'var(--accent)', color: 'var(--bg)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
       >
-        <PlusIcon size={14} color="#fff" />
+        <PlusIcon size={14} color="var(--bg)" />
         Create a project
       </button>
 

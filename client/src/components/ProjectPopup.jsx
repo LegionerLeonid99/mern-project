@@ -8,11 +8,20 @@ import { useEffect, useState } from 'react';
 import RolePicker from './RolePicker';
 import useDialog from '../utils/useKanbanDialog.js'; // the team's hook: opens the dialog, locks the page scroll and gives the focus back
 import { roleLabel, rolesFor } from '../utils/projectRoles';
+import FavouriteButton from './FavouriteButton';
 
 const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 
-export default function ProjectPopup({ project, onClose, onInvite, onDelete, onEnter }) {
+// How the small role box looks. The people who run the project are a little stronger, an observer
+// has a dashed border (view only), and every other role is quiet, so the names stay the main thing.
+function roleBoxStyle(role) {
+  if (role === 'owner' || role === 'project manager') return 'border-[var(--border-strong)] text-[var(--text-h)]';
+  if (role === 'observer') return 'border-dashed border-[var(--border)] text-[var(--text)]';
+  return 'border-[var(--border)] text-[var(--text)]';
+}
+
+export default function ProjectPopup({ project, onClose, onInvite, onDelete, onEnter, onFavourite }) {
   const dialogRef = useDialog();
   const [visible, setVisible] = useState(false); // false -> true makes it fade in
   const [showInvite, setShowInvite] = useState(false);
@@ -75,28 +84,38 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
           <h2 id={`popup-title-${project.id}`} className="break-words">
             {project.name}
           </h2>
-          <button
-            type="button"
-            onClick={() => onClose()}
-            className={`min-h-9 shrink-0 rounded-md border border-[var(--border-strong)] px-3 hover:text-[var(--accent)] ${focusRing}`}
-          >
-            Close
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {/* The same star as on the list, with its word, so it is clear what it does */}
+            <FavouriteButton favourite={Boolean(project.favourite)} name={project.name} onToggle={onFavourite} showLabel />
+            <button
+              type="button"
+              onClick={() => onClose()}
+              className={`min-h-9 rounded-md border border-[var(--border-strong)] px-3 hover:text-[var(--accent)] ${focusRing}`}
+            >
+              Close
+            </button>
+          </div>
         </div>
 
         {/* Top part: members on the left, task numbers on the right */}
         <div className="grid gap-5 sm:grid-cols-[1fr_auto]">
-          <ul aria-label="Members" className="m-0 grid list-none grid-cols-2 content-start gap-x-6 gap-y-2 p-0">
+          <ul aria-label="Members" className="m-0 flex list-none flex-col gap-y-2 p-0">
             {project.members.map((member) => (
               <li key={member.email} className="break-words" title={member.email}>
                 {member.name}
+                {/* The role is a small quiet box, so it is easy to scan down the list */}
+                {member.role && (
+                  <span className={`ml-2 rounded-sm border px-1.5 py-px align-middle text-[11px] ${roleBoxStyle(member.role)}`}>
+                    {roleLabel(member.role)}
+                  </span>
+                )}
               </li>
             ))}
             {project.invites.map((invite) => {
               const detail = project.inviteDetails?.find((item) => item.email === invite);
               return (
-                <li key={invite} className="col-span-2 break-all text-[var(--text)]" title={invite}>
-                  {invite} (invited{detail ? ` as ${roleLabel(detail.role)}` : ''})
+                <li key={invite} className="break-all text-[var(--text)]" title={invite}>
+                  {invite} ({detail?.status === 'expired' ? 'invite expired' : 'invited'}{detail ? ` as ${roleLabel(detail.role)}` : ''})
                 </li>
               );
             })}
@@ -185,11 +204,11 @@ export default function ProjectPopup({ project, onClose, onInvite, onDelete, onE
 
         {/* Links to the other pages of this project (built by teammates) */}
         <nav aria-label="Project pages" className="mt-5 flex flex-wrap gap-4 border-t border-[var(--border)] pt-3 text-xs">
-          <a href="#kanban" onClick={() => onEnter(project.id, false)} className={focusRing}>Board</a>
-          <a href="#members" onClick={() => onEnter(project.id, false)} className={focusRing}>Members</a>
-          <a href="#prompts" onClick={() => onEnter(project.id, false)} className={focusRing}>Prompt Library</a>
-          <a href="#taskarchive" onClick={() => onEnter(project.id, false)} className={focusRing}>Archived tasks</a>
-          <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={focusRing}>Tasks Items</a>
+          <a href="#kanban" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Board</a>
+          <a href="#members" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Members</a>
+          <a href="#prompts" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Prompt Library</a>
+          <a href="#taskarchive" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Archived tasks</a>
+          <a href="#tasksitems" onClick={() => onEnter(project.id, false)} className={`inline-flex min-h-6 items-center ${focusRing}`}>Tasks Items</a>
         </nav>
       </div>
     </dialog>

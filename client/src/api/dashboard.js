@@ -93,3 +93,14 @@ export async function cancelSentInvitation(projectId, email) {
   if (!response.ok || !json.ok) throw new Error(json.error || 'The request failed.');
   return json.data;
 }
+
+// GET /api/dashboard/notifications — the header bell's aggregated feed
+// ({ items, unseenCount }); see server GET /notifications.
+export function fetchNotifications() {
+  return api('/notifications');
+}
+
+// POST /api/dashboard/notifications/seen — mark everything read.
+export function markNotificationsSeen() {
+  return api('/notifications/seen', { method: 'POST' });
+}
