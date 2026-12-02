@@ -45,7 +45,7 @@ const POLL_INTERVAL_MS = 20000;
 // to size the empty-state block below so it fills the same space as
 // MAX_ROWS rows would, instead of the card getting shorter when a tab
 // has nothing to show.
-const ROW_HEIGHT = 62;
+const ROW_HEIGHT = 80; // keep in sync with TaskRow.jsx's fixed row height
 
 function timeAgo(isoDate) {
   if (!isoDate) return 'recently';
@@ -536,11 +536,13 @@ export default function ForYouSection() {
       <div role="tabpanel" id={`${tabListId}-panel`} aria-labelledby={`${tabListId}-tab-${activeTab}`}>
       {isTrulyEmpty ? (
         // One centered block instead of a blank row — same total height
-        // as MAX_ROWS real rows (ROW_HEIGHT * MAX_ROWS, with only
-        // horizontal padding so that height isn't padded taller than the
-        // real rows are) so the card stays exactly the same height
-        // whether a tab is empty or full, but reads as an actual empty
-        // state rather than a task row with nothing in it.
+        // as MAX_ROWS real/filler rows (with only horizontal padding so
+        // that height isn't padded taller than the real rows are) so the
+        // card stays exactly the same height whether a tab is empty or
+        // full, but reads as an actual empty state rather than a task row
+        // with nothing in it. MAX_ROWS - 1 accounts for the 1px divider
+        // border between each of those rows (none after the last one) —
+        // without it this block came out 3px shorter than the real thing.
         <div
           role="status"
           style={{ height: ROW_HEIGHT * MAX_ROWS, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center', padding: '0 8px' }}
@@ -594,7 +596,7 @@ export default function ForYouSection() {
               <div
                 key="status-slot"
                 role={isError ? 'alert' : 'status'}
-                style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none' }}
+                style={{ boxSizing: 'border-box', height: ROW_HEIGHT, display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none' }}
               >
                 <span style={{ width: 34, height: 34, flex: 'none' }} aria-hidden="true" />
                 <div style={{ flex: '1 1 auto', minWidth: 0 }}>
@@ -616,17 +618,32 @@ export default function ForYouSection() {
               </div>
             );
           }
-          // Empty, unfocusable slot that reproduces a real row's exact
+          // Unfocusable slot that reproduces a real row's exact
           // padding/border so every tab and every load state takes up the
           // same height instead of the card resizing (and visibly
-          // shifting position) as its content changes.
+          // shifting position) as its content changes. Drawn as a faint
+          // skeleton (icon chip + two text lines, all at reduced opacity)
+          // rather than a blank gap — a run of truly-empty slots below 1-3
+          // real rows read as the card having shrunk, even though its
+          // total height never actually changes; a muted placeholder shape
+          // keeps it reading as "full" the way a tab with all MAX_ROWS
+          // slots genuinely occupied does.
           return (
             <div
               key={`filler-${index}`}
               aria-hidden="true"
-              style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none' }}
+              style={{ boxSizing: 'border-box', height: ROW_HEIGHT, display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', opacity: 0.35 }}
             >
-              <span style={{ width: 34, height: 34, flex: 'none' }} />
+              <span style={{ width: 34, height: 34, borderRadius: 8, background: NEUTRAL_BG, flex: 'none' }} />
+              <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+                {/* Matches the real row's own title/subtitle gap exactly
+                    (title's margin: 0, subtitle's margin: '2px 0 0' — see
+                    TaskRow.jsx) rather than guessing a value, so a filler
+                    row's two bars sit exactly as close together as a real
+                    row's two text lines do. */}
+                <span style={{ display: 'block', width: '38%', height: 10, borderRadius: 4, background: DASHBOARD_COLORS.rowBorder }} />
+                <span style={{ display: 'block', marginTop: 2, width: '24%', height: 8, borderRadius: 4, background: DASHBOARD_COLORS.rowBorder }} />
+              </div>
             </div>
           );
         })}

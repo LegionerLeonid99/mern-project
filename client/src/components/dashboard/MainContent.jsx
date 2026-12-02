@@ -134,7 +134,9 @@ export default function MainContent() {
               align). The grid's default items-stretch makes both column
               divs the same height (so Upcoming's bottom edge lines up
               with RecentActivity's, whichever column is naturally
-              taller) — but each column is `justify-between`, so any
+              taller — this bottom-alignment is the whole point, confirmed
+              Sprint 6 after briefly trying items-start instead, which
+              dropped it) — but each column is `justify-between`, so any
               leftover height that stretch creates becomes extra *gap*
               between that column's cards, never extra height on any one
               card. That's the key difference from the bug this used to
@@ -145,7 +147,11 @@ export default function MainContent() {
               UpcomingCard) keeps its own fixed, data-independent height
               always, and only the space between cards changes. */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
-            <div className="flex min-w-0 flex-col justify-between gap-6 lg:col-span-3">
+            {/* Left column: a fixed 24px gap between For you and Recent activity;
+                For you keeps its constant height and Recent activity flexes to
+                take whatever is left, so its bottom edge lands on Upcoming's
+                (the right column's bottom) with "All activity" pinned to it. */}
+            <div className="flex min-w-0 flex-col gap-6 lg:col-span-3">
               <ForYouSection />
               <RecentActivity
                 onSeeAllClick={(e) => {

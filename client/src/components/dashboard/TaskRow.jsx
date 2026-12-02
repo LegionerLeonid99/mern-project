@@ -49,6 +49,9 @@ import { openTaskOnBoard } from '../../utils/taskLinks';
  * markMentionOpened) and update its own isNew state immediately, rather
  * than waiting for the next fetch to notice.
  */
+// Fixed 80px row (border-box, includes the divider) so a row with the "New"
+// pill or a long meta line is never taller than a filler/empty-state row —
+// ForYouSection's ROW_HEIGHT must stay in sync with this.
 export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId, commentId, isNew = false, onOpen }) {
   const isTaskLink = metaLabel !== 'Project' && !!taskId && !!projectId;
   const targetHash = isTaskLink ? '#kanban' : metaLabel === 'Project' ? '#projects' : '#tasksitems';
@@ -65,7 +68,7 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
         openTaskOnBoard({ id: taskId, projectId, projectName: metaProject, commentId });
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
+      <div style={{ boxSizing: 'border-box', height: 80, display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
         <span style={{ width: 34, height: 34, borderRadius: 8, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           {icon({ size: 15, color: iconColor })}
         </span>
