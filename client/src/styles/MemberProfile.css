@@ -1,4 +1,3 @@
-
 /**
  * client/src/styles/MemberProfile.css
  *
@@ -25,7 +24,12 @@
 .member-profile-page {
   width: 100%;
   min-height: 100%;
-  padding: 0 28px 28px;
+  /* 16px top, matching Members.css's .members-page (the table view this
+     page replaces in-place) — was 0, so the breadcrumb sat flush against
+     the header instead of getting the same breathing room every other
+     self-padded page (App.jsx's selfPaddedPages set, which 'members' is
+     in) gives itself. */
+  padding: 16px 28px 28px;
   margin: 0;
   background-color: var(--bg, #f5f8f6);
   color: var(--text-h, #111827);
