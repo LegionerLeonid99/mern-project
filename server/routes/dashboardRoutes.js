@@ -299,7 +299,20 @@ function createDashboardRouter({
         return getActivityVisibility(role).includes(entry.kind);
       });
 
-    res.json({ ok: true, data });
+    // The Activity page's "Project" filter scopes this to one project, but
+    // used to give no hint that a role can narrow what's shown there (an
+    // observer only ever sees membership events, never task moves) — so a
+    // short list with no obvious cause just looked broken. Only meaningful
+    // when the filter actually narrows to a single permitted project: `''`
+    // ("All projects") mixes roles across projects, so there's no one role
+    // to report. `null` (no member record, treated as unrestricted above)
+    // reports as no role/no restriction rather than guessing one.
+    const viewerRole = requestedProjectId && projectIds.includes(requestedProjectId)
+      ? roleByProjectId.get(requestedProjectId) ?? null
+      : null;
+    const viewerActivityKinds = viewerRole ? getActivityVisibility(viewerRole) : null;
+
+    res.json({ ok: true, data, viewerRole, viewerActivityKinds });
   });
 
   // GET /api/dashboard/mentions

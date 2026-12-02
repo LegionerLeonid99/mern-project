@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { fetchRecentActivity } from '../api/dashboard'
 import { api as fetchProjects } from '../api/projects'
 import { activityPhrase, activityActionLabel, initialsFor, timeAgo } from '../utils/activityFeed'
+import { roleLabel } from '../utils/projectRoles'
 
 // Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
 // only ever shows the latest 6 items; this page is where "All activity"
@@ -107,6 +108,14 @@ function Activity() {
   const [projectFilter, setProjectFilter] = useState('')
   const [projectOptions, setProjectOptions] = useState([])
   const projectFilterId = useId()
+  // Set from GET /activity's viewerRole/viewerActivityKinds (see
+  // fetchRecentActivity) whenever projectFilter narrows to a single
+  // project — null otherwise ("All projects" mixes roles, so there's no
+  // one role to show). Lets the filter bar say *why* a role might be
+  // limiting what's shown here (an observer only sees membership events,
+  // never task moves) instead of a short list just looking broken.
+  const [viewerRole, setViewerRole] = useState(null)
+  const [viewerActivityKinds, setViewerActivityKinds] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -126,6 +135,8 @@ function Activity() {
     fetchRecentActivity(100, projectFilter)
       .then((data) => {
         setItems(buildRows(data))
+        setViewerRole(data.viewerRole ?? null)
+        setViewerActivityKinds(data.viewerActivityKinds ?? null)
         setStatus('ready')
       })
       .catch(() => setStatus('error'))
@@ -292,6 +303,21 @@ function Activity() {
               </div>
             </div>
           </div>
+
+          {/* Viewer's role on the filtered project, and why that role might
+              limit what's shown here — only renders once a single project
+              is picked above and the server reports a role for it (see
+              fetchRecentActivity's viewerRole/viewerActivityKinds). Silent
+              otherwise: "All projects" mixes roles, so there's nothing
+              single to report. */}
+          {projectFilter && viewerRole && (
+            <p className="m-0 border-b border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-2 text-xs text-[var(--text)]">
+              Viewing as <span className="font-semibold text-[var(--text-h)]">{roleLabel(viewerRole)}</span> on this project.
+              {viewerActivityKinds && !viewerActivityKinds.includes('task') && (
+                <> This role only sees membership events here — task activity (moves, updates) is hidden from it.</>
+              )}
+            </p>
+          )}
 
           {/* Activity Panel (List, Empty State, Loading, or Error) */}
           <div
