@@ -138,6 +138,10 @@ const projectNavItems = [
     { id: "home", hash: "#kanban", label: "Board", icon: homeIcon },
     { id: "tasksitems", hash: "#tasksitems", label: "Tasks", icon: tasksItemsIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
+    // Scoped to the currently open project (navigateProjectItem below appends
+    // ?projectId=<id> so Activity.jsx's existing "Project" filter pre-selects
+    // this project rather than showing every project the user belongs to).
+    { id: "activity", hash: "#activity", label: "Activity", icon: activityIcon },
     // Per-project calendar page: the Kanban route's Calendar tab (KanbanPage
     // readView() honours ?view= on #kanban), not the workspace-wide Tasks Due list.
     { id: "calendar", hash: "#kanban?view=calendar", label: "Calendar", icon: calendarIcon },
@@ -184,6 +188,7 @@ function getHashView() {
 function resolveProjectTab(key, view = getHashView()) {
     if (key === "tasksitems") return "tasksitems";
     if (key === "members") return "members";
+    if (key === "activity") return "activity";
     if (key === "prompts") return "prompts";
     if (key === "taskarchive") return "taskarchive";
     if (key === "kanban" && view === "calendar") return "calendar";
@@ -262,19 +267,25 @@ function Menu() {
                 "allprompts",
                 "tasksdue",
                 "invitations",
-                "activity",
                 "personalcalendar",
                 "preferences",
                 "login",
             ].includes(key) ||
-            ((key === "projects" || key === "tasksitems") && !projectOpenedRef.current)
+            // activity is shared between the dashboard's workspace-wide nav
+            // item and the per-project sidebar's own Activity tab (same
+            // #activity route, just with a project pre-selected via
+            // ?projectId= — see navigateProjectItem) — same "is a project
+            // already open" check tasksitems uses, rather than always
+            // clearing the selection the way it did before projects had
+            // their own Activity entry.
+            ((key === "projects" || key === "tasksitems" || key === "activity") && !projectOpenedRef.current)
         ) {
             selectedProjectIdRef.current = "";
             setSelectedProject(null);
             return;
         }
         if (
-            !["kanban", "members", "prompts", "taskarchive", "tasksitems"].includes(key) &&
+            !["kanban", "members", "prompts", "taskarchive", "tasksitems", "activity"].includes(key) &&
             !(key === "projects" && projectOpenedRef.current)
         ) {
             return;
@@ -362,7 +373,7 @@ function Menu() {
         const onProjectVisit = () => {
             setVisitMap(getProjectVisitMap());
             const key = getHashKey();
-            if (["projects", "kanban", "members", "prompts", "taskarchive", "tasksitems"].includes(key)) {
+            if (["projects", "kanban", "members", "prompts", "taskarchive", "tasksitems", "activity"].includes(key)) {
                 projectOpenedRef.current = true;
                 setProjectTab(resolveProjectTab(key));
             }
@@ -380,12 +391,17 @@ function Menu() {
                     "allprompts",
                     "tasksdue",
                     "invitations",
-                    "activity",
                     "personalcalendar",
                     "preferences",
                     "login",
                 ].includes(key)
             ) {
+                // activity is deliberately left out here: navigateDashboard
+                // already clears the selection itself before changing the
+                // hash for the dashboard's own Activity nav item, and
+                // syncSelectedProject (below) applies the same "only clear
+                // if no project is already open" rule tasksitems uses for
+                // the project sidebar's Activity tab.
                 projectOpenedRef.current = false;
                 selectedProjectIdRef.current = "";
                 setSelectedProject(null);
@@ -399,7 +415,7 @@ function Menu() {
                 if (mapped) {
                     setActive(mapped);
                 }
-                if (["members", "prompts", "taskarchive", "tasksitems"].includes(key)) {
+                if (["members", "prompts", "taskarchive", "tasksitems", "activity"].includes(key)) {
                     setProjectTab(resolveProjectTab(key));
                 }
             }
@@ -497,7 +513,11 @@ function Menu() {
                 ? selectedProject?.name
                     ? `#tasksitems?mine=1&project=${encodeURIComponent(selectedProject.name)}`
                     : "#tasksitems?mine=1"
-                : item.hash;
+                : item.id === "activity"
+                    ? selectedProject?.id
+                        ? `#activity?projectId=${encodeURIComponent(selectedProject.id)}`
+                        : "#activity"
+                    : item.hash;
         window.location.assign(targetHash);
     };
 

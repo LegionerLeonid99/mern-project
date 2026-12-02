@@ -105,9 +105,41 @@ function Activity() {
   // only behaviour). A specific value scopes the GET /activity call
   // itself (see fetchRecentActivity's projectId param) rather than
   // filtering client-side, so paging/limits stay meaningful per project.
-  const [projectFilter, setProjectFilter] = useState('')
+  // ?projectId= off the #activity hash (Menu.jsx's project sidebar
+  // "Activity" tab sends this — see its navigateProjectItem — to pre-scope
+  // the feed to the project the user came from, rather than landing on
+  // "All projects" every time).
+  const projectIdFromHash = (hash) => {
+    const [, query] = hash.slice(1).split('?')
+    return new URLSearchParams(query || '').get('projectId') || ''
+  }
+  const [projectFilter, setProjectFilter] = useState(() => projectIdFromHash(window.location.hash || '#activity'))
   const [projectOptions, setProjectOptions] = useState([])
   const projectFilterId = useId()
+
+  // True only when this page was reached via a project's own sidebar
+  // Activity tab (the hash carries ?projectId=), not when "All projects"
+  // started with no project and the user picked one from the dropdown
+  // below. Locked mode hides the "Project" <select> entirely — there's
+  // nothing to filter, you're just looking at this one project's feed —
+  // rather than merely pre-selecting a dropdown the user could still
+  // change away from it.
+  const [lockedToProject, setLockedToProject] = useState(() => Boolean(projectIdFromHash(window.location.hash || '#activity')))
+
+  // App.jsx keys pages by route name alone, so moving from one project's
+  // Activity tab straight to another's (same #activity route, different
+  // ?projectId=) doesn't remount this component — this hashchange listener
+  // (same pattern TasksItems.jsx/TasksDue.jsx use for their own query
+  // params) is what picks up the new project, not just the initial mount.
+  useEffect(() => {
+    const onHashChange = () => {
+      const fromHash = projectIdFromHash(window.location.hash || '#activity')
+      setProjectFilter(fromHash)
+      setLockedToProject(Boolean(fromHash))
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
   // Set from GET /activity's viewerRole/viewerActivityKinds (see
   // fetchRecentActivity) whenever projectFilter narrows to a single
   // project — null otherwise ("All projects" mixes roles, so there's no
@@ -257,25 +289,38 @@ function Activity() {
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {/* Scopes the GET /activity call itself to one project
-                  (see fetchRecentActivity's projectId param) — '' keeps
-                  the previous, every-project-the-user-belongs-to behaviour. */}
-              <label htmlFor={projectFilterId} className="sr-only">
-                Filter activity by project
-              </label>
-              <select
-                id={projectFilterId}
-                value={projectFilter}
-                onChange={(e) => setProjectFilter(e.target.value)}
-                className="min-h-9 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-              >
-                <option value="">All projects</option>
-                {projectOptions.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
+              {/* Reached via a project's own sidebar Activity tab — this
+                  feed IS that project's, so there's nothing to pick: no
+                  dropdown, just a plain label naming it. Only the
+                  dashboard's workspace-wide Activity page (lockedToProject
+                  false) gets the "Project" filter, scoping the GET
+                  /activity call itself to one project (see
+                  fetchRecentActivity's projectId param) — '' keeps the
+                  previous, every-project-the-user-belongs-to behaviour. */}
+              {lockedToProject ? (
+                <span className="min-h-9 rounded-sm border border-[var(--border)] bg-[var(--social-bg)] px-2 py-1.5 text-xs font-medium text-[var(--text-h)]">
+                  {projectOptions.find((project) => String(project.id) === String(projectFilter))?.name || 'This project'}
+                </span>
+              ) : (
+                <>
+                  <label htmlFor={projectFilterId} className="sr-only">
+                    Filter activity by project
+                  </label>
+                  <select
+                    id={projectFilterId}
+                    value={projectFilter}
+                    onChange={(e) => setProjectFilter(e.target.value)}
+                    className="min-h-9 rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs font-medium text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    <option value="">All projects</option>
+                    {projectOptions.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
 
               <div
                 role="group"
