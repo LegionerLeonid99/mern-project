@@ -533,10 +533,32 @@ function Invitations() {
     })
 
   return (
-    <main className="layout-container mx-auto w-full max-w-6xl px-6 py-8 md:px-8">
-      <p className="text-sm font-medium text-[var(--text)]">Invitations</p>
-      <h1 className="mt-3 text-3xl font-semibold text-[var(--text-h)]">Invitations</h1>
-      <p className="mt-2 text-[var(--text)]">
+    <main className="layout-container mx-auto w-full max-w-6xl p-4 md:p-6">
+      {/* Breadcrumb + heading brought in line with every other page's size
+          (Activity.jsx, TaskWorkspace.jsx, Prompts.jsx, TaskArchive.jsx all
+          use this same !text-2xl/sm:!text-[28px] h1) — this page's heading
+          used to be a plain, unlinked eyebrow line plus a much larger
+          text-3xl h1, visibly bigger than the rest of the app. */}
+      <nav aria-label="Invitations breadcrumb">
+        <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+          <li className="flex items-center gap-1.5">
+            <a
+              href="#home"
+              className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            >
+              Home
+            </a>
+            <span aria-hidden="true">/</span>
+          </li>
+          <li>
+            <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+              Invitations
+            </span>
+          </li>
+        </ol>
+      </nav>
+      <h1 className="!m-0 !mt-3 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">Invitations</h1>
+      <p className="mt-1 text-xs text-[var(--text)]">
         Someone has to say yes before you're added to a project — review what you're being asked to
         join below.
       </p>

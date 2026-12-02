@@ -1166,6 +1166,21 @@ function Members() {
               aria-label="Breadcrumb"
             >
               <a
+                href="#home"
+                className="inline-flex min-h-6 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                style={{
+                  color: 'inherit',
+                  textDecoration: 'none',
+                }}
+              >
+                Home
+              </a>
+
+              <span className="members-breadcrumb-divider">
+                /
+              </span>
+
+              <a
                 href="#projects"
                 className="inline-flex min-h-6 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 style={{

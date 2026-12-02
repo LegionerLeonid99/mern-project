@@ -274,6 +274,14 @@ function Activity() {
   }
   const filtered = tab === 'all' ? scopedItems : scopedItems.filter((item) => item.kind === tab)
 
+  // Same project name the "locked" project pill above already resolves —
+  // only meaningful (and only looked up) when reached via a project's own
+  // sidebar Activity tab, so the breadcrumb can show the project it's
+  // actually scoped to rather than always reading as the workspace-wide page.
+  const lockedProjectName = lockedToProject
+    ? projectOptions.find((project) => String(project.id) === String(projectFilter))?.name || 'Project'
+    : ''
+
   return (
     <section
       aria-labelledby="activity-heading"
@@ -286,7 +294,11 @@ function Activity() {
     >
       <div className="space-y-3">
         {/* Breadcrumb trail — "Home" matches the sidebar's own label for
-            #home, rather than TaskWorkspace's GitLab-style "Your work". */}
+            #home, rather than TaskWorkspace's GitLab-style "Your work".
+            Reached via a project's own sidebar tab (lockedToProject), the
+            trail also carries Projects/ProjectName, same as Members.jsx/
+            Prompts.jsx/TaskArchive.jsx; reached from the workspace-wide
+            Activity nav item, it's just Home/Activity. */}
         <nav aria-label="Activity breadcrumb">
           <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
             <li>
@@ -300,6 +312,32 @@ function Activity() {
             <li aria-hidden="true" className="text-[var(--text)]">
               /
             </li>
+            {lockedToProject && (
+              <>
+                <li>
+                  <a
+                    href="#projects"
+                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    Projects
+                  </a>
+                </li>
+                <li aria-hidden="true" className="text-[var(--text)]">
+                  /
+                </li>
+                <li>
+                  <a
+                    href="#kanban"
+                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    {lockedProjectName}
+                  </a>
+                </li>
+                <li aria-hidden="true" className="text-[var(--text)]">
+                  /
+                </li>
+              </>
+            )}
             <li>
               <span aria-current="page" className="font-semibold text-[var(--text-h)]">
                 Activity

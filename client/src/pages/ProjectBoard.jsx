@@ -6,7 +6,6 @@
 // SPRINT 3 - Also passes the authenticated user's project
 // role and permissions to support frontend RBAC.
 
-import Breadcrumb from '../components/Breadcrumb';
 import KanbanPage from './KanbanPage';
 
 // The board wants members as { id, name }.
@@ -27,10 +26,6 @@ const toBoardMembers = (members = []) =>
       role: member.role,
     }));
 
-const goHome = () => {
-  window.location.hash = '#home';
-};
-
 export default function ProjectBoard({ project, onBack }) {
   // SPRINT 3 - Use permissions supplied by the backend.
   // Missing permissions default to an empty array rather
@@ -43,20 +38,19 @@ export default function ProjectBoard({ project, onBack }) {
   const currentUserRole = project.currentUserRole || '';
 
   return (
-    <div className="flex w-full min-w-0 flex-col">
-      {/* px-6 lines the breadcrumb up with her board, which has its own 24px padding.
-          -mb-3 takes back some space, because that padding already sits above her title. */}
-      <div className="-mb-3 px-6">
-        <Breadcrumb
-          trail={[
-            { label: 'Home', onClick: goHome },
-            { label: 'Projects', onClick: onBack },
-            { label: project.name },
-            { label: 'Kanban Board' },
-          ]}
-        />
-      </div>
-
+    // The board's own header draws the Home / Projects / <name> breadcrumb
+    // (showBreadcrumb), so it sits in the same column as the title and role
+    // badge. Its "Projects" link is a plain #projects href, which wouldn't
+    // close this inline board (the hash is already #projects), so intercept it.
+    <div
+      className="flex w-full min-w-0 flex-col"
+      onClick={(event) => {
+        const link = event.target instanceof Element ? event.target.closest('nav[aria-label="Kanban breadcrumb"] a[href="#projects"]') : null;
+        if (!link) return;
+        event.preventDefault();
+        onBack();
+      }}
+    >
       {/* SPRINT 3 - Pass role and permissions to the Kanban board. */}
       <KanbanPage
         projectId={project.id}
@@ -65,6 +59,7 @@ export default function ProjectBoard({ project, onBack }) {
         permissions={permissions}
         currentUserRole={currentUserRole}
         githubRepo={project.githubRepo || null}
+        showBreadcrumb
       />
     </div>
   );

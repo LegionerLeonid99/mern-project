@@ -289,6 +289,12 @@ function TaskWorkspace({
     defaultTokens = [],
     pageTitle = "Work items",
     pageCrumb = "Work items",
+    // Optional [{ label, href }, ...] inserted between "Home" and the
+    // page's own crumb — e.g. TasksItems.jsx passes Projects/ProjectName
+    // when it's reached from a project's own sidebar "Tasks" tab, so the
+    // trail reads Home/Projects/ProjectName/Tasks there instead of the
+    // plain Home/Tasks it shows on the dashboard's workspace-wide page.
+    extraCrumbs = [],
     pageSubtitle = "",
     // Optional: (tokens) => string. Lets a page's heading/breadcrumb track
     // the *live* filter state instead of a name fixed at mount — e.g.
@@ -660,12 +666,25 @@ function TaskWorkspace({
                                 href="#home"
                                 className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
-                                Your work
+                                Home
                             </a>
                         </li>
                         <li aria-hidden="true" className="text-[var(--text)]">
                             /
                         </li>
+                        {extraCrumbs.map((crumb) => (
+                            <li key={crumb.label} className="flex items-center gap-1.5">
+                                <a
+                                    href={crumb.href}
+                                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    {crumb.label}
+                                </a>
+                                <span aria-hidden="true" className="text-[var(--text)]">
+                                    /
+                                </span>
+                            </li>
+                        ))}
                         <li>
                             <span aria-current="page" className="font-semibold text-[var(--text-h)]">
                                 {resolvedCrumb}

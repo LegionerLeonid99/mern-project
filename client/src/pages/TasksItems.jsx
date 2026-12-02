@@ -30,6 +30,24 @@ function buildDefaultTokens() {
     return tokens;
 }
 
+// The project sidebar's "Tasks" tab (Menu.jsx's navigateProjectItem) sends
+// the same "&project=<name>" param buildDefaultTokens reads above, which
+// doubles as the signal that this page was reached from inside a project
+// rather than the dashboard's workspace-wide Tasks nav item — so the
+// breadcrumb can read Home/Projects/ProjectName/Tasks there instead of
+// just Home/Tasks.
+function buildExtraCrumbs() {
+    const hash = window.location.hash || "";
+    const query = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
+    const projectName = new URLSearchParams(query).get("project");
+    return projectName
+        ? [
+              { label: "Projects", href: "#projects" },
+              { label: projectName, href: "#kanban" },
+          ]
+        : [];
+}
+
 // Served data endpoint: GET http://localhost:5001/TasksItems
 // Linked from the dashboard's "My tasks" stat card (StatCardsRow.jsx) and sidebar.
 function TasksItems() {
@@ -48,6 +66,7 @@ function TasksItems() {
             defaultSort="created"
             defaultSortDir="desc"
             defaultTokens={buildDefaultTokens()}
+            extraCrumbs={buildExtraCrumbs()}
             pageTitle="Tasks"
             pageCrumb="Tasks"
             pageSubtitle="Open work items, scoped filters, and task tracking across your workspace."
