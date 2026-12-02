@@ -68,7 +68,7 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
         openTaskOnBoard({ id: taskId, projectId, projectName: metaProject, commentId });
       }}
     >
-      <div style={{ boxSizing: 'border-box', height: 80, display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
+      <div style={{ boxSizing: 'border-box', height: 80, display: 'flex', alignItems: 'center', gap: 'clamp(10px, 3vw, 16px)', padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
         <span style={{ width: 34, height: 34, borderRadius: 8, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           {icon({ size: 15, color: iconColor })}
         </span>

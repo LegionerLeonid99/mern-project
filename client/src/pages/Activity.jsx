@@ -116,7 +116,7 @@ function ActivityRow({ item }) {
 
   return (
     <li className="relative z-10">
-      <div className="flex gap-3 px-4 py-3">
+      <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-3 sm:flex-nowrap sm:px-4">
         {/* The avatar sits on top of the single continuous line the list
             draws behind it (see Activity() below) — it doesn't carry its
             own line segment, so there's no gap at the row boundary.
@@ -166,7 +166,7 @@ function ActivityRow({ item }) {
 
         {/* Pinned to the row's far right, GitLab-style, rather than
             tucked next to the actor name. */}
-        <span className="ml-auto shrink-0 pl-3 text-xs whitespace-nowrap text-[var(--text)]">{item.timestamp}</span>
+        <span className="ml-11 shrink-0 text-xs whitespace-nowrap text-[var(--text)] sm:ml-auto sm:pl-3">{item.timestamp}</span>
       </div>
     </li>
   )
@@ -361,7 +361,7 @@ function Activity() {
         <div className="overflow-visible rounded-md border border-[var(--border)] bg-[var(--bg)]">
           {/* Type tabs + Everyone/Just me scope toggle */}
           <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--code-bg)] p-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <div role="tablist" aria-label="Filter activity by type" className="flex items-center gap-1">
+            <div role="tablist" aria-label="Filter activity by type" className="-mx-1 flex min-w-0 items-center gap-1 overflow-x-auto px-1">
               {TABS.map((item, index) => {
                 const selected = tab === item.key
                 return (
@@ -404,7 +404,7 @@ function Activity() {
               })}
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0">
               {/* Reached via a project's own sidebar Activity tab — this
                   feed IS that project's, so there's nothing to pick: no
                   dropdown, just a plain label naming it. Only the

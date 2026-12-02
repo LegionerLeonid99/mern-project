@@ -146,23 +146,27 @@ export default function MainContent() {
               RecentActivity, AIContextPanel, ProjectProgressCard,
               UpcomingCard) keeps its own fixed, data-independent height
               always, and only the space between cards changes. */}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-4 lg:gap-3">
             {/* Left column: a fixed 24px gap between For you and Recent activity;
                 For you keeps its constant height and Recent activity flexes to
                 take whatever is left, so its bottom edge lands on Upcoming's
                 (the right column's bottom) with "All activity" pinned to it. */}
-            <div className="flex min-w-0 flex-col gap-6 lg:col-span-3">
-              <ForYouSection />
-              <RecentActivity
+            {/* Below lg both columns use display: contents, so their cards become
+                direct grid items and `order-*` can interleave them into the
+                phone order: AI prompts, For you, Project progress, Upcoming,
+                Recent activity. From lg up they're the two flex columns. */}
+            <div className="contents min-w-0 lg:flex lg:flex-col lg:gap-6 lg:col-span-3">
+              <div className="order-2 min-w-0 lg:order-none"><ForYouSection /></div>
+              <div className="order-5 min-w-0 lg:order-none lg:flex lg:flex-1 lg:flex-col"><RecentActivity
                 onSeeAllClick={(e) => {
                   e.preventDefault();
                   window.location.hash = '#activity';
                 }}
-              />
+              /></div>
             </div>
 
-            <div className="flex min-w-0 flex-col justify-between gap-6 lg:col-span-1">
-              <AIContextPanel
+            <div className="contents min-w-0 lg:flex lg:flex-col lg:justify-between lg:gap-6 lg:col-span-1">
+              <div className="order-1 min-w-0 lg:order-none"><AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();
                   // mine=1: same scoping StatCardsRow's "My tasks" card uses,
@@ -175,9 +179,9 @@ export default function MainContent() {
                   // badge showing which ones qualify.
                   window.location.hash = '#tasksitems?mine=1&hasContext=1';
                 }}
-              />
-              <ProjectProgressCard />
-              <UpcomingCard
+              /></div>
+              <div className="order-3 min-w-0 lg:order-none"><ProjectProgressCard /></div>
+              <div className="order-4 min-w-0 lg:order-none"><UpcomingCard
                 onViewAllClick={() => {
                   // The sidebar's own home-menu "Calendar" link (Menu.jsx)
                   // goes to the user's personal calendar, not a project's
@@ -185,7 +189,7 @@ export default function MainContent() {
                   // card's "View all" should land in that same place.
                   window.location.hash = '#personalcalendar';
                 }}
-              />
+              /></div>
             </div>
           </div>
 

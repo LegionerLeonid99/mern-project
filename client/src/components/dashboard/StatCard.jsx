@@ -37,14 +37,14 @@ export default function StatCard({ icon, label, value, valueColor = DASHBOARD_CO
         {/* Hide the pill rather than render it empty — an empty chip with
             background/padding would still show as a stray green dot. */}
         {pillLabel && (
-          <span style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
+          <span className="hidden sm:inline" style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
             {pillLabel}
           </span>
         )}
       </div>
       <p style={{ margin: '8px 0 0', fontSize: 10.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted }}>{label}</p>
       <p style={{ margin: '1px 0 0', fontSize: 20, fontWeight: 700, color: valueColor, lineHeight: 1.2 }}>{value}</p>
-      <p style={{ margin: '3px 0 0', fontSize: 10, color: DASHBOARD_COLORS.textFaint }}>{subtitle}</p>
+      <p className="hidden sm:block" style={{ margin: '3px 0 0', fontSize: 10, color: DASHBOARD_COLORS.textFaint }}>{subtitle}</p>
     </Tag>
   );
 }

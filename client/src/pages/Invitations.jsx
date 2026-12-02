@@ -245,7 +245,7 @@ function PreviewProjectModal({
           onClose()
         }
       }}
-      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
     >
       <div className="flex items-center justify-between">
         <StatusBadge status={invitation.status} />
@@ -498,7 +498,7 @@ function HistoryDetailModal({ entry, onClose }) {
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
-      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
     >
       <div className="flex items-center justify-between">
         <HistoryStatusBadge status={entry.status} />
@@ -861,7 +861,7 @@ function Invitations() {
         </div>
       )}
 
-      <div role="tablist" aria-label="Invitation type" className="mt-6 flex gap-6 border-b border-[var(--border)]">
+      <div role="tablist" aria-label="Invitation type" className="mt-6 flex gap-4 overflow-x-auto border-b border-[var(--border)] sm:gap-6">
         {[
           { key: 'received', label: `Received (${received.length})` },
           { key: 'sent', label: `Sent (${sent.length})` },
@@ -921,7 +921,7 @@ function Invitations() {
           {activeTab === 'received' && (
             <form
               onSubmit={handleLoadInvitation}
-              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6"
+              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-6"
             >
               <h2 className="text-2xl font-semibold text-[var(--text-h)]">Have an invitation link?</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--text)]">

@@ -255,10 +255,10 @@ export default function AIContextPanel({ onViewAllClick }) {
                 }}
                 style={{ display: 'block', height: RECENT_ROW_HEIGHT, overflow: 'hidden', marginTop }}
               >
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <p style={{ margin: 0, fontSize: 13, lineHeight: '17px', fontWeight: 600, color: 'var(--ai-ctx-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {task.title}
                 </p>
-                <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ai-ctx-text)' }}>
+                <p style={{ margin: '2px 0 0', fontSize: 11.5, lineHeight: '15px', color: 'var(--ai-ctx-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {task.project} · logged {task.loggedAgo}
                 </p>
               </a>

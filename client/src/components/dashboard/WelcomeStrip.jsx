@@ -21,7 +21,7 @@ export default function WelcomeStrip({ userName, statusLine, children, greeting 
         <p style={{ margin: '0 0 6px', fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: DASHBOARD_COLORS.accentGreen }}>
           User dashboard
         </p>
-        <h1 style={{ margin: 0, fontSize: 34, fontWeight: 500, letterSpacing: -0.3, color: DASHBOARD_COLORS.textPrimary }}>
+        <h1 style={{ margin: 0, fontSize: 'clamp(24px, 5vw, 34px)', fontWeight: 500, letterSpacing: -0.3, color: DASHBOARD_COLORS.textPrimary }}>
           {greeting}, {userName}
         </h1>
         <p style={{ margin: '6px 0 0', fontSize: 14, color: DASHBOARD_COLORS.textMuted }}>{statusLine}</p>
