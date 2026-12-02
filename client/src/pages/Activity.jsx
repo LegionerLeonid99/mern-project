@@ -3,6 +3,9 @@ import { fetchRecentActivity } from '../api/dashboard'
 import { api as fetchProjects } from '../api/projects'
 import { activityPhrase, activityActionLabel, initialsFor, timeAgo } from '../utils/activityFeed'
 import { roleLabel } from '../utils/projectRoles'
+import { openTaskOnBoard } from '../utils/taskLinks'
+import { openMemberProfile } from '../utils/memberLinks'
+import { recordProjectVisit } from '../utils/recentProjects'
 
 // Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
 // only ever shows the latest 6 items; this page is where "All activity"
@@ -22,9 +25,16 @@ import { roleLabel } from '../utils/projectRoles'
 function buildRows(entries) {
   return entries.map((entry) => {
     const phrase = activityPhrase(entry)
+    // Same identity the bolded "actor" name above already names: for a
+    // joined_project entry someone *else* sees, the sentence's subject is
+    // the inviter ("<inviter> added <you> to X"), not the ActivityLog
+    // row's own actorEmail (the person who joined) — so the avatar has to
+    // link to whichever one it's actually showing.
+    const actorEmail = entry.verb === 'joined_project' && !entry.mine ? entry.inviterEmail : entry.actorEmail
     return {
       id: entry.id,
       actor: phrase.actor,
+      actorEmail,
       initials: initialsFor(phrase.actor === 'You' ? entry.actorName : phrase.actor),
       action: activityActionLabel(entry),
       bold: phrase.bold,
@@ -33,8 +43,37 @@ function buildRows(entries) {
       timestamp: timeAgo(entry.createdAt),
       kind: entry.kind,
       mine: entry.mine,
+      projectId: entry.projectId,
+      projectName: entry.projectName,
+      // Only populated for task-kind entries (see dashboardRoutes.js) —
+      // null for membership entries, which link to the project itself
+      // instead (see openActivityTarget below).
+      targetId: entry.targetId || null,
     }
   })
+}
+
+// The row's own click target, separate from the avatar's (see
+// ActivityRow): a task event opens that task on the board (same
+// mechanism TaskRow.jsx's dashboard rows use); a membership event has no
+// task to open, so it opens the project itself. Both just land on
+// '#kanban' — recordProjectVisit's project switch is what actually
+// decides what's on the board once the hash change lands.
+function openActivityTarget(item) {
+  if (item.kind === 'task' && item.targetId) {
+    openTaskOnBoard({ id: item.targetId, projectId: item.projectId, projectName: item.projectName })
+    return true
+  }
+  if (item.kind === 'membership' && item.projectId) {
+    recordProjectVisit(item.projectId, item.projectName, { logView: false })
+    window.location.hash = '#kanban'
+    return true
+  }
+  return false
+}
+
+function canOpenActivityTarget(item) {
+  return (item.kind === 'task' && Boolean(item.targetId)) || (item.kind === 'membership' && Boolean(item.projectId))
 }
 
 const TABS = [
@@ -59,32 +98,71 @@ function avatarColor(name) {
 }
 
 function ActivityRow({ item }) {
+  const avatarLabel = `View ${item.actor === 'You' ? 'your' : `${item.actor}'s`} profile`
+  const body = (
+    <>
+      <p className="m-0 text-[13.5px] font-semibold text-[var(--text-h)]">{item.actor}</p>
+      <p className="mt-0.5 text-[13px] text-[var(--text)]">{item.action}</p>
+      <p className="mt-1 text-[13.5px] leading-5 text-[var(--text-h)]">
+        <span className="font-semibold text-[var(--accent)]">{item.bold}</span>
+        {item.suffix}
+        {/* A membership event's meta is empty — the project name is
+            already the bolded part of the sentence above, so there's
+            nothing else to add after a dangling " · ". */}
+        {item.meta && <span className="text-[var(--text)]"> · {item.meta}</span>}
+      </p>
+    </>
+  )
+
   return (
     <li className="relative z-10">
       <div className="flex gap-3 px-4 py-3">
         {/* The avatar sits on top of the single continuous line the list
             draws behind it (see Activity() below) — it doesn't carry its
-            own line segment, so there's no gap at the row boundary. */}
-        <span
-          aria-hidden="true"
-          className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-[11px] font-semibold text-white"
-          style={{ background: avatarColor(item.actor) }}
-        >
-          {item.initials}
-        </span>
+            own line segment, so there's no gap at the row boundary.
+            Clickable only when there's an actual person to link to
+            (joined_project is the one verb where the inviter, not the
+            row's own actorEmail, can end up missing — see buildRows). */}
+        {item.actorEmail ? (
+          <button
+            type="button"
+            onClick={() => openMemberProfile({ memberId: item.actorEmail, projectId: item.projectId, projectName: item.projectName })}
+            aria-label={avatarLabel}
+            title={avatarLabel}
+            className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-[11px] font-semibold text-white transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            style={{ background: avatarColor(item.actor) }}
+          >
+            {item.initials}
+          </button>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-[11px] font-semibold text-white"
+            style={{ background: avatarColor(item.actor) }}
+          >
+            {item.initials}
+          </span>
+        )}
 
-        <div className="min-w-0 flex-1 pb-2">
-          <p className="m-0 text-[13.5px] font-semibold text-[var(--text-h)]">{item.actor}</p>
-          <p className="mt-0.5 text-[13px] text-[var(--text)]">{item.action}</p>
-          <p className="mt-1 text-[13.5px] leading-5 text-[var(--text-h)]">
-            <span className="font-semibold text-[var(--accent)]">{item.bold}</span>
-            {item.suffix}
-            {/* A membership event's meta is empty — the project name is
-                already the bolded part of the sentence above, so there's
-                nothing else to add after a dangling " · ". */}
-            {item.meta && <span className="text-[var(--text)]"> · {item.meta}</span>}
-          </p>
-        </div>
+        {/* The row's own link to what it's about — a task event opens
+            that task on the board, a membership event opens the project
+            (see openActivityTarget/canOpenActivityTarget above). A plain
+            <div> (not a link) when neither applies, rather than a link
+            that goes nowhere. */}
+        {canOpenActivityTarget(item) ? (
+          <a
+            href="#kanban"
+            onClick={(event) => {
+              event.preventDefault()
+              openActivityTarget(item)
+            }}
+            className="-my-1 min-w-0 flex-1 rounded-sm py-1 pb-2 hover:bg-[var(--social-bg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+          >
+            {body}
+          </a>
+        ) : (
+          <div className="min-w-0 flex-1 pb-2">{body}</div>
+        )}
 
         {/* Pinned to the row's far right, GitLab-style, rather than
             tucked next to the actor name. */}

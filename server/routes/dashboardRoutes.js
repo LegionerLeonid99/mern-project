@@ -282,6 +282,11 @@ function createDashboardRouter({
         verb: entry.verb,
         kind: entry.verb === 'joined_project' ? 'membership' : 'task',
         targetType: entry.targetType,
+        // For a task-kind entry this is the task's own _id (see
+        // server/utils/activityLog.js's callers) — Activity.jsx needs it to
+        // link the row to that task on the board (openTaskOnBoard). Not
+        // selected before #9 since nothing read it yet.
+        targetId: entry.targetId ? String(entry.targetId) : null,
         targetTitle: entry.targetTitle,
         projectId: String(entry.projectId),
         projectName: entry.projectName,

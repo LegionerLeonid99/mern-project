@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { authHeaders } from '../api/auth'
+import { PENDING_OPEN_MEMBER_KEY } from '../utils/memberLinks'
 
 // Members components
 import MembersTable from '../components/members/MembersTable'
@@ -589,6 +590,35 @@ function Members() {
       clearInvitationUrl()
     }
   }, [])
+
+  // Opens the member profile Activity.jsx's avatar link flagged (see
+  // utils/memberLinks.js's openMemberProfile) once this project's own
+  // members have actually loaded — mirrors KanbanPage.jsx reading
+  // kanban_pending_open_task once its tasks load. The project is already
+  // switched (openMemberProfile calls recordProjectVisit before changing
+  // the hash), so by the time `members` is populated here it's the right
+  // project's list to search. handleViewProfile itself enforces
+  // view_members, so an unauthorised deep link silently does nothing.
+  useEffect(() => {
+    if (loading) return
+
+    let pendingId
+    try {
+      pendingId = sessionStorage.getItem(PENDING_OPEN_MEMBER_KEY)
+    } catch {
+      return
+    }
+    if (!pendingId) return
+
+    try {
+      sessionStorage.removeItem(PENDING_OPEN_MEMBER_KEY)
+    } catch {
+      // ignore storage errors — flag just won't get cleared
+    }
+
+    const match = members.find((member) => member.id === pendingId)
+    if (match) handleViewProfile(match)
+  }, [loading, members])
 
   // SPRINT 3 - Role-based access control.
   function hasPermission(permission) {
