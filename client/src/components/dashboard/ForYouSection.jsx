@@ -324,10 +324,12 @@ export default function ForYouSection() {
     loadAssigned();
     window.addEventListener('taskschange', loadAssigned);
     window.addEventListener('projectschange', loadAssigned);
+    window.addEventListener('sessionchange', loadAssigned);
     const pollId = window.setInterval(loadAssigned, POLL_INTERVAL_MS);
     return () => {
       window.removeEventListener('taskschange', loadAssigned);
       window.removeEventListener('projectschange', loadAssigned);
+      window.removeEventListener('sessionchange', loadAssigned);
       window.clearInterval(pollId);
     };
   }, [loadAssigned]);
@@ -414,9 +416,11 @@ export default function ForYouSection() {
     // the comment was posted in this same tab; the poll below catches
     // one posted from a different session.
     window.addEventListener('commentschange', loadMentions);
+    window.addEventListener('sessionchange', loadMentions);
     const pollId = window.setInterval(loadMentions, POLL_INTERVAL_MS);
     return () => {
       window.removeEventListener('commentschange', loadMentions);
+      window.removeEventListener('sessionchange', loadMentions);
       window.clearInterval(pollId);
     };
   }, [loadMentions]);
@@ -429,7 +433,11 @@ export default function ForYouSection() {
     // subscribes to later changes.
     const refresh = () => setRecentViews(buildRecentViewRows());
     window.addEventListener('recentviewschange', refresh);
-    return () => window.removeEventListener('recentviewschange', refresh);
+    window.addEventListener('sessionchange', refresh);
+    return () => {
+      window.removeEventListener('recentviewschange', refresh);
+      window.removeEventListener('sessionchange', refresh);
+    };
   }, []);
 
   const tasks =

@@ -210,10 +210,12 @@ export default function RecentActivity({ onSeeAllClick }) {
     load();
     window.addEventListener('taskschange', load);
     window.addEventListener('projectschange', load);
+    window.addEventListener('sessionchange', load);
     const pollId = window.setInterval(load, POLL_INTERVAL_MS);
     return () => {
       window.removeEventListener('taskschange', load);
       window.removeEventListener('projectschange', load);
+      window.removeEventListener('sessionchange', load);
       window.clearInterval(pollId);
     };
   }, [load]);

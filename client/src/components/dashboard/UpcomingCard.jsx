@@ -104,9 +104,11 @@ export default function UpcomingCard({ onViewAllClick }) {
     load();
     window.addEventListener('taskschange', load);
     window.addEventListener('projectschange', load);
+    window.addEventListener('sessionchange', load);
     return () => {
       window.removeEventListener('taskschange', load);
       window.removeEventListener('projectschange', load);
+      window.removeEventListener('sessionchange', load);
     };
   }, [load]);
 
