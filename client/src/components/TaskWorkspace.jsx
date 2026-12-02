@@ -290,6 +290,14 @@ function TaskWorkspace({
     pageTitle = "Work items",
     pageCrumb = "Work items",
     pageSubtitle = "",
+    // Optional: (tokens) => string. Lets a page's heading/breadcrumb track
+    // the *live* filter state instead of a name fixed at mount — e.g.
+    // TasksDue.jsx reads whichever "Due" token is currently active so the
+    // heading says "Tasks Overdue" while that filter is on and falls back
+    // to "Tasks Due" the moment it's removed (clearing a chip in-page never
+    // changes the hash, so pageTitle/pageCrumb alone can't react to that).
+    // Falls back to the static pageTitle/pageCrumb props when omitted.
+    deriveTitle,
     endpoint = "GET /TasksItems",
 }) {
     const [prefs] = usePreferences();
@@ -609,6 +617,12 @@ function TaskWorkspace({
         setStatusMessage(`Filtered by “${raw}” — ${visibleTasks.length} results.`);
     };
 
+    // See deriveTitle's doc comment above — recomputed every render off the
+    // live `tokens` state, so it reacts to a chip being removed in-page,
+    // not just to whatever the hash said at mount.
+    const resolvedHeading = deriveTitle ? deriveTitle(tokens) : pageTitle;
+    const resolvedCrumb = deriveTitle ? deriveTitle(tokens) : pageCrumb;
+
     const tabs = [
         { id: "open", label: "Open", count: openCount },
         { id: "closed", label: "Closed", count: closedCount },
@@ -654,7 +668,7 @@ function TaskWorkspace({
                         </li>
                         <li>
                             <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                                {pageCrumb}
+                                {resolvedCrumb}
                             </span>
                         </li>
                     </ol>
@@ -667,7 +681,7 @@ function TaskWorkspace({
                             id="work-items-heading"
                             className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]"
                         >
-                            {pageTitle}
+                            {resolvedHeading}
                         </h1>
                         {pageSubtitle && (
                             <p className="mt-1 text-xs text-[var(--text)]">{pageSubtitle}</p>

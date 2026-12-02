@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import TaskWorkspace from "../components/TaskWorkspace";
 import { getSession } from "../api/auth";
 
@@ -25,16 +26,47 @@ function buildDefaultTokens() {
     return [...tokens, { id: "mine-assignee", key: "Assignee", op: "=", value: email, initials: null }];
 }
 
+// The page heading/breadcrumb track whichever "Due" filter is actually
+// active right now (TaskWorkspace's own `tokens` state — see its
+// deriveTitle prop), not just whatever the hash said when the page
+// mounted: removing the Due filter chip in-page, or adding it back via
+// "+ Filter", updates this immediately, same as the dashboard's two stat
+// cards landing here with it already applied. No "Due" token at all (the
+// chip was removed, or the page was reached with no due= query) is the
+// plain "Tasks" view — there's no longer anything due-specific being
+// shown, so naming it "Tasks Due" would be wrong either way.
+function titleForTokens(tokens) {
+    const dueToken = tokens.find((token) => token.key === "Due");
+    if (!dueToken) return "Tasks";
+    return dueToken.value === "Overdue" ? "Tasks Overdue" : "Tasks Due";
+}
+
 // Served data endpoint: GET http://localhost:5001/TasksDue
 function TasksDue() {
+    // App.jsx keys pages by route name alone, so navigating straight from
+    // one stat card's link to the other's (both "#tasksdue", different
+    // ?due=) while already on this page doesn't remount it — `key={hash}`
+    // forces that remount so buildDefaultTokens() re-reads the new query
+    // instead of staying on whatever it read at the first mount (same
+    // pattern TasksItems.jsx uses for its own query params).
+    const [hash, setHash] = useState(() => window.location.hash || "#tasksdue");
+
+    useEffect(() => {
+        const onHashChange = () => setHash(window.location.hash || "#tasksdue");
+        window.addEventListener("hashchange", onHashChange);
+        return () => window.removeEventListener("hashchange", onHashChange);
+    }, []);
+
     return (
         <TaskWorkspace
+            key={hash}
             defaultTab="open"
             defaultSort="due"
             defaultSortDir="asc"
             defaultTokens={buildDefaultTokens()}
             pageTitle="Tasks Due"
             pageCrumb="Tasks Due"
+            deriveTitle={titleForTokens}
             pageSubtitle="Scheduled deadlines, tasks due this week, and overdue items requiring attention."
             endpoint="GET /TasksDue"
         />

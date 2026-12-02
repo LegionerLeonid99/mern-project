@@ -48,8 +48,8 @@ function TasksItems() {
             defaultSort="created"
             defaultSortDir="desc"
             defaultTokens={buildDefaultTokens()}
-            pageTitle="My tasks"
-            pageCrumb="My tasks"
+            pageTitle="Tasks"
+            pageCrumb="Tasks"
             pageSubtitle="Open work items, scoped filters, and task tracking across your workspace."
             endpoint="GET /TasksItems"
         />
