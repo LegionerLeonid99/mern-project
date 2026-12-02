@@ -13,6 +13,7 @@ const { EMAIL_PATTERN, cleanInvites } = require('../utils/inviteEmails');
 const emailService = require('../services/emailService');
 const { INVITATION_ROLES } = require('../utils/projectRoles');
 const { logActivity } = require('../utils/activityLog');
+const { recordInvitationHistory } = require('../utils/invitationHistory');
 
 // SPRINT 3 - Authentication and Role-Based Access Control.
 const { requireAuth } = require('../middleware/auth');
@@ -660,6 +661,10 @@ router.post('/:id/accept-invitation', async (req, res) => {
     inviterEmail: inviter?.email || null,
     inviterName: inviter?.name || null,
   });
+
+  // SPRINT 6 - Keep a history row now that this invitation is leaving
+  // inviteDetails for good (checklist #12).
+  recordInvitationHistory({ project: updatedProject, invitation, status: 'accepted' });
 });
 
 // PATCH /api/projects/reorder : save the order of MY project list. Body: { ids: [id, id, ...] }
