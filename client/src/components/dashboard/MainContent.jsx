@@ -13,21 +13,11 @@ import { api as fetchProjects } from '../../api/projects';
 import { fetchMyInvitations } from '../../api/dashboard';
 
 /**
- * Renders the full #home dashboard body inside App.jsx's own <main>
- * (Menu/Header/Footer are rendered separately by App.jsx, not here).
- * Uses a <div> rather than a second <main>, since App.jsx already
- * provides the page's single <main> landmark.
- *
- * Layout: WelcomeStrip renders first with InvitationsBar passed in as
- * its top-right child, then a flex column holding StatCardsRow and a
- * second row below it. Both StatCardsRow and that second row use the
- * same 4-column grid (same column count and gap), so their column
- * edges line up exactly: the second row's left side (ForYouSection
- * stacked above RecentActivity) spans the first 3 columns — the same
- * width as the first 3 stat cards combined — and its right side
- * (AIContextPanel, then ProjectProgressCard, then UpcomingCard,
- * stacked in that order) spans the 4th column, lining up under the
- * "Active projects" stat card.
+ * The #home dashboard body, rendered inside App.jsx's <main> (so a <div>, not a second
+ * <main>). WelcomeStrip takes InvitationsBar as its top-right child, then StatCardsRow
+ * and a second row share one 4-column grid so their edges line up: ForYouSection and
+ * RecentActivity span 3 columns, and AIContextPanel, ProjectProgressCard and
+ * UpcomingCard stack in the 4th.
  */
 export default function MainContent() {
   // Reactively greet the signed-in account so user swaps update the banner live.
@@ -84,14 +74,14 @@ export default function MainContent() {
 
   if (hasProjects === null) {
     return (
-      <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+      <div className="flex w-full flex-col">
         <WelcomeStrip greeting="Welcome" userName={greetingName} statusLine="Loading your dashboard…" />
         <div
           role="status"
           aria-live="polite"
-          style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', padding: '48px 0', textAlign: 'center' }}
+          className="mx-[clamp(20px,4vw,56px)] mb-10 py-12 text-center"
         >
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text)' }}>Loading…</p>
+          <p className="m-0 text-[13.5px] text-[var(--text)]">Loading…</p>
         </div>
       </div>
     );
@@ -99,9 +89,9 @@ export default function MainContent() {
 
   if (hasProjects === false) {
     return (
-      <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+      <div className="flex w-full flex-col">
         <WelcomeStrip greeting="Welcome" userName={greetingName} statusLine="Let's get your workspace set up." />
-        <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px' }}>
+        <div className="mx-[clamp(20px,4vw,56px)] mb-10">
           <NewUserSetupCard compact onCreated={() => setHasProjects(true)} />
         </div>
       </div>
@@ -109,7 +99,7 @@ export default function MainContent() {
   }
 
   return (
-    <div style={{ width: '100%', flex: '0 1 auto', display: 'flex', flexDirection: 'column' }}>
+    <div className="flex w-full flex-col">
       <WelcomeStrip
         userName={greetingName}
         statusLine="Here's an overview of your work and what needs attention."
@@ -125,36 +115,19 @@ export default function MainContent() {
         )}
       </WelcomeStrip>
 
-      <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', display: 'flex', flexDirection: 'column', gap: 24 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
+      <div className="mx-[clamp(20px,4vw,56px)] mb-10 flex flex-col gap-6">
+        <div className="flex flex-col gap-9">
           <StatCardsRow />
 
-          {/* Responsive grid: stacked single column on mobile, 3+1 split at lg
-              (lg matches StatCardsRow's 4-column breakpoint so card edges
-              align). The grid's default items-stretch makes both column
-              divs the same height (so Upcoming's bottom edge lines up
-              with RecentActivity's, whichever column is naturally
-              taller — this bottom-alignment is the whole point, confirmed
-              Sprint 6 after briefly trying items-start instead, which
-              dropped it) — but each column is `justify-between`, so any
-              leftover height that stretch creates becomes extra *gap*
-              between that column's cards, never extra height on any one
-              card. That's the key difference from the bug this used to
-              have: earlier, a card with `flex: 1` soaked up the whole
-              leftover amount itself and visibly grew depending on how
-              much data it had; now every card (ForYouSection,
-              RecentActivity, AIContextPanel, ProjectProgressCard,
-              UpcomingCard) keeps its own fixed, data-independent height
-              always, and only the space between cards changes. */}
+          {/* One column on phones, a 3+1 split from lg (matching StatCardsRow's breakpoint).
+              Stretch makes both columns equally tall; the right column spreads its cards with
+              justify-between and Recent activity flexes to the left column's bottom, so no
+              card changes height with its data. */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-4 lg:gap-3">
-            {/* Left column: a fixed 24px gap between For you and Recent activity;
-                For you keeps its constant height and Recent activity flexes to
-                take whatever is left, so its bottom edge lands on Upcoming's
-                (the right column's bottom) with "All activity" pinned to it. */}
-            {/* Below lg both columns use display: contents, so their cards become
-                direct grid items and `order-*` can interleave them into the
-                phone order: AI prompts, For you, Project progress, Upcoming,
-                Recent activity. From lg up they're the two flex columns. */}
+            {/* Left column: a fixed 24px gap between For you and Recent activity. */}
+            {/* Below lg both columns are display: contents, so order-* can interleave the cards
+                into the phone order: AI prompts, For you, Project progress, Upcoming, Recent
+                activity. From lg up they are the two flex columns. */}
             <div className="contents min-w-0 lg:flex lg:flex-col lg:gap-6 lg:col-span-3">
               <div className="order-2 min-w-0 lg:order-none"><ForYouSection /></div>
               <div className="order-5 min-w-0 lg:order-none lg:flex lg:flex-1 lg:flex-col"><RecentActivity
@@ -169,24 +142,15 @@ export default function MainContent() {
               <div className="order-1 min-w-0 lg:order-none"><AIContextPanel
                 onViewAllClick={(e) => {
                   e.preventDefault();
-                  // mine=1: same scoping StatCardsRow's "My tasks" card uses,
-                  // so this only shows the signed-in user's own tasks.
-                  // hasContext=1: pre-applies TaskWorkspace.jsx's "AI
-                  // context" = "Logged" filter token, so this link lands on
-                  // only the tasks that actually have a prompt logged,
-                  // matching what this panel's own stat line counts —
-                  // rather than every one of the user's open tasks with a
-                  // badge showing which ones qualify.
+                  // mine=1 scopes to the user's own tasks; hasContext=1 pre-applies the
+                  // "AI context" = "Logged" filter, matching this panel's count.
                   window.location.hash = '#tasksitems?mine=1&hasContext=1';
                 }}
               /></div>
               <div className="order-3 min-w-0 lg:order-none"><ProjectProgressCard /></div>
               <div className="order-4 min-w-0 lg:order-none"><UpcomingCard
                 onViewAllClick={() => {
-                  // The sidebar's own home-menu "Calendar" link (Menu.jsx)
-                  // goes to the user's personal calendar, not a project's
-                  // Kanban-scoped one (#tasksdue/#kanban?view=calendar) — this
-                  // card's "View all" should land in that same place.
+                  // Matches the sidebar's Calendar link: the personal calendar.
                   window.location.hash = '#personalcalendar';
                 }}
               /></div>

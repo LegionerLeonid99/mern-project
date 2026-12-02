@@ -5,43 +5,20 @@ import { activityPhrase, activityMeta } from '../../utils/activityFeed';
 import { ClockIcon } from './dashboardIcons';
 
 /**
- * "Recent Activity" user story (non-MVP). A GitLab-"Follow the latest
- * updates"-style timeline, adapted to Kanban events (task moves,
- * membership changes with roles) rather than Git semantics — the
- * wireframe deliberately rewords every item rather than copying GitLab's
- * activity feed verbatim. There's no comments model yet, so nothing here
- * can read "commented on" the way the original wireframe mock did.
+ * "Recent activity" timeline from GET /api/dashboard/activity (phrasing shared with
+ * Activity.jsx via activityFeed.js). Capped at MAX_ROWS rows; paging belongs behind
+ * "All activity".
  *
- * Stacked directly below ForYouSection in MainContent's left column, so
- * it fills that column's width rather than setting its own.
+ * Refreshes on taskschange/projectschange (same-tab changes), on sessionchange, and on
+ * a POLL_INTERVAL_MS timer, since there is no push layer to deliver another session's
+ * activity.
  *
- * Real data now: GET /api/dashboard/activity (see activityFeed.js for the
- * actor/text/bold/suffix/meta phrasing shared with Activity.jsx's full
- * page). Capped at MAX_ROWS rows per scope — paging past that belongs
- * behind "All activity", not in a card that grows.
- *
- * Refreshes on taskschange/projectschange (same-tab mutations) AND on a
- * POLL_INTERVAL_MS timer — this app has no websocket/push layer, so an
- * activity entry created by someone else's browser session (a different
- * account, or the same account in another tab) would otherwise never
- * reach an already-open dashboard until it's manually reloaded. The
- * timer is this card's only way to notice that kind of change.
- *
- * Always exactly MAX_ROWS rows' worth of height, whatever is being shown
- * (loading, an error, a full list, fewer real rows than MAX_ROWS, or none
- * at all) and whichever scope is picked ("Everyone" almost always has
- * more entries than "Just me", so switching scope used to visibly resize
- * this card). A filler row repeats a real row's exact structure with its
- * text hidden (`visibility: hidden`) rather than a guessed pixel height,
- * so it can't drift out of sync with how a real row actually renders —
- * same trick UpcomingCard uses. The one thing that had to change to make
- * this possible: a real row's text no longer wraps (it used to, since
- * rows had no fixed height to protect) — it truncates with an ellipsis
- * instead, same as every other truncated row on this dashboard.
+ * The list always takes MAX_ROWS rows of height (loading, error, full, partial or
+ * empty, either scope). Fillers repeat a real row's structure with hidden text, and
+ * real rows truncate with an ellipsis instead of wrapping, so heights cannot drift.
  */
 const MAX_ROWS = 5;
-// How often to poll for activity from other sessions/accounts while this
-// card is open — see the "Refreshes on" note above.
+// Poll interval for activity from other sessions or accounts.
 const POLL_INTERVAL_MS = 20000;
 
 const SCOPE_OPTIONS = [
@@ -50,12 +27,8 @@ const SCOPE_OPTIONS = [
 ];
 
 /**
- * Custom dropdown replacing a native <select>. A native <select>'s open
- * list and its hover/selected highlight are drawn by the OS, not by
- * CSS — Chrome on Windows always shows its own grey highlight no matter
- * what color rules get written for <option>. Building the list
- * ourselves is the only way the light-green highlight actually shows
- * once it's open, not just on the closed box.
+ * Custom dropdown in place of a native <select>, whose open list and highlight are
+ * drawn by the OS and cannot be themed.
  */
 function ActivityScopeDropdown({ scope, onChange }) {
   const [open, setOpen] = useState(false);
@@ -126,7 +99,7 @@ function ActivityScopeDropdown({ scope, onChange }) {
   };
 
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div ref={ref} className="relative">
       <button
         ref={triggerRef}
         type="button"
@@ -139,11 +112,10 @@ function ActivityScopeDropdown({ scope, onChange }) {
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         aria-label="Filter activity by who"
-        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-        style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', borderRadius: 7, padding: '6px 10px', cursor: 'pointer' }}
+        className="flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       >
         {current.label}
-        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={DASHBOARD_COLORS.accentGreen} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
       </button>
 
       {open && (
@@ -151,7 +123,7 @@ function ActivityScopeDropdown({ scope, onChange }) {
           id={listboxId}
           role="listbox"
           aria-label="Activity scope"
-          style={{ position: 'absolute', top: '110%', right: 0, zIndex: 10, margin: 0, padding: 4, listStyle: 'none', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 8, boxShadow: 'var(--shadow)', minWidth: 120 }}
+          className="absolute top-[110%] right-0 z-10 m-0 min-w-[120px] list-none rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-[var(--shadow)]"
         >
           {SCOPE_OPTIONS.map((opt, index) => (
             <li
@@ -168,20 +140,9 @@ function ActivityScopeDropdown({ scope, onChange }) {
                 triggerRef.current?.focus();
               }}
               onKeyDown={(event) => handleOptionKeyDown(event, index, opt)}
-              className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
-              style={{
-                fontSize: 12.5,
-                fontWeight: 600,
-                padding: '7px 10px',
-                borderRadius: 5,
-                cursor: 'pointer',
-                color: opt.value === scope ? DASHBOARD_COLORS.accentGreen : DASHBOARD_COLORS.textMuted,
-                background: opt.value === scope ? 'var(--accent-bg)' : 'transparent',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--accent-bg)'; e.currentTarget.style.color = DASHBOARD_COLORS.accentGreen; }}
-              onMouseLeave={(e) => {
-                if (opt.value !== scope) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = DASHBOARD_COLORS.textMuted; }
-              }}
+              className={`cursor-pointer rounded-[5px] px-2.5 py-[7px] text-[12.5px] font-semibold hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                opt.value === scope ? 'bg-[var(--accent-bg)] text-[var(--accent)]' : 'bg-transparent text-[var(--text)]'
+              }`}
             >
               {opt.label}
             </li>
@@ -227,73 +188,69 @@ export default function RecentActivity({ onSeeAllClick }) {
   const isError = status === 'error';
   const isTrulyEmpty = !isLoading && !isError && items.length === 0;
 
-  // A filler row: same markup as a real one, content hidden rather than
-  // removed, so it reserves exactly the height a real row would take.
+  // Filler row: a real row's markup with hidden content, so the height always matches.
   function FillerRow({ isLast }) {
     return (
-      <div aria-hidden="true" style={{ display: 'flex', gap: 12, visibility: 'hidden' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', marginTop: 5, flex: 'none' }} />
-          {!isLast && <span style={{ flex: 1, width: 1, marginTop: 2 }} />}
+      <div aria-hidden="true" className="invisible flex gap-3">
+        <div className="flex flex-none flex-col items-center">
+          <span className="mt-[5px] size-2 flex-none rounded-full" />
+          {!isLast && <span className="mt-0.5 w-px flex-1" />}
         </div>
-        <div style={{ paddingBottom: 18, minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.4 }}>Placeholder activity line</p>
-          <p style={{ margin: '3px 0 0', fontSize: 12 }}>Placeholder meta</p>
+        <div className="min-w-0 pb-[18px]">
+          <p className="m-0 text-[13.5px] leading-[1.4]">Placeholder activity line</p>
+          <p className="m-0 mt-[3px] text-xs">Placeholder meta</p>
         </div>
       </div>
     );
   }
 
   return (
-    <section aria-label="Recent activity" style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: '20px 20px 18px' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+    <section aria-label="Recent activity" className="flex flex-auto flex-col rounded-[10px] border border-t-[3px] border-[var(--border)] border-t-[var(--accent)] bg-[var(--bg)] px-5 pt-5 pb-[18px]">
+      <div className="mb-[18px] flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Recent activity</h2>
-          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>What's happening across your projects</p>
+          <h2 className="m-0 text-base font-bold text-[var(--text-h)]">Recent activity</h2>
+          <p className="m-0 mt-0.5 text-[12.5px] text-[var(--text)]">What's happening across your projects</p>
         </div>
         <ActivityScopeDropdown scope={scope} onChange={setScope} />
       </div>
 
       {isTrulyEmpty ? (
-        // Same MAX_ROWS-filler-row stack used below, so this block is
-        // exactly as tall as a full list would be — the message just sits
-        // centered on top of it instead of replacing it.
-        <div style={{ position: 'relative' }}>
+        // Filler stack sets the height; the message is centred over it.
+        <div className="relative">
           {Array.from({ length: MAX_ROWS }).map((_, index) => (
             <FillerRow key={`empty-filler-${index}`} isLast={index === MAX_ROWS - 1} />
           ))}
           <div
             role="status"
-            style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center' }}
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-center"
           >
-            <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
+            <span className="mb-0.5 flex size-10 items-center justify-center rounded-full bg-[var(--accent-bg)]">
               <ClockIcon size={18} color={DASHBOARD_COLORS.accentGreen} />
             </span>
-            <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Nothing here yet</p>
-            <p style={{ margin: 0, fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+            <p className="m-0 text-sm font-bold text-[var(--text-h)]">Nothing here yet</p>
+            <p className="m-0 text-[12.5px] text-[var(--text)]">
               {scope === 'everyone' ? 'Activity across your projects will show up here.' : "You haven't done anything yet."}
             </p>
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <div className="flex flex-col">
           {Array.from({ length: MAX_ROWS }).map((_, index) => {
             const isLast = index === MAX_ROWS - 1;
 
-            // Only the first slot carries the loading/error message —
-            // mirrors ForYouSection's "one message row + fillers" pattern.
+            // Only the first slot carries the loading/error message; the rest are fillers.
             if (isLoading || isError) {
               if (index !== 0) return <FillerRow key={`status-filler-${index}`} isLast={isLast} />;
               return (
-                <div key="status-slot" style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
-                  <p role={isError ? 'alert' : 'status'} style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.textFaint }}>
+                <div key="status-slot" className="flex min-h-11 items-center">
+                  <p role={isError ? 'alert' : 'status'} className="m-0 text-[13px] text-[var(--text)]">
                     {isError ? (
                       <>
                         Couldn't load activity.{' '}
                         <button
                           type="button"
                           onClick={load}
-                          style={{ fontSize: 13, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                          className="cursor-pointer p-0 text-[13px] font-semibold text-[var(--accent)]"
                         >
                           Try again
                         </button>
@@ -309,22 +266,22 @@ export default function RecentActivity({ onSeeAllClick }) {
             const item = items[index];
             if (!item) return <FillerRow key={`filler-${index}`} isLast={isLast} />;
             return (
-              <div key={index} style={{ display: 'flex', gap: 12 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: DASHBOARD_COLORS.accentGreen, marginTop: 5, flex: 'none' }} />
+              <div key={index} className="flex gap-3">
+                <div className="flex flex-none flex-col items-center">
+                  <span className="mt-[5px] size-2 flex-none rounded-full bg-[var(--accent)]" />
                   {/* No connector line under the last row — nothing below it to connect to. */}
                   {!isLast && items[index + 1] && (
-                    <span style={{ flex: 1, width: 1, background: DASHBOARD_COLORS.border, marginTop: 2 }} />
+                    <span className="mt-0.5 w-px flex-1 bg-[var(--border)]" />
                   )}
                 </div>
-                <div style={{ paddingBottom: 18, minWidth: 0 }}>
-                  <p style={{ margin: 0, fontSize: 13.5, color: DASHBOARD_COLORS.textPrimary, lineHeight: 1.4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    <span style={{ fontWeight: 700 }}>{item.actor}</span>
+                <div className="min-w-0 pb-[18px]">
+                  <p className="m-0 truncate text-[13.5px] leading-[1.4] text-[var(--text-h)]">
+                    <span className="font-bold">{item.actor}</span>
                     {item.text}
-                    {item.bold && <span style={{ fontWeight: 700 }}>{item.bold}</span>}
+                    {item.bold && <span className="font-bold">{item.bold}</span>}
                     {item.suffix}
                   </p>
-                  <p style={{ margin: '3px 0 0', fontSize: 12, color: DASHBOARD_COLORS.textFaint }}>{item.meta}</p>
+                  <p className="m-0 mt-[3px] text-xs text-[var(--text)]">{item.meta}</p>
                 </div>
               </div>
             );
@@ -336,7 +293,7 @@ export default function RecentActivity({ onSeeAllClick }) {
         href="#activity"
         aria-label="See all activity"
         onClick={onSeeAllClick}
-        style={{ display: 'block', marginTop: 'auto', paddingTop: 20, fontSize: 12.5, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen }}
+        className="mt-auto block pt-5 text-[12.5px] font-bold text-[var(--accent)]"
       >
         All activity →
       </a>

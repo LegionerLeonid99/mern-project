@@ -12,60 +12,23 @@ const API_BASE = (
 ).replace(/\/$/, '');
 
 const MAX_DEADLINES = 3;
-const ROW_GAP = 10;
 
-// Shared look for every row-shaped slot — a real deadline, a loading/error
-// message, or an invisible filler — so they're all exactly the same size
-// without having to hardcode a pixel height anywhere. (A fixed `height`
-// here previously compressed real rows noticeably shorter than the
-// original hand-built design; letting the browser size the box from its
-// own padding + content, the same way the original rows did, was the fix.)
-const ROW_STYLE = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 10,
-  background: 'var(--accent-bg)',
-  border: '1px solid var(--accent-border)',
-  borderRadius: 8,
-  padding: '9px 10px',
-  boxSizing: 'border-box',
-};
-
+// Shared look for every row-shaped slot (a deadline, a status message or a hidden
+// filler), so all of them size themselves identically from padding and content.
+const ROW_CLASS = 'box-border flex items-center gap-2.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2.5 py-[9px]';
+// Space between rows (10px); the last row has none.
+const ROW_GAP_CLASS = 'mb-2.5';
 /**
- * "Upcoming Deadline" user story (non-MVP). Shows the signed-in user's
- * nearest deadlines — date tile + title + status/project — each a link
- * straight to that task on the Kanban board.
+ * "Upcoming" card: the signed-in user's nearest deadlines, each linking to its task
+ * on the board. Reads GET /api/tasks, keeps the user's tasks that have a due date
+ * and sorts earliest first (overdue ahead of future). The status word comes from
+ * utils/deadline.js getDeadline(), the same helper the Calendar page uses; the
+ * date itself is in the day/month tile, so it is not repeated.
  *
- * Not hardcoded any more: GET /api/tasks (the same endpoint every other
- * dashboard widget uses), filtered to this user's own tasks that have a
- * due date, sorted earliest-first (an overdue task sorts ahead of a
- * future one, same as it would on the Calendar page). utils/deadline.js's
- * getDeadline() backs the status word ("Overdue", "Due today", "Due
- * soon", "Due") — the same helper the Calendar page (#tasksdue, via
- * TaskWorkspace.jsx) uses, so it always agrees with that page — but only
- * the word itself is shown, not its full date: the day/month tile to the
- * left of each row already carries the date, and tasks have no due
- * *time* (dueDate is a plain calendar date) to put there instead, so
- * repeating the date on both would just be the same fact twice and crowd
- * out the project name.
- *
- * Whatever is being shown — loading, an error, real deadlines, or
- * genuinely none at all — the row list always takes up exactly
- * MAX_DEADLINES rows' worth of height. Real rows, the loading/error
- * message, and filler all share ROW_STYLE, so they're naturally the same
- * size; a filler row repeats a real row's structure (not just a blank
- * div) with its text hidden (`visibility: hidden`) rather than a guessed
- * pixel height, so it can never drift out of sync with how a real row
- * actually renders. The truly-empty state reuses the same trick: 3
- * invisible filler rows set the block's height, and the friendly message
- * is centered over them absolutely, so the card never resizes depending
- * on how many deadlines currently exist.
- *
- * Sits last in MainContent's right column, below AIContextPanel and
- * ProjectProgressCard. The column is sized to its own content (no forced
- * stretching to match the left column — see MainContent.jsx's grid), so
- * this card always sits at the height its rows actually need, never
- * taller just because the left column happens to be taller.
+ * The list always takes MAX_DEADLINES rows of height, whether it shows deadlines,
+ * a loading or error message, or nothing. Fillers repeat a real row's structure
+ * with hidden text, so they cannot drift from the real height, and the empty
+ * message is centred over them.
  */
 export default function UpcomingCard({ onViewAllClick }) {
   const [status, setStatus] = useState('loading'); // loading | ready | error
@@ -116,31 +79,29 @@ export default function UpcomingCard({ onViewAllClick }) {
   const isError = status === 'error';
   const isTrulyEmpty = !isLoading && !isError && deadlines.length === 0;
 
-  // A filler row: same markup/sizing as a real one, just with its content
-  // invisible — guarantees pixel-identical height to a real row without
-  // hand-measuring one.
-  function FillerRow({ marginBottom }) {
+  // Filler row: a real row's markup with hidden content, so the height always matches.
+  function FillerRow({ spacing }) {
     return (
-      <div aria-hidden="true" style={{ ...ROW_STYLE, visibility: 'hidden', marginBottom }}>
-        <div style={{ width: 32, flex: 'none', textAlign: 'center' }}>
-          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.1 }}>00</p>
-          <p style={{ margin: 0, fontSize: 8.5, lineHeight: 1.1 }}>···</p>
+      <div aria-hidden="true" className={`${ROW_CLASS} invisible ${spacing}`}>
+        <div className="w-8 flex-none text-center">
+          <p className="m-0 text-[13px] leading-[1.1]">00</p>
+          <p className="m-0 text-[8.5px] leading-[1.1]">···</p>
         </div>
-        <div style={{ minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: 12.5 }}>Placeholder title</p>
-          <p style={{ margin: '1px 0 0', fontSize: 11 }}>Placeholder meta</p>
+        <div className="min-w-0">
+          <p className="m-0 text-[12.5px]">Placeholder title</p>
+          <p className="m-0 mt-px text-[11px]">Placeholder meta</p>
         </div>
       </div>
     );
   }
 
   return (
-    <section aria-label="Upcoming" style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 10, padding: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-        <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Upcoming</h2>
+    <section aria-label="Upcoming" className="flex flex-col rounded-[10px] border border-t-[3px] border-[var(--border)] border-t-[var(--accent)] bg-[var(--bg)] p-[18px]">
+      <div className="mb-1 flex items-center justify-between">
+        <h2 className="m-0 text-[14.5px] font-bold text-[var(--text-h)]">Upcoming</h2>
         <CalendarIcon />
       </div>
-      <p style={{ margin: '0 0 12px', fontSize: 12, color: DASHBOARD_COLORS.textFaint }}>
+      <p className="m-0 mb-3 text-xs text-[var(--text)]">
         {isTrulyEmpty
           ? "You're all caught up"
           : isLoading || isError
@@ -149,43 +110,39 @@ export default function UpcomingCard({ onViewAllClick }) {
       </p>
 
       {isTrulyEmpty ? (
-        // Same 3-filler-row stack used elsewhere in this card, so the
-        // block is exactly as tall as 3 real rows would be — the message
-        // just sits centered on top of it instead of replacing it.
-        <div style={{ position: 'relative' }}>
+        // Filler stack sets the height; the message is centred over it.
+        <div className="relative">
           {Array.from({ length: MAX_DEADLINES }).map((_, index) => (
-            <FillerRow key={`empty-filler-${index}`} marginBottom={index === MAX_DEADLINES - 1 ? 0 : ROW_GAP} />
+            <FillerRow key={`empty-filler-${index}`} spacing={index === MAX_DEADLINES - 1 ? '' : ROW_GAP_CLASS} />
           ))}
           <div
             role="status"
-            style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, textAlign: 'center' }}
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-center"
           >
-            <span style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
+            <span className="mb-0.5 flex size-[34px] items-center justify-center rounded-full bg-[var(--accent-bg)]">
               <CalendarIcon size={16} color={DASHBOARD_COLORS.accentGreen} />
             </span>
-            <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: DASHBOARD_COLORS.textPrimary }}>Nothing on the horizon</p>
-            <p style={{ margin: 0, fontSize: 11.5, color: DASHBOARD_COLORS.textFaint }}>No upcoming deadlines right now.</p>
+            <p className="m-0 text-[13px] font-bold text-[var(--text-h)]">Nothing on the horizon</p>
+            <p className="m-0 text-[11.5px] text-[var(--text)]">No upcoming deadlines right now.</p>
           </div>
         </div>
       ) : (
         Array.from({ length: MAX_DEADLINES }).map((_, index) => {
-          const marginBottom = index === MAX_DEADLINES - 1 ? 0 : ROW_GAP;
+          const spacing = index === MAX_DEADLINES - 1 ? '' : ROW_GAP_CLASS;
 
-          // Only the first slot carries the loading/error message —
-          // mirrors ForYouSection's "one message row + fillers" pattern,
-          // so this card's height stays identical across every state.
+          // Only the first slot carries the loading/error message; the rest are fillers.
           if (isLoading || isError) {
-            if (index !== 0) return <FillerRow key={`filler-${index}`} marginBottom={marginBottom} />;
+            if (index !== 0) return <FillerRow key={`filler-${index}`} spacing={spacing} />;
             return (
-              <div key="status-slot" role={isError ? 'alert' : 'status'} style={{ ...ROW_STYLE, marginBottom }}>
-                <p style={{ margin: 0, fontSize: 12.5, color: DASHBOARD_COLORS.textFaint }}>
+              <div key="status-slot" role={isError ? 'alert' : 'status'} className={`${ROW_CLASS} ${spacing}`}>
+                <p className="m-0 text-[12.5px] text-[var(--text)]">
                   {isError ? (
                     <>
                       Couldn't load your deadlines.{' '}
                       <button
                         type="button"
                         onClick={load}
-                        style={{ fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.accentGreen, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                        className="cursor-pointer p-0 text-[12.5px] font-semibold text-[var(--accent)]"
                       >
                         Try again
                       </button>
@@ -199,7 +156,7 @@ export default function UpcomingCard({ onViewAllClick }) {
           }
 
           const deadline = deadlines[index];
-          if (!deadline) return <FillerRow key={`filler-${index}`} marginBottom={marginBottom} />;
+          if (!deadline) return <FillerRow key={`filler-${index}`} spacing={spacing} />;
           return (
             <a
               key={deadline.taskId}
@@ -209,27 +166,27 @@ export default function UpcomingCard({ onViewAllClick }) {
                 event.preventDefault();
                 openTaskOnBoard({ id: deadline.taskId, projectId: deadline.projectId, projectName: deadline.project });
               }}
-              style={{ ...ROW_STYLE, marginBottom }}
+              className={`${ROW_CLASS} ${spacing}`}
             >
-              <div style={{ width: 32, flex: 'none', textAlign: 'center' }}>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, lineHeight: 1.1 }}>{deadline.day}</p>
-                <p style={{ margin: 0, fontSize: 8.5, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase', color: DASHBOARD_COLORS.accentGreen }}>{deadline.month}</p>
+              <div className="w-8 flex-none text-center">
+                <p className="m-0 text-[13px] leading-[1.1] font-bold text-[var(--accent)]">{deadline.day}</p>
+                <p className="m-0 text-[8.5px] font-bold tracking-[0.3px] text-[var(--accent)] uppercase">{deadline.month}</p>
               </div>
-              <div style={{ minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{deadline.title}</p>
-                <p style={{ margin: '1px 0 0', fontSize: 11, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{deadline.statusLabel} · {deadline.project}</p>
+              <div className="min-w-0">
+                <p className="m-0 truncate text-[12.5px] font-semibold text-[var(--text-h)]">{deadline.title}</p>
+                <p className="m-0 mt-px truncate text-[11px] text-[var(--text)]">{deadline.statusLabel} · {deadline.project}</p>
               </div>
             </a>
           );
         })
       )}
 
-      <div style={{ marginTop: 12 }}>
+      <div className="mt-3">
         <button
           type="button"
           aria-label="View all upcoming deadlines"
           onClick={onViewAllClick}
-          style={{ width: '100%', fontSize: 12.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted, background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderRadius: 7, padding: 9, cursor: 'pointer' }}
+          className="w-full cursor-pointer rounded-[7px] border border-[var(--border)] bg-[var(--bg)] p-[9px] text-[12.5px] font-semibold text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
           View all
         </button>

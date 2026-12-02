@@ -1,30 +1,19 @@
-import { DASHBOARD_COLORS } from './dashboardColors';
-
 /**
- * Renders the dashboard's greeting strip: a small uppercase eyebrow label,
- * the "{greeting}, {userName}" heading, and a one-line status summary
- * underneath it. Accepts an optional `children` node (e.g. the
- * invitations pill) rendered in the top-right slot alongside the greeting.
- *
- * `greeting` defaults to "Welcome back" for returning users; MainContent
- * passes "Welcome" instead for a first-time user (no projects yet), since
- * "Welcome back" doesn't make sense on someone's first visit.
- *
- * Styling is written as inline style objects rather than Tailwind classes
- * because several values here (11.5px, 0.6px letter-spacing, the clamp()
- * horizontal padding) don't map cleanly onto Tailwind's default scale.
+ * The dashboard greeting: an eyebrow label, "{greeting}, {userName}" and a one-line
+ * status. `children` fills the top-right slot (the invitations pill). `greeting`
+ * defaults to "Welcome back"; MainContent passes "Welcome" for a first-time user.
  */
 export default function WelcomeStrip({ userName, statusLine, children, greeting = 'Welcome back' }) {
   return (
-    <div style={{ padding: '40px clamp(20px, 4vw, 56px) 32px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap' }}>
+    <div className="flex flex-wrap items-start justify-between gap-6 px-[clamp(20px,4vw,56px)] pt-10 pb-8">
       <div>
-        <p style={{ margin: '0 0 6px', fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: DASHBOARD_COLORS.accentGreen }}>
+        <p className="m-0 mb-1.5 text-[11.5px] font-bold uppercase tracking-[0.6px] text-[var(--accent)]">
           User dashboard
         </p>
-        <h1 style={{ margin: 0, fontSize: 'clamp(24px, 5vw, 34px)', fontWeight: 500, letterSpacing: -0.3, color: DASHBOARD_COLORS.textPrimary }}>
+        <h1 className="m-0 text-[clamp(24px,5vw,34px)] font-medium tracking-[-0.3px] text-[var(--text-h)]">
           {greeting}, {userName}
         </h1>
-        <p style={{ margin: '6px 0 0', fontSize: 14, color: DASHBOARD_COLORS.textMuted }}>{statusLine}</p>
+        <p className="m-0 mt-1.5 text-sm text-[var(--text)]">{statusLine}</p>
       </div>
       {children}
     </div>

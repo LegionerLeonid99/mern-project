@@ -1,25 +1,12 @@
-import { DASHBOARD_COLORS } from './dashboardColors';
-
 /**
- * A single summary metric on the dashboard (e.g. "My tasks: 5").
+ * One summary metric on the dashboard (e.g. "My tasks: 5").
  *
- * All four stat cards use the same green icon-chip and pill styling in
- * the wireframe — including the "Overdue" card's warning icon and
- * "Needs attention" pill. Only the Overdue number itself is passed a
- * different valueColor (still green, not red — the team decided red
- * reads as more alarming than a single overdue task warrants at this
- * stage), so this component doesn't need separate colour props for the
- * icon/pill; they're baked in here and shared across every card.
- *
- * Rendered as a <button> when it has no real destination yet (same
- * accessibility reason as InvitationsBar — no dead href="#"), or as a
- * genuine <a href> when `href` is passed (e.g. "My tasks" linking to
- * the Work items page).
- *
- * `pillLabel` is optional: pass an empty string/falsy value to hide the
- * pill entirely when a card has nothing useful to say beyond its value.
+ * Every card shares the same green icon chip and pill; only the value colour varies
+ * (valueColor). It renders as an <a href> when `href` is given and as a <button>
+ * otherwise (no dead href="#"). `pillLabel` is optional and the pill is omitted when
+ * it is empty. The pill and caption are hidden below sm to keep phone cards compact.
  */
-export default function StatCard({ icon, label, value, valueColor = DASHBOARD_COLORS.textPrimary, subtitle, pillLabel, ariaLabel, href, onClick }) {
+export default function StatCard({ icon, label, value, valueColor = 'var(--text-h)', subtitle, pillLabel, ariaLabel, href, onClick }) {
   const Tag = href ? 'a' : 'button';
   const interactiveProps = href ? { href, onClick } : { type: 'button', onClick };
 
@@ -27,24 +14,23 @@ export default function StatCard({ icon, label, value, valueColor = DASHBOARD_CO
     <Tag
       {...interactiveProps}
       aria-label={ariaLabel}
-      className="kardex-card-lift"
-      style={{ display: 'block', width: '100%', minWidth: 0, textAlign: 'left', background: 'var(--bg)', border: `1px solid ${DASHBOARD_COLORS.border}`, borderTop: `3px solid ${DASHBOARD_COLORS.accentGreen}`, borderRadius: 9, padding: '10px 12px', cursor: 'pointer' }}
+      className="kardex-card-lift block w-full min-w-0 cursor-pointer rounded-[9px] border border-[var(--border)] border-t-[3px] border-t-[var(--accent)] bg-[var(--bg)] px-3 py-2.5 text-left"
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ width: 24, height: 24, borderRadius: 6, background: 'var(--accent-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex size-6 flex-none items-center justify-center rounded-md bg-[var(--accent-bg)]">
           {icon}
         </span>
-        {/* Hide the pill rather than render it empty — an empty chip with
-            background/padding would still show as a stray green dot. */}
+        {/* Omit the pill rather than render an empty chip. */}
         {pillLabel && (
-          <span className="hidden sm:inline" style={{ fontSize: 9, fontWeight: 700, color: DASHBOARD_COLORS.accentGreen, background: 'var(--accent-bg)', borderRadius: 5, padding: '2px 6px', whiteSpace: 'nowrap' }}>
+          <span className="hidden whitespace-nowrap rounded-[5px] bg-[var(--accent-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent)] sm:inline">
             {pillLabel}
           </span>
         )}
       </div>
-      <p style={{ margin: '8px 0 0', fontSize: 10.5, fontWeight: 600, color: DASHBOARD_COLORS.textMuted }}>{label}</p>
-      <p style={{ margin: '1px 0 0', fontSize: 20, fontWeight: 700, color: valueColor, lineHeight: 1.2 }}>{value}</p>
-      <p className="hidden sm:block" style={{ margin: '3px 0 0', fontSize: 10, color: DASHBOARD_COLORS.textFaint }}>{subtitle}</p>
+      <p className="m-0 mt-2 text-[10.5px] font-semibold text-[var(--text)]">{label}</p>
+      {/* valueColor is data-driven (e.g. red for Overdue), so it stays inline. */}
+      <p className="m-0 mt-px text-xl leading-[1.2] font-bold" style={{ color: valueColor }}>{value}</p>
+      <p className="m-0 mt-[3px] hidden text-[10px] text-[var(--text)] sm:block">{subtitle}</p>
     </Tag>
   );
 }
