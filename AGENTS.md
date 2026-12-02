@@ -38,7 +38,7 @@ There is **no test runner** in `client/` (no `test` script). Do not claim "tests
 
 - `node index.js` starts the Express 5 + Mongoose 9 server (CommonJS). Default port **5001** (`PORT` overrides).
 - Requires `server/.env` with `MONGO_URI` (git-ignored; without it the DB connection fails and `/ping` returns 503).
-- Server has no test script and no dev script.
+- Server has `npm test` (`node --test`), `npm run test:coverage` (`>=70%` line coverage), and `npm run test:ci` (JUnit XML + coverage); no dev script.
 
 ## Conventions (observed in code)
 
@@ -175,13 +175,15 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 > **Agent rule**: Keep this section synchronized whenever files are added, deleted, or meaningfully modified.
 
 ### Root
-- `package.json` — Root convenience manifest (private, no deps). Script `dev` runs `sh dev.sh`.
+- `.gitlab-ci.yml` — Cardiff GitLab CI/CD pipeline (`node:22-alpine`, duplicate-MR suppression via `workflow:rules`) with `validate` (`client:lint` + Code Quality JSON, `server:syntax`, `server:test` + JUnit XML + `>=70%` line coverage), `build` (`client:build` on `development`/`main` and MRs targeting them), and non-blocking `security` (`deps:audit` on `development`/`main`).
+- `package.json` — Root convenience manifest (private, no deps). Scripts: `dev` (`sh dev.sh`), `lint`, `test` (server coverage), `build`, and `check` (`lint && test && build`).
 - `dev.sh` — Executable POSIX shell script: starts Express API (`node index.js`, port 5001) and Vite client (`npm run dev`, port 5173) together; `Ctrl-C` (or `kill 0` trap) stops both. Run from repo root: `./dev.sh` or `npm run dev`.
 - `AGENTS.md` — Project instructions, Claude Code / AI agent protocol, commands, conventions, UI/UX design references (Attio, Toolfolio, GitLab, Jira), WCAG 2.2 AA rules, recommended client/backend patterns, and this file index.
 - `README.md` — Default GitLab project template README referencing `https://git.cardiff.ac.uk/c23120649/cm6311-group-10.git`.
 
 ### Client (`client/`)
-- `client/package.json` — ESM (`"type": "module"`). Scripts: `dev` (`vite`), `build` (`vite build`), `lint` (`eslint .`), `preview` (`vite preview`). Deps: `react@^19.3.1`, `react-dom@^19.3.1`, `tailwindcss@^4.3.5`, `@tailwindcss/vite@^4.3.5`. DevDeps: `vite@^8.3.6`, `eslint@^10.14.0`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `@vitejs/plugin-react`, `@types/react`, `@types/react-dom`, `globals`.
+- `client/package.json` — ESM (`"type": "module"`). Scripts: `dev` (`vite`), `build` (`vite build`), `lint` (`eslint .`), `lint:ci` (`eslint . --format ./eslint-gitlab-formatter.mjs`), `preview` (`vite preview`). Deps: `react@^19.3.1`, `react-dom@^19.3.1`, `tailwindcss@^4.3.5`, `@tailwindcss/vite@^4.3.5`. DevDeps: `vite@^8.3.6`, `eslint@^10.14.0`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `@vitejs/plugin-react`, `@types/react`, `@types/react-dom`, `globals`.
+- `client/eslint-gitlab-formatter.mjs` — Zero-dependency ESM ESLint formatter that writes GitLab Code Quality JSON (`client/gl-code-quality-report.json`) with repo-relative paths and returns concise terminal output.
 - `client/vite.config.js` — Exports Vite config with `react()` and `tailwindcss()` plugins; no proxy configured.
 - `client/eslint.config.js` — ESLint flat config ignoring `dist/`, extending `js.configs.recommended`, `reactHooks.configs.flat.recommended`, and `reactRefresh.configs.vite` for `**/*.{js,jsx}` (`globals.browser`, JSX enabled).
 - `client/index.html` — HTML5 shell (`lang="en"`, title `KARDEX`, `favicon.png`, `#root` mount point, loads `/src/main.jsx`).
@@ -248,7 +250,7 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 - `client/src/utils/kanban.test.js` — Node tests for deadline states, filters, and task Markdown. Run from the repository root with `node --test client/src/utils/kanban.test.js`.
 
 ### Server (`server/`)
-- `server/package.json` — CommonJS (`"type": "commonjs"`, `"main": "index.js"`). Deps: `cors@^2.8.6`, `dotenv@^18.0.10`, `express@^5.3.0`, `mongoose@^9.12.1`, `bcryptjs`, `jsonwebtoken`.
+- `server/package.json` — CommonJS (`"type": "commonjs"`, `"main": "index.js"`). Scripts: `test` (`node --test`), `test:coverage` (`node --test --experimental-test-coverage --test-coverage-lines=70`), `test:ci` (coverage + `spec` stdout + `junit.xml`). Deps: `cors@^2.8.6`, `dotenv@^18.0.10`, `express@^5.3.0`, `mongoose@^9.12.1`, `bcryptjs`, `jsonwebtoken`.
 - `server/models/Project.js` — Mongoose `Project` schema with `name`, `description`, `archived`, `archivedAt`, `order`, `lastVisitedAt`, `members` (including `userId`, `username`, `joinedAt`, `lastActivityAt`, and union role enum), `invites`, `inviteDetails`, and `archive()` / `restore()` / task stats / delete rule methods.
 - `server/.env.example` — Environment template listing `MONGO_URI`, `PORT`, `CLIENT_URL`, `SERVER_URL`, `JWT_SECRET`, Cardiff GitLab (`GITLAB_BASE_URL=https://git.cardiff.ac.uk`, `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`), and GitHub (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) OAuth credentials.
 - `server/models/User.js` — Mongoose `User` schema (`users` collection): unique `email`, optional bcrypt `passwordHash` (required unless `gitlabId`/`githubId` is set; `checkPassword()` returns `false` when absent), sparse unique `gitlabId` and `githubId`, `name`, `createdAt`, `lastLoginAt`, private `select: false` single-browser session-lock fields (`activeSessionId`, `activeSessionBrowserHash`, `activeSessionExpiresAt`, `activeSessionBootId`, `activeSessionRemembered`); SHA-256-hashed `resetPasswordToken` (`select: false`) and `resetPasswordExpires` (`select: false`, 1-hour TTL) with `setResetToken()` instance method and `hashResetToken()` static helper (guarded for non-string inputs); never returns the hash or active session fields via `toJSON()`/`toPublic()`.
