@@ -4,7 +4,6 @@ import Footer from './components/Footer'
 import Header from './components/Header'
 import UserSwitchOverlay from './components/UserSwitchOverlay'
 import ToastHost from './components/ToastHost'
-import MentionNotice from './components/MentionNotice'
 import ViceModeEffects from './components/ViceModeEffects'
 import UiToastHost from './components/ui/ToastHost'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal'
@@ -373,9 +372,6 @@ function App() {
       <ToastHost />
       <UiToastHost />
       <ViceModeEffects />
-      {/* Only mounted here, not on the chrome-free auth screens below — those
-          are for signed-out users, so there's nothing yet to watch for. */}
-      <MentionNotice />
     </div>
   )
 }

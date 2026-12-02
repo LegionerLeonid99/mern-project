@@ -136,7 +136,7 @@ const dashboardNavItems = [
 
 const projectNavItems = [
     { id: "home", hash: "#kanban", label: "Board", icon: homeIcon },
-    { id: "tasksitems", hash: "#tasksitems", label: "My Tasks", icon: tasksItemsIcon },
+    { id: "tasksitems", hash: "#tasksitems", label: "Tasks", icon: tasksItemsIcon },
     { id: "members", hash: "#members", label: "Members", icon: membersIcon },
     // Per-project calendar page: the Kanban route's Calendar tab (KanbanPage
     // readView() honours ?view= on #kanban), not the workspace-wide Tasks Due list.
@@ -161,7 +161,9 @@ const HASH_TO_ACTIVE = {
     members: "members",
     invitations: "invitations",
     activity: "activity",
-    tasksdue: "calendar",
+    // #tasksdue is the Tasks page filtered to due/overdue — it highlights
+    // "Tasks" (tasksitems), not Calendar, which is a different page entirely.
+    tasksdue: "tasksitems",
     personalcalendar: "calendar",
     preferences: "preferences",
 };
