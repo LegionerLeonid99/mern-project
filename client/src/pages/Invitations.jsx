@@ -1,14 +1,10 @@
 // client/src/pages/Invitations.jsx
-// SPRINT 3 - Secure project invitation management.
-//
-// Two tabs:
-//   Received - invitations sent to the signed-in user's email.
-//              They load automatically from the backend, and a
-//              private link can also be pasted to load one.
-//   Sent     - invitations sent from projects the user manages,
-//              with one-click Cancel invite support.
-//
-// Tokens only live in memory (a ref), never in browser storage.
+// Project invitations, in three tabs:
+//   Received - invitations to the signed-in user's email (loaded automatically; a private
+//              link can also be pasted).
+//   Sent     - invitations from projects the user manages, with Cancel invite.
+//   History  - resolved invitations, filterable by direction and date range.
+// Private tokens live in memory (a ref) only, never in browser storage.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { authHeaders } from '../api/auth'
@@ -73,9 +69,8 @@ function displayRole(role) {
   return role.replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-// SPRINT 6 - History tab's date-range filter (checklist #12).
-// <input type="date"> works in YYYY-MM-DD, local time — toISODate() below
-// is how a quick-range preset fills the two date fields.
+// History date-range filter: <input type="date"> uses local YYYY-MM-DD; toISODate()
+// fills the two fields from a quick-range preset.
 function toISODate(date) {
   return date.toISOString().slice(0, 10)
 }
@@ -87,10 +82,8 @@ const HISTORY_PRESETS = [
   { key: 'all', label: 'All time' },
 ]
 
-// Returns the { from, to } a given preset means today, or null for 'all'
-// (an empty range = no filter). Used both to fill the date fields when a
-// chip is clicked and to work out which chip (if any) the CURRENT dates
-// already match, so the active chip stays highlighted after a page reload.
+// The { from, to } a preset means today, or empty dates for 'all' (no filter). Fills the
+// date fields on a chip click and works out which chip the current dates match.
 function rangeForPreset(key) {
   const today = new Date()
   if (key === 'all') return { from: '', to: '' }
@@ -415,11 +408,8 @@ function SentInvitationRow({ invitation, onCancel, busy }) {
   )
 }
 
-// SPRINT 6 - One row in the History tab (checklist #12). Unlike
-// InvitationCard/SentInvitationRow, there's nothing to action here — the
-// invitation's already resolved — so the whole row is just a button that
-// opens HistoryDetailModal below instead of having its own Accept/Decline/
-// Cancel buttons.
+// One History row: nothing to action (already resolved), so the whole row is a button
+// that opens HistoryDetailModal.
 function HistoryInvitationRow({ entry, onOpen }) {
   const byLine =
     entry.direction === 'received'
@@ -459,10 +449,8 @@ function HistoryInvitationRow({ entry, onOpen }) {
   )
 }
 
-// SPRINT 6 - Read-only detail view for a History row. Deliberately not
-// PreviewProjectModal with its buttons hidden — this has no Accept/Decline
-// to offer (the invitation's already resolved), so it's its own, simpler
-// modal: details only, Close only.
+// Read-only detail view for a History row. Its own small modal rather than
+// PreviewProjectModal with buttons hidden: the invitation is resolved, so only Close applies.
 function HistoryDetailModal({ entry, onClose }) {
   const dialogRef = useDialog()
   const closeRef = useRef(null)
@@ -564,13 +552,9 @@ function Invitations() {
   const [loadingSent, setLoadingSent] = useState(true)
   const [sentError, setSentError] = useState('')
 
-  // SPRINT 6 - History tab (checklist #12): past invitations (accepted,
-  // declined, cancelled, expired) plus its own date-range + direction
-  // filter — see Invitations.history schema note, server/routes/invitationRoutes.js's
-  // GET /history, and models/InvitationHistory.js for why Received/Sent
-  // themselves didn't already have a usable date filter (they only ever
-  // show currently-pending invites, which disappear the moment they're
-  // resolved).
+  // History tab: resolved invitations (accepted, declined, cancelled, expired) with a
+  // direction and date-range filter. Received/Sent only show pending invites, which
+  // vanish once resolved, so they cannot be filtered by date.
   const [history, setHistory] = useState([])
   const [loadingHistory, setLoadingHistory] = useState(true)
   const [historyError, setHistoryError] = useState('')
@@ -635,9 +619,7 @@ function Invitations() {
     return () => controller.abort()
   }, [activeTab, loadReceived, loadSent])
 
-  // SPRINT 6 - History loads separately from Received/Sent above because it
-  // has its own filter params and needs to refetch whenever they change,
-  // not just on mount/tab-switch.
+  // History has its own filter params, so it refetches whenever they change.
   const loadHistory = useCallback((signal) => {
     setLoadingHistory(true)
     setHistoryError('')
@@ -666,10 +648,8 @@ function Invitations() {
     return () => controller.abort()
   }, [loadHistory])
 
-  // Highlights the matching quick-range chip (or none, for a custom range
-  // or 'All time') — recomputed from the dates themselves rather than
-  // stored separately, so a page reload or a manually-typed date still
-  // shows the right chip as selected.
+  // Which quick-range chip (if any) matches the current dates; derived, not stored, so it
+  // stays right after a reload or a hand-typed date.
   const activeHistoryPreset = historyFrom || historyTo ? matchingPreset(historyFrom, historyTo) : 'all'
 
   function applyHistoryPreset(key) {
@@ -812,11 +792,7 @@ function Invitations() {
 
   return (
     <main className="layout-container mx-auto w-full max-w-6xl p-4 md:p-6">
-      {/* Breadcrumb + heading brought in line with every other page's size
-          (Activity.jsx, TaskWorkspace.jsx, Prompts.jsx, TaskArchive.jsx all
-          use this same !text-2xl/sm:!text-[28px] h1) — this page's heading
-          used to be a plain, unlinked eyebrow line plus a much larger
-          text-3xl h1, visibly bigger than the rest of the app. */}
+      {/* Same h1 size as the other pages (Activity, TaskWorkspace, Prompts, TaskArchive). */}
       <nav aria-label="Invitations breadcrumb">
         <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
           <li className="flex items-center gap-1.5">
@@ -975,10 +951,7 @@ function Invitations() {
               className={`${inputStyle} min-w-0 flex-1`}
             />
 
-            {/* SPRINT 6 - History-only controls: which direction, and the
-                date range (checklist #12). Always visible rather than
-                behind a popover/expander — there's only the two, and this
-                tab is already the one you came to specifically to filter. */}
+            {/* History-only controls: direction and date range, always visible. */}
             {activeTab === 'history' && (
               <>
                 <select

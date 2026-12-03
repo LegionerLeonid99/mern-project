@@ -7,29 +7,17 @@ import { openTaskOnBoard } from '../utils/taskLinks'
 import { openMemberProfile } from '../utils/memberLinks'
 import { recordProjectVisit } from '../utils/recentProjects'
 
-// Full "Recent activity" feed — the dashboard card (RecentActivity.jsx)
-// only ever shows the latest 6 items; this page is where "All activity"
-// and the sidebar's "Activity" link land for the complete history.
-//
-// Laid out to match TaskWorkspace.jsx (My tasks / Tasks Done / Tasks Due):
-// breadcrumb ("Your work / Activity"), bold page title + subtitle, a
-// bordered panel holding a type-tab toolbar (with count pills, GitLab
-// status-tab style) and an Everyone/Just me scope toggle, a flat avatar-led
-// list inside that panel, the same centred-circle empty state, and a
-// live-status footer bar naming the endpoint this reads from.
-//
-// Real data now: GET /api/dashboard/activity (see activityFeed.js for the
-// phrasing shared with RecentActivity.jsx's dashboard card). There's still
-// no comments model, so the "Comments" tab will always show 0 until that
-// ships — not a bug, just an honest reflection of what can be logged.
+// The full activity feed: the dashboard card (RecentActivity.jsx) shows only the latest few,
+// and "All activity" and the sidebar's Activity link land here.
+// Laid out like TaskWorkspace: breadcrumb, title, a panel with type tabs (count pills) and an
+// Everyone / Just me toggle, an avatar list, an empty state, and a status footer.
+// Reads GET /api/dashboard/activity (phrasing shared via activityFeed.js). There is no comments
+// model yet, so the Comments tab always shows 0.
 function buildRows(entries) {
   return entries.map((entry) => {
     const phrase = activityPhrase(entry)
-    // Same identity the bolded "actor" name above already names: for a
-    // joined_project entry someone *else* sees, the sentence's subject is
-    // the inviter ("<inviter> added <you> to X"), not the ActivityLog
-    // row's own actorEmail (the person who joined) — so the avatar has to
-    // link to whichever one it's actually showing.
+    // For someone else's joined_project the sentence's subject is the inviter, not the person
+    // who joined, so the avatar must link to whichever one is shown.
     const actorEmail = entry.verb === 'joined_project' && !entry.mine ? entry.inviterEmail : entry.actorEmail
     return {
       id: entry.id,
@@ -45,20 +33,15 @@ function buildRows(entries) {
       mine: entry.mine,
       projectId: entry.projectId,
       projectName: entry.projectName,
-      // Only populated for task-kind entries (see dashboardRoutes.js) —
-      // null for membership entries, which link to the project itself
-      // instead (see openActivityTarget below).
+      // Task entries only; null for membership entries, which open the project.
       targetId: entry.targetId || null,
     }
   })
 }
 
-// The row's own click target, separate from the avatar's (see
-// ActivityRow): a task event opens that task on the board (same
-// mechanism TaskRow.jsx's dashboard rows use); a membership event has no
-// task to open, so it opens the project itself. Both just land on
-// '#kanban' — recordProjectVisit's project switch is what actually
-// decides what's on the board once the hash change lands.
+// A row's click target, separate from the avatar's: a task event opens that task on the board,
+// a membership event opens the project. Both land on '#kanban'; recordProjectVisit decides
+// which project the board shows.
 function openActivityTarget(item) {
   if (item.kind === 'task' && item.targetId) {
     openTaskOnBoard({ id: item.targetId, projectId: item.projectId, projectName: item.projectName })
@@ -88,8 +71,7 @@ const SCOPE_OPTIONS = [
   { value: 'me', label: 'Just me' },
 ]
 
-// Cycled per actor so avatars read as distinct people rather than one
-// repeated accent-green blob (same idea as Invitations.jsx's AvatarStack).
+// Cycled per actor so avatars look like different people.
 const AVATAR_PALETTE = ['#0F766E', '#7C3AED', '#2563EB', '#D97706', '#DB2777']
 function avatarColor(name) {
   let hash = 0
@@ -106,9 +88,7 @@ function ActivityRow({ item }) {
       <p className="mt-1 text-[13.5px] leading-5 text-[var(--text-h)]">
         <span className="font-semibold text-[var(--accent)]">{item.bold}</span>
         {item.suffix}
-        {/* A membership event's meta is empty — the project name is
-            already the bolded part of the sentence above, so there's
-            nothing else to add after a dangling " · ". */}
+        {/* A membership event has no meta: the project is already in the sentence. */}
         {item.meta && <span className="text-[var(--text)]"> · {item.meta}</span>}
       </p>
     </>
@@ -117,12 +97,7 @@ function ActivityRow({ item }) {
   return (
     <li className="relative z-10">
       <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-3 sm:flex-nowrap sm:px-4">
-        {/* The avatar sits on top of the single continuous line the list
-            draws behind it (see Activity() below) — it doesn't carry its
-            own line segment, so there's no gap at the row boundary.
-            Clickable only when there's an actual person to link to
-            (joined_project is the one verb where the inviter, not the
-            row's own actorEmail, can end up missing — see buildRows). */}
+        {/* The avatar sits on the list's continuous line. A button only when there is a person to link to. */}
         {item.actorEmail ? (
           <button
             type="button"
@@ -144,11 +119,7 @@ function ActivityRow({ item }) {
           </span>
         )}
 
-        {/* The row's own link to what it's about — a task event opens
-            that task on the board, a membership event opens the project
-            (see openActivityTarget/canOpenActivityTarget above). A plain
-            <div> (not a link) when neither applies, rather than a link
-            that goes nowhere. */}
+        {/* Opens the task (task events) or the project (membership events); a plain div when neither applies. */}
         {canOpenActivityTarget(item) ? (
           <a
             href="#kanban"
@@ -164,8 +135,7 @@ function ActivityRow({ item }) {
           <div className="min-w-0 flex-1 pb-2">{body}</div>
         )}
 
-        {/* Pinned to the row's far right, GitLab-style, rather than
-            tucked next to the actor name. */}
+        {/* Pinned to the row's far right. */}
         <span className="ml-11 shrink-0 text-xs whitespace-nowrap text-[var(--text)] sm:ml-auto sm:pl-3">{item.timestamp}</span>
       </div>
     </li>
@@ -179,14 +149,8 @@ function Activity() {
   const [scope, setScope] = useState('everyone')
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [items, setItems] = useState([])
-  // '' = every project the signed-in user belongs to (the previous,
-  // only behaviour). A specific value scopes the GET /activity call
-  // itself (see fetchRecentActivity's projectId param) rather than
-  // filtering client-side, so paging/limits stay meaningful per project.
-  // ?projectId= off the #activity hash (Menu.jsx's project sidebar
-  // "Activity" tab sends this — see its navigateProjectItem — to pre-scope
-  // the feed to the project the user came from, rather than landing on
-  // "All projects" every time).
+  // '' = all of the user's projects; otherwise the GET /activity call is scoped to one project.
+  // The initial value comes from ?projectId= on the #activity hash (sent by the project sidebar tab).
   const projectIdFromHash = (hash) => {
     const [, query] = hash.slice(1).split('?')
     return new URLSearchParams(query || '').get('projectId') || ''
@@ -195,20 +159,12 @@ function Activity() {
   const [projectOptions, setProjectOptions] = useState([])
   const projectFilterId = useId()
 
-  // True only when this page was reached via a project's own sidebar
-  // Activity tab (the hash carries ?projectId=), not when "All projects"
-  // started with no project and the user picked one from the dropdown
-  // below. Locked mode hides the "Project" <select> entirely — there's
-  // nothing to filter, you're just looking at this one project's feed —
-  // rather than merely pre-selecting a dropdown the user could still
-  // change away from it.
+  // True only when opened from a project's sidebar tab (the hash carries ?projectId=); it hides
+  // the project <select>, since there is nothing to filter.
   const [lockedToProject, setLockedToProject] = useState(() => Boolean(projectIdFromHash(window.location.hash || '#activity')))
 
-  // App.jsx keys pages by route name alone, so moving from one project's
-  // Activity tab straight to another's (same #activity route, different
-  // ?projectId=) doesn't remount this component — this hashchange listener
-  // (same pattern TasksItems.jsx/TasksDue.jsx use for their own query
-  // params) is what picks up the new project, not just the initial mount.
+  // App.jsx keys pages by route name, so moving between two projects' Activity tabs does not
+  // remount this page; this listener picks up the new ?projectId=.
   useEffect(() => {
     const onHashChange = () => {
       const fromHash = projectIdFromHash(window.location.hash || '#activity')
@@ -218,12 +174,8 @@ function Activity() {
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
-  // Set from GET /activity's viewerRole/viewerActivityKinds (see
-  // fetchRecentActivity) whenever projectFilter narrows to a single
-  // project — null otherwise ("All projects" mixes roles, so there's no
-  // one role to show). Lets the filter bar say *why* a role might be
-  // limiting what's shown here (an observer only sees membership events,
-  // never task moves) instead of a short list just looking broken.
+  // From GET /activity when one project is chosen (null for All projects, where roles differ).
+  // Lets the bar explain why a role such as observer sees fewer events.
   const [viewerRole, setViewerRole] = useState(null)
   const [viewerActivityKinds, setViewerActivityKinds] = useState(null)
 
@@ -262,9 +214,7 @@ function Activity() {
     }
   }, [load])
 
-  // Scope first (Everyone / Just me), same two-stage filter shape as
-  // TaskWorkspace's baseFilteredTasks → tab-filtered tasks, so tab counts
-  // reflect the current scope.
+  // Scope first, then tab, so the tab counts reflect the current scope.
   const scopedItems = items.filter((item) => scope === 'everyone' || item.mine)
   const tabCounts = {
     all: scopedItems.length,
@@ -274,10 +224,7 @@ function Activity() {
   }
   const filtered = tab === 'all' ? scopedItems : scopedItems.filter((item) => item.kind === tab)
 
-  // Same project name the "locked" project pill above already resolves —
-  // only meaningful (and only looked up) when reached via a project's own
-  // sidebar Activity tab, so the breadcrumb can show the project it's
-  // actually scoped to rather than always reading as the workspace-wide page.
+  // Project name for the breadcrumb; only looked up when opened from a project's sidebar tab.
   const lockedProjectName = lockedToProject
     ? projectOptions.find((project) => String(project.id) === String(projectFilter))?.name || 'Project'
     : ''
@@ -285,20 +232,11 @@ function Activity() {
   return (
     <section
       aria-labelledby="activity-heading"
-      // Activity is in App.jsx's selfPaddedPages set, so <main> gives it
-      // zero padding and the page has to supply its own — unlike
-      // TaskWorkspace (not self-padded), which gets this same p-4 md:p-6
-      // for free from <main>. Without it the breadcrumb sits flush against
-      // the sticky header instead of matching Tasks Items' spacing.
+      // Self-padded page (App.jsx selfPaddedPages): <main> adds no padding, so this page supplies its own.
       className="layout-container mx-auto w-full max-w-6xl space-y-6 p-4 text-left md:p-6"
     >
       <div className="space-y-3">
-        {/* Breadcrumb trail — "Home" matches the sidebar's own label for
-            #home, rather than TaskWorkspace's GitLab-style "Your work".
-            Reached via a project's own sidebar tab (lockedToProject), the
-            trail also carries Projects/ProjectName, same as Members.jsx/
-            Prompts.jsx/TaskArchive.jsx; reached from the workspace-wide
-            Activity nav item, it's just Home/Activity. */}
+        {/* "Home" matches the sidebar label. From a project's sidebar tab the trail also carries Projects / <ProjectName>. */}
         <nav aria-label="Activity breadcrumb">
           <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
             <li>
@@ -405,14 +343,7 @@ function Activity() {
             </div>
 
             <div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0">
-              {/* Reached via a project's own sidebar Activity tab — this
-                  feed IS that project's, so there's nothing to pick: no
-                  dropdown, just a plain label naming it. Only the
-                  dashboard's workspace-wide Activity page (lockedToProject
-                  false) gets the "Project" filter, scoping the GET
-                  /activity call itself to one project (see
-                  fetchRecentActivity's projectId param) — '' keeps the
-                  previous, every-project-the-user-belongs-to behaviour. */}
+              {/* Opened from a project's sidebar tab: the feed is that project's, so show its name instead of the dropdown. */}
               {lockedToProject ? (
                 <span className="min-h-9 rounded-sm border border-[var(--border)] bg-[var(--social-bg)] px-2 py-1.5 text-xs font-medium text-[var(--text-h)]">
                   {projectOptions.find((project) => String(project.id) === String(projectFilter))?.name || 'This project'}
@@ -465,12 +396,7 @@ function Activity() {
             </div>
           </div>
 
-          {/* Viewer's role on the filtered project, and why that role might
-              limit what's shown here — only renders once a single project
-              is picked above and the server reports a role for it (see
-              fetchRecentActivity's viewerRole/viewerActivityKinds). Silent
-              otherwise: "All projects" mixes roles, so there's nothing
-              single to report. */}
+          {/* The viewer's role on the chosen project, and why it may limit what is shown. Only when one project is picked and the server reports a role. */}
           {projectFilter && viewerRole && (
             <p className="m-0 border-b border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-2 text-xs text-[var(--text)]">
               Viewing as <span className="font-semibold text-[var(--text-h)]">{roleLabel(viewerRole)}</span> on this project.
@@ -505,11 +431,7 @@ function Activity() {
               </p>
             ) : filtered.length > 0 ? (
               <ul className="relative m-0 list-none p-0">
-                {/* One continuous line behind every avatar, rather than a
-                    separate segment per row — that's what keeps it unbroken
-                    from the first avatar to the last instead of stopping
-                    short at each row's own padding. z-10 on each row (see
-                    ActivityRow) draws the avatars on top of it. */}
+                {/* One continuous line behind every avatar; each row's z-10 draws the avatar on top of it. */}
                 <span aria-hidden="true" className="absolute top-7 bottom-7 left-8 z-0 w-0.5 bg-[var(--accent-border)]" />
                 {filtered.map((item) => (
                   <ActivityRow key={item.id} item={item} />
