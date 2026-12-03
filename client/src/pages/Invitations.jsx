@@ -626,8 +626,12 @@ function Invitations() {
 
   useEffect(() => {
     const controller = new AbortController()
-    loadReceived(controller.signal)
-    loadSent(controller.signal)
+    // Deferred a tick so the loaders' own setState calls do not run inside the effect body.
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      loadReceived(controller.signal)
+      loadSent(controller.signal)
+    })
     return () => controller.abort()
   }, [activeTab, loadReceived, loadSent])
 
@@ -656,7 +660,9 @@ function Invitations() {
 
   useEffect(() => {
     const controller = new AbortController()
-    loadHistory(controller.signal)
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) loadHistory(controller.signal)
+    })
     return () => controller.abort()
   }, [loadHistory])
 

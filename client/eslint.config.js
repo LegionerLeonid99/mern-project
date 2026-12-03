@@ -18,4 +18,16 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  {
+    // Vitest test files use the Jest-style globals.
+    files: ['**/*.spec.{js,jsx}', 'src/test/**'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        describe: 'readonly', test: 'readonly', it: 'readonly', expect: 'readonly',
+        vi: 'readonly', beforeAll: 'readonly', afterAll: 'readonly',
+        beforeEach: 'readonly', afterEach: 'readonly',
+      },
+    },
+  },
 ])

@@ -29,10 +29,11 @@ Follow these steps on every task to avoid redundant file reads and keep project 
 - `npm install` — install dependencies.
 - `npm run dev` — Vite dev server at `http://localhost:5173` (HMR).
 - `npm run lint` — ESLint flat config (`eslint.config.js`); enforces `react-hooks` and `react-refresh` rules; `dist/` is globally ignored.
+- `npm test` — Vitest (Jest-compatible API) run of every `src/**/*.spec.{js,jsx}` file in jsdom; `npm run test:coverage` adds a v8 coverage report (`coverage/`, git-ignored).
 - `npm run build` — production build into `dist/` (git-ignored, never hand-edit).
 - `npm run preview` — serve the built `dist/`.
 
-There is **no test runner** in `client/` (no `test` script). Do not claim "tests pass"; run lint and build instead.
+Client tests: `*.spec.{js,jsx}` run under Vitest (`npm test`); the older `*.test.js` files use `node --test` and are **not** picked up by Vitest. Run `npm test`, `npm run lint` and `npm run build` before finishing.
 
 ## Backend (from `../server/`)
 
@@ -182,8 +183,10 @@ Follow a layered MVC/Service architecture in CommonJS (`require`/`module.exports
 - `README.md` — Default GitLab project template README referencing `https://git.cardiff.ac.uk/c23120649/cm6311-group-10.git`.
 
 ### Client (`client/`)
-- `client/package.json` — ESM (`"type": "module"`). Scripts: `dev` (`vite`), `build` (`vite build`), `lint` (`eslint .`), `preview` (`vite preview`). Deps: `react@^19.3.1`, `react-dom@^19.3.1`, `tailwindcss@^4.3.5`, `@tailwindcss/vite@^4.3.5`. DevDeps: `vite@^8.3.6`, `eslint@^10.14.0`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `@vitejs/plugin-react`, `@types/react`, `@types/react-dom`, `globals`.
-- `client/vite.config.js` — Exports Vite config with `react()` and `tailwindcss()` plugins; no proxy configured.
+- `client/package.json` — ESM (`"type": "module"`). Scripts: `dev` (`vite`), `build` (`vite build`), `lint` (`eslint .`), `test` (`vitest run`), `test:coverage` (`vitest run --coverage`), `preview` (`vite preview`). Deps: `react@^19.3.1`, `react-dom@^19.3.1`, `tailwindcss@^4.3.5`, `@tailwindcss/vite@^4.3.5`. DevDeps: `vite@^8.3.6`, `vitest`, `@vitest/coverage-v8`, `jsdom`, `@testing-library/react`, `@testing-library/jest-dom`, `@testing-library/user-event`, `eslint@^10.14.0`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `@vitejs/plugin-react`, `@types/react`, `@types/react-dom`, `globals`.
+- `client/vite.config.js` — Exports Vite config with `react()` and `tailwindcss()` plugins; no proxy configured. Also holds the Vitest `test` block (`jsdom`, `globals: true`, `setupFiles: ./src/test/setup.js`, `include: src/**/*.spec.{js,jsx}`, v8 coverage over the dashboard components and the four dashboard utils).
+- `client/src/test/setup.js` — Vitest setup: registers `@testing-library/jest-dom` matchers on `expect`, fakes `HTMLDialogElement.showModal()/close()` (missing in jsdom), and after every test runs RTL `cleanup()` and clears `localStorage`/`sessionStorage`.
+- `client/src/**/*.spec.{js,jsx}` — Vitest suites (Jest-style `describe`/`test`/`expect`, `vi.fn`/`vi.mock` = `jest.fn`/`jest.mock`) for the dashboard: `utils/activityFeed.spec.js`, `utils/mentionAlerts.spec.js`, `utils/assignedTaskAlerts.spec.js`, `utils/recentViews.spec.js` (pure helpers + localStorage), `pages/Activity.spec.jsx`, `pages/Invitations.spec.jsx`, `pages/ProjectBoard.spec.jsx`, `components/kanban/ProjectCalendar.spec.jsx` (phone month grid), `components/TaskWorkspace.spec.jsx` (search + sort bar), and `components/dashboard/*.spec.{js,jsx}` for `MainContent`, `StatCard`, `StatCardsRow`, `TaskRow`, `ForYouSection`, `RecentActivity`, `UpcomingCard`, `ProjectProgressCard`, `AIContextPanel`, `WelcomeStrip`, `InvitationsBar`, `FirstTimeDashboard`, `dashboardColors`. Components are rendered with React Testing Library; `fetch` and `api/*` modules are mocked.
 - `client/eslint.config.js` — ESLint flat config ignoring `dist/`, extending `js.configs.recommended`, `reactHooks.configs.flat.recommended`, and `reactRefresh.configs.vite` for `**/*.{js,jsx}` (`globals.browser`, JSX enabled).
 - `client/index.html` — HTML5 shell (`lang="en"`, title `KARDEX`, `favicon.png`, Google Fonts for Vice Mode `Bebas Neue` / `Space Grotesk` / `Outfit` / `JetBrains Mono`, `#root` mount point, loads `/src/main.jsx`).
 - `client/README.md` — Default Vite + React template README.
