@@ -11,6 +11,7 @@ import { authHeaders } from '../api/auth'
 import { cancelSentInvitation } from '../api/dashboard'
 import { FolderIcon } from '../components/dashboard/dashboardIcons'
 import useDialog from '../utils/useKanbanDialog.js'
+import { timeAgo } from '../utils/timeAgo.js'
 
 const API_URL = (
   import.meta.env.VITE_API_URL ||
@@ -47,20 +48,6 @@ function formatDate(value) {
     month: 'short',
     year: 'numeric',
   })
-}
-
-function timeAgo(isoDate) {
-  if (!isoDate) return 'recently'
-  const diffMs = Date.now() - new Date(isoDate).getTime()
-  const minutes = Math.floor(diffMs / 60000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`
-  const months = Math.floor(days / 30)
-  return `${months} month${months === 1 ? '' : 's'} ago`
 }
 
 function displayRole(role) {
@@ -382,7 +369,7 @@ function SentInvitationRow({ invitation, onCancel, busy }) {
       <div className="min-w-0 flex-1">
         <p className="m-0 break-all text-[14px] font-semibold text-[var(--text-h)]">{invitation.email}</p>
         <p className="mt-0.5 text-[12.5px] text-[var(--text)]">
-          {invitation.projectName} · invited {timeAgo(invitation.invitedAt)}
+          {invitation.projectName} · invited {timeAgo(invitation.invitedAt, { long: true })}
           {invitation.expiresAt ? ` · expires ${formatDate(invitation.expiresAt)}` : ''}
         </p>
       </div>

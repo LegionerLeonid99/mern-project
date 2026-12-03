@@ -19,6 +19,7 @@ export default defineConfig({
         'src/utils/mentionAlerts.js',
         'src/utils/assignedTaskAlerts.js',
         'src/utils/recentViews.js',
+        'src/utils/timeAgo.js',
         'src/pages/Activity.jsx',
         'src/pages/Invitations.jsx',
         'src/pages/ProjectBoard.jsx',

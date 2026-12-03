@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { authHeaders, getSession } from '../../api/auth';
 import { openTaskOnBoard } from '../../utils/taskLinks';
 import { hasLoggedContext } from '../../utils/kanban.js';
+import { timeAgo } from '../../utils/timeAgo.js';
 
 // Same base URL rules as StatCardsRow.jsx / ForYouSection.jsx.
 const API_BASE = (
@@ -14,20 +15,6 @@ const API_BASE = (
 // whether 0, 1 or 2 tasks have a prompt logged.
 const MAX_RECENT = 2;
 // Each row is h-[34px]; the empty block is h-[78px] (2 rows + the 10px gap).
-
-function timeAgo(isoDate) {
-  if (!isoDate) return 'recently';
-  const diffMs = Date.now() - new Date(isoDate).getTime();
-  const minutes = Math.floor(diffMs / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`;
-  const months = Math.floor(days / 30);
-  return `${months} month${months === 1 ? '' : 's'} ago`;
-}
 
 /**
  * "AI Prompts logged" summary: how many of the signed-in user's active tasks have a

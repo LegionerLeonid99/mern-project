@@ -4,6 +4,7 @@ import { DASHBOARD_COLORS } from './dashboardColors';
 import { authHeaders, getSession } from '../../api/auth';
 import { getRecentViews } from '../../utils/recentViews';
 import { fetchMentions } from '../../api/dashboard';
+import { timeAgo } from '../../utils/timeAgo.js';
 import { getSeenAssignedTaskIds, seedAssignedTaskBaseline, markAssignedTaskOpened } from '../../utils/assignedTaskAlerts';
 import { getOpenedMentionIds, seedMentionOpenedBaseline, markMentionOpened } from '../../utils/mentionAlerts';
 
@@ -32,20 +33,6 @@ const MAX_MENTIONS_FETCH = 50;
 
 // There is no push layer, so changes made in another session are picked up by polling.
 const POLL_INTERVAL_MS = 20000;
-
-function timeAgo(isoDate) {
-  if (!isoDate) return 'recently';
-  const diffMs = Date.now() - new Date(isoDate).getTime();
-  const minutes = Math.floor(diffMs / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`;
-  const months = Math.floor(days / 30);
-  return `${months} month${months === 1 ? '' : 's'} ago`;
-}
 
 // Standalone copy of TaskWorkspace's due-bucket logic. Overdue or due within 7 days
 // counts as urgent and gets the green icon.
