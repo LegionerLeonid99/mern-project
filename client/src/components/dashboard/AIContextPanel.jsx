@@ -104,7 +104,7 @@ export default function AIContextPanel({ onViewAllClick }) {
       style={{ background: 'var(--ai-ctx-bg)', border: 'var(--ai-ctx-border)' }}
     >
       {/* Display title only; the underlying field is still "AI context" elsewhere. */}
-      <h2 className="m-0 text-[15px] font-bold text-[var(--ai-ctx-heading)]">AI Prompts logged</h2>
+      <h2 className="m-0 text-[15px] font-bold text-[var(--ai-ctx-heading)]!">AI Prompts logged</h2>
       <p className="m-0 mt-0.5 text-xs text-[var(--ai-ctx-text)]">Tasks with a prompt logged</p>
 
       {/* Every state renders the same stat line, bar and "Most recent" block so the card

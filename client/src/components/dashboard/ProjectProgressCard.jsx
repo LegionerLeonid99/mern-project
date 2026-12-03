@@ -122,7 +122,7 @@ export default function ProjectProgressCard() {
   return (
     <section aria-label="Project progress" className="flex flex-col rounded-[10px] bg-[image:var(--hero-card-bg)] px-[18px] pt-[18px] pb-4">
       <div className="mb-1 flex items-center justify-between">
-        <h2 className="m-0 text-[14.5px] font-bold text-white">Project progress</h2>
+        <h2 className="m-0 text-[14.5px] font-bold text-white!">Project progress</h2>
         <a href="#projects" aria-label="See all project progress" className="inline-flex min-h-7 min-w-7 items-center justify-center text-[15px] text-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">›</a>
       </div>
       <p className="m-0 mb-3.5 text-xs text-white/90">Your active workspaces</p>
