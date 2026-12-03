@@ -618,6 +618,9 @@ function Members() {
 
     const match = members.find((member) => member.id === pendingId)
     if (match) handleViewProfile(match)
+    // handleViewProfile is recreated every render; listing it would re-run this effect each
+    // time. The sessionStorage flag is cleared above, so this should only fire after load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, members])
 
   // SPRINT 3 - Role-based access control.

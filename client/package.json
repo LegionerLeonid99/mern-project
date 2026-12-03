@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint:ci": "eslint . --format ./eslint-gitlab-formatter.mjs"
+    "lint:ci": "eslint . --format ./eslint-gitlab-formatter.mjs",
+    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=junit.xml"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
