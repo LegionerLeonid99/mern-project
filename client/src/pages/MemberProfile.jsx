@@ -31,7 +31,8 @@
  * - Displays stored task statuses (for example "in-progress") as readable labels.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import MemberRoleBadge from '../components/members/MemberRoleBadge'
 
 // SPRINT 4 - Reuse the shared profile picture component.
@@ -39,9 +40,96 @@ import UserAvatar from '../components/UserAvatar'
 
 import '../styles/MemberProfile.css'
 
+// SPRINT 6 - Keep the status filter inside the viewport.
+const taskStatuses = ['All tasks', 'To Do', 'In Progress', 'Review', 'Done']
+
+function TaskStatusFilter({ value, onChange, disabled }) {
+  const trigger = useRef(null)
+  const panel = useRef(null)
+  const [position, setPosition] = useState(null)
+
+  function toggle() {
+    if (position) {
+      setPosition(null)
+      return
+    }
+    const rect = trigger.current.getBoundingClientRect()
+    const below = window.innerHeight - rect.bottom - 12
+    const above = rect.top - 12
+    const upward = below < 232 && above > below
+    const width = Math.min(168, window.innerWidth - 16)
+    setPosition({
+      width,
+      left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
+      maxHeight: Math.max(0, upward ? above : below),
+      ...(upward ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+    })
+  }
+
+  useEffect(() => {
+    if (!position) return
+    panel.current?.querySelector('[aria-pressed="true"]')?.focus()
+    const close = () => setPosition(null)
+    const outside = (event) => {
+      if (!panel.current?.contains(event.target) && !trigger.current?.contains(event.target)) close()
+    }
+    const keyboard = (event) => {
+      if (event.key === 'Escape') {
+        close()
+        trigger.current?.focus()
+      }
+    }
+    const scroll = (event) => {
+      if (!panel.current?.contains(event.target)) close()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', keyboard)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', scroll, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', keyboard)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', scroll, true)
+    }
+  }, [position])
+
+  return (
+    <div className="member-profile-filter">
+      <span id="member-task-status-label">Status</span>
+      <button ref={trigger} type="button" className="member-profile-filter-trigger"
+        disabled={disabled} aria-expanded={Boolean(position) && !disabled}
+        aria-labelledby="member-task-status-label member-task-status-value"
+        onClick={toggle}>
+        <span id="member-task-status-value">{value}</span>
+        <span aria-hidden="true">{position ? '⌃' : '⌄'}</span>
+      </button>
+      {position && !disabled && createPortal(
+        <div ref={panel} className="member-profile-filter-options" style={position}
+          role="group" aria-label="Task status"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) setPosition(null)
+          }}>
+          {taskStatuses.map((status) => (
+            <button key={status} type="button" aria-pressed={value === status}
+              onClick={() => {
+                onChange(status)
+                setPosition(null)
+                trigger.current?.focus()
+              }}>
+              {status}
+            </button>
+          ))}
+        </div>, document.body
+      )}
+    </div>
+  )
+}
+
 // SPRINT 6 - Convert a stored status such as "in-progress" into "In Progress".
 function statusLabel(status) {
   if (!status) return 'Not started'
+  if (['todo', 'to_do', 'to-do'].includes(status)) return 'To Do'
 
   return String(status)
     .replace(/[_-]/g, ' ')
@@ -70,6 +158,7 @@ function MemberProfile({
   projectName = 'Selected project',
   tasksWarning = '',
   tasksLoading = false,
+  onOpenTask,
 }) {
   // Status filter state — controls which assigned tasks are shown
   // Default 'All tasks' shows every task; other options match Kanban board columns
@@ -315,26 +404,11 @@ function MemberProfile({
             </div>
 
             {/* Task status filter — matches Kanban board columns */}
-            <div className="member-profile-filter">
-              <label htmlFor="member-task-status">
-                Status
-              </label>
-
-              <select
-                id="member-task-status"
-                value={statusFilter}
-                disabled={tasksLoading}
-                onChange={(event) =>
-                  setStatusFilter(event.target.value)
-                }
-              >
-                <option value="All tasks">All tasks</option>
-                <option value="To Do">To Do</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Review">Review</option>
-                <option value="Done">Done</option>
-              </select>
-            </div>
+            <TaskStatusFilter
+              value={statusFilter}
+              onChange={setStatusFilter}
+              disabled={tasksLoading}
+            />
           </div>
 
           {/* Warning from backend if task data is unavailable (e.g. auth issue) */}
@@ -372,26 +446,33 @@ function MemberProfile({
             </div>
           ) : (
             <div className="member-profile-task-list">
-              {filteredTasks.map((task) => (
-                <article
-                  key={task.id || task._id}
-                  className="member-profile-task-card"
-                >
-                  <div>
-                    <h3>
-                      {task.title || task.name || 'Untitled task'}
-                    </h3>
-
-                    {task.description && (
-                      <p>{task.description}</p>
-                    )}
-                  </div>
-
-                  <span className="member-profile-task-status">
-                    {statusLabel(task.status)}
-                  </span>
-                </article>
-              ))}
+              {filteredTasks.map((task) => {
+                const id = task.id || task._id
+                const title = task.title || task.name || 'Untitled task'
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className="member-profile-task-card"
+                    disabled={!id || !onOpenTask}
+                    onClick={() => onOpenTask(id)}
+                    aria-label={`Open task: ${title}`}
+                  >
+                    <svg className="member-profile-task-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                      <rect x="4" y="4" width="16" height="16" rx="3" />
+                      <path d="m8 12 3 3 5-6" />
+                    </svg>
+                    <span className="member-profile-task-content">
+                      <strong>{title}</strong>
+                      <span className="member-profile-task-description">{task.description || 'View task details'}</span>
+                    </span>
+                    <span className="member-profile-task-status">{statusLabel(task.status)}</span>
+                    <svg className="member-profile-task-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="m9 6 6 6-6 6" />
+                    </svg>
+                  </button>
+                )
+              })}
             </div>
           )}
         </section>
