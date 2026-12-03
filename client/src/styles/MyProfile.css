@@ -1390,3 +1390,89 @@
 @media (max-height: 450px) {
   .myprofile-form-actions-sticky { position: static; }
 }
+
+/* SPRINT 6 - Centre the picture and keep its buttons together on mobile. */
+@media (max-width: 768px) {
+  .myprofile-picture-layout {
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .myprofile-avatar {
+    width: 88px;
+    height: 88px;
+    font-size: 28px;
+  }
+
+  .myprofile-picture-details {
+    width: 100%;
+    text-align: center;
+  }
+
+  .myprofile-picture-actions {
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .myprofile-picture-actions .myprofile-button {
+    min-height: 44px;
+    padding: 8px 12px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+
+/* SPRINT 6 - Settings navigation and shorter profile sections. */
+.myprofile-section-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--mp-border);
+  border-radius: 10px;
+  background: var(--mp-background);
+}
+
+.myprofile-section-button {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mp-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.myprofile-section-button:hover {
+  background: var(--mp-surface);
+  color: var(--mp-text);
+}
+
+.myprofile-section-button.myprofile-section-active {
+  background: var(--mp-accent-soft);
+  color: var(--mp-accent);
+}
+
+.myprofile-section-button:focus-visible {
+  outline: 2px solid var(--mp-accent);
+  outline-offset: 2px;
+}
+
+/* Flex layout would otherwise override the hidden attribute. */
+.myprofile-page .myprofile-content[hidden],
+.myprofile-page #myprofile-panel-security[hidden] {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .myprofile-section-button {
+    padding: 8px 4px;
+    font-size: 13px;
+  }
+}

@@ -1217,7 +1217,8 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   }
 
   .members-page .members-invite-button {
-    width: 100%;
+    width: fit-content;
+    align-self: flex-end;
   }
 
   .members-page .members-table-section {
@@ -1514,8 +1515,10 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
     font-size: 16px;
   }
 
+  /* Keep the invite button on the right without stretching it. */
   .members-page button.members-invite-button {
-    width: 100%;
+    width: fit-content;
+    align-self: flex-end;
     height: 44px;
     min-height: 44px;
     font-size: 14px;
@@ -1536,9 +1539,9 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
     min-width: 0;
   }
 
-  /* Give the member links and action buttons larger touch areas. */
+  /* Keep the member name close to the email. */
   .members-page .members-table-section button.member-name-link {
-    min-height: 44px;
+    min-height: 24px;
   }
 
   .members-page .member-actions .member-menu-trigger {
@@ -1663,7 +1666,7 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
 
   .members-page .members-table tbody {
     display: grid;
-    gap: 12px;
+    gap: 10px;
   }
 
   /* Each member gets a separate card with room for long emails. */
@@ -1675,8 +1678,8 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   .members-page .members-table-section tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
-    gap: 10px;
-    padding: 12px;
+    gap: 6px;
+    padding: 10px;
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--bg);
@@ -1718,7 +1721,7 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   }
 
   .members-page .members-table-section tbody td.member-cell-role {
-    padding-top: 10px;
+    padding-top: 6px;
     border-top: 1px solid var(--border);
   }
 
@@ -1736,6 +1739,18 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   .members-page .member-identity {
     width: 100%;
     min-width: 0;
+  }
+
+  /* Reduce the gap between the name and email. */
+  .members-page .member-information {
+    gap: 2px;
+  }
+
+  .members-page .members-table-section button.member-name-link {
+    min-height: 24px;
+    line-height: 1.2;
+    padding: 0;
+    margin: 0;
   }
 
   /* Keep the action button large enough to tap comfortably. */

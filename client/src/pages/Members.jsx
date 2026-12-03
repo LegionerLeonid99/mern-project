@@ -1076,6 +1076,17 @@ function Members() {
         tasksWarning={profileTasksWarning}
         tasksLoading={profileTasksLoading}
         onBack={handleCloseProfile}
+        onOpenTask={hasPermission('view_tasks') ? (taskId) => {
+          if (!projectId || !taskId) return
+          try {
+            localStorage.setItem('activeProjectId', String(projectId))
+            localStorage.setItem('activeProjectName', projectName)
+            sessionStorage.setItem('kanban_pending_open_task', String(taskId))
+            window.location.hash = '#kanban?view=board'
+          } catch {
+            window.alert('Unable to open this task. Please open the Kanban board manually.')
+          }
+        } : undefined}
       />
     )
   }
