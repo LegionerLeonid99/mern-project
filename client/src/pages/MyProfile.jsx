@@ -4,8 +4,8 @@
 // Retrieves and saves personal profile information through the backend API.
 
 import { useEffect, useState } from 'react'
-import { getProfile, importGithubProfile, saveProfile } from '../api/profile'
-import { authHeaders, fetchMe, getSession, clearSession } from '../api/auth'
+import { getProfile, importGithubProfile, saveProfile, changeEmail } from '../api/profile'
+import { fetchMe, getSession, clearSession } from '../api/auth'
 import { saveUserProfile, getSessionIdentity } from '../utils/preferences'
 
 import ProfilePicture from '../components/profile/ProfilePicture'
@@ -16,35 +16,6 @@ import AccountInformation from '../components/profile/AccountInformation'
 import PasswordSecurity from '../components/profile/PasswordSecurity'
 
 import '../styles/MyProfile.css'
-
-// Backend address used for profile requests.
-const API_URL = (
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_API_BASE_URL ||
-  'http://localhost:5001'
-).replace(/\/$/, '')
-
-// SPRINT 4 - Change the signed-in user's email address.
-// The backend checks the current password before changing the email.
-async function changeEmail(values) {
-  const response = await fetch(`${API_URL}/api/profile/email`, {
-    method: 'PATCH',
-    headers: authHeaders({
-      'Content-Type': 'application/json',
-    }),
-    body: JSON.stringify(values),
-  })
-
-  const result = await response.json()
-
-  if (!response.ok || !result.ok) {
-    throw new Error(
-      result.error || 'Unable to change your email address.'
-    )
-  }
-
-  return result.data
-}
 
 // Prepare editable profile information.
 function createProfileDraft(profile) {
@@ -391,93 +362,89 @@ function MyProfile() {
         </div>
       ) : (
         <div className="myprofile-content">
-        {/* Main personal profile settings form. */}
-        <form
-          className="myprofile-content"
-          id="myprofile-settings-form"
-          onSubmit={handleSave}
-          noValidate
-          aria-busy={saving}
-        >
-          <ProfilePicture
-            picture={draft.picture}
-            name={draft.name}
-            verified={Boolean(profile?.emailVerified ?? getSession()?.user?.emailVerified)}
-            onChange={(value) =>
-              handleChange('picture', value)
-            }
-            canImportGithub={canImportGithub}
-            importingGithub={importingGithub}
-            onImportGithub={handleImportGithub}
-          />
+          {/* Main personal profile settings form. */}
+          <form
+            className="myprofile-content"
+            id="myprofile-settings-form"
+            onSubmit={handleSave}
+            noValidate
+            aria-busy={saving}
+          >
+            <ProfilePicture
+              picture={draft.picture}
+              name={draft.name}
+              verified={Boolean(profile?.emailVerified ?? getSession()?.user?.emailVerified)}
+              onChange={(value) =>
+                handleChange('picture', value)
+              }
+              canImportGithub={canImportGithub}
+              importingGithub={importingGithub}
+              onImportGithub={handleImportGithub}
+            />
 
-          <PersonalInformation
-            profile={draft}
-            errors={fieldErrors}
-            onChange={handleChange}
-          />
+            <PersonalInformation
+              profile={draft}
+              errors={fieldErrors}
+              onChange={handleChange}
+            />
 
-          <ContactInformation
-            email={profile.email}
-            newEmail={draft.newEmail}
-            errors={fieldErrors}
-            onEmailChange={(value) =>
-              handleChange('newEmail', value)
-            }
-            currentPassword={draft.currentPassword}
-            onPasswordChange={(value) =>
-              handleChange('currentPassword', value)
-            }
-          />
+            <ContactInformation
+              email={profile.email}
+              newEmail={draft.newEmail}
+              errors={fieldErrors}
+              onEmailChange={(value) =>
+                handleChange('newEmail', value)
+              }
+              currentPassword={draft.currentPassword}
+              onPasswordChange={(value) =>
+                handleChange('currentPassword', value)
+              }
+            />
+            {feedback && (
+              <div
+                className={`myprofile-feedback myprofile-feedback-${feedbackType}`}
+                role={feedbackType === 'error' ? 'alert' : 'status'}
+              >
+                {feedback}
+              </div>
+            )}
 
-        </form>
+            {/* SPRINT 6 - Keep profile save controls close to the editable fields. */}
+            <div className={`myprofile-form-actions ${hasChanges || saving ? 'myprofile-form-actions-sticky' : ''}`}>
+              <span className="myprofile-unsaved" role="status">
+                {saving
+                  ? 'Saving your changes...'
+                  : hasChanges
+                    ? 'You have unsaved changes.'
+                    : 'No unsaved changes.'}
+              </span>
 
-        {/* SPRINT 5 - Keep the password form outside the profile form. */}
-        <PasswordSecurity onPasswordChanged={handlePasswordChanged} />
-          {/* SPRINT 5 - Display account information last. */}
+              <div className="myprofile-action-buttons">
+                <button
+                  type="button"
+                  className="myprofile-button myprofile-button-secondary"
+                  onClick={handleCancel}
+                  disabled={!hasChanges || saving}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="myprofile-button myprofile-button-primary"
+                  disabled={!hasChanges || saving}
+                >
+                  {saving ? 'Saving...' : 'Save changes'}
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* SPRINT 5 - Keep the password form outside the profile form. */}
+          <PasswordSecurity onPasswordChanged={handlePasswordChanged} />
+
+          {/* Display account information last. */}
           <AccountInformation account={profile} />
-
-          {/* SPRINT 5 - Keep profile actions at the bottom and associate
-              the submit button with the independent profile form. */}
-          {feedback && (
-            <div
-              className={`myprofile-feedback myprofile-feedback-${feedbackType}`}
-              role={feedbackType === 'error' ? 'alert' : 'status'}
-            >
-              {feedback}
-            </div>
-          )}
-
-          {/* Save and cancel controls for the entire profile. */}
-          <div className="myprofile-form-actions">
-            <span className="myprofile-unsaved">
-              {saving
-                ? 'Saving your changes...'
-                : hasChanges
-                  ? 'You have unsaved changes.'
-                  : 'No unsaved changes.'}
-            </span>
-
-            <div className="myprofile-action-buttons">
-              <button
-                type="button"
-                className="myprofile-button myprofile-button-secondary"
-                onClick={handleCancel}
-                disabled={!hasChanges || saving}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="submit"
-                form="myprofile-settings-form"
-                className="myprofile-button myprofile-button-primary"
-                disabled={!hasChanges || saving}
-              >
-                {saving ? 'Saving...' : 'Save changes'}
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

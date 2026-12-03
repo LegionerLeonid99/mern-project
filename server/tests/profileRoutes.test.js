@@ -444,13 +444,36 @@ test('profile: rejects invalid username characters', async (t) => {
   });
 });
 
-test('profile: rejects usernames longer than 40 characters', async (t) => {
-  await withServer(t, async ({ request }) => {
+test('profile: accepts a username of exactly 20 characters', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    const handle = 'a'.repeat(20);
+
+    const result = await request('', 'PATCH', { handle });
+
+    assert.equal(result.status, 200);
+    assert.equal(user.handle, handle);
+  });
+});
+
+test('profile: rejects usernames longer than 20 characters', async (t) => {
+  await withServer(t, async ({ request, calls }) => {
     const result = await request('', 'PATCH', {
-      handle: 'a'.repeat(41),
+      handle: 'a'.repeat(21),
     });
 
     assert.equal(result.status, 400);
+    assert.equal(calls.profileUpdates.length, 0);
+  });
+});
+
+test('profile: removes a leading @ from the username', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    const result = await request('', 'PATCH', {
+      handle: '@new.handle',
+    });
+
+    assert.equal(result.status, 200);
+    assert.equal(user.handle, 'new.handle');
   });
 });
 
