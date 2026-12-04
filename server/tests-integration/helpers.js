@@ -57,6 +57,7 @@ function buildApp() {
   const app = express();
   app.use(express.json());
   app.use(attachUser(User));
+  app.use('/api/auth', require('../routes/authRoutes'));
   app.use('/api/projects', require('../routes/projectRoutes'));
   app.use('/api/projects/:projectId/members', require('../routes/memberRoutes'));
   app.use('/api/invitations', require('../routes/invitationRoutes'));
