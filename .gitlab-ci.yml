@@ -79,6 +79,14 @@ client:test:
     reports:
       junit: client/junit.xml
 
+client:test:node:
+  stage: validate
+  extends: .client_cache
+  script:
+    - cd client
+    - npm ci --cache .npm --prefer-offline
+    - npm run test:node
+
 client:build:
   stage: build
   extends: .client_cache

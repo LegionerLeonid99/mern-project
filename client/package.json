@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:node": "node --test src/utils/kanban.test.js src/components/kanban/kanbanDates.test.js",
     "test:coverage": "vitest run --coverage",
     "lint:ci": "eslint . --format ./eslint-gitlab-formatter.mjs",
     "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=junit.xml"
