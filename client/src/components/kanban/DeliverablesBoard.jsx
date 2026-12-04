@@ -148,14 +148,8 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
       aria-labelledby={`deliverable-${group.id}`}
       className="min-w-0 px-3 py-2 sm:px-2.5 sm:py-1.5"
     >
-      <fieldset
-        disabled={busy || pending}
-        className="min-w-0 border-0 p-0"
-      >
-        <h3
-          id={`deliverable-${group.id}`}
-          className="mb-1 text-[13px] font-semibold"
-        >
+      <fieldset disabled={busy || pending} className="min-w-0 border-0 p-0">
+        <h3 id={`deliverable-${group.id}`} className="mb-1 text-[13px] font-semibold">
           {group.label}
         </h3>
 

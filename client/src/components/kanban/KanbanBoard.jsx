@@ -293,7 +293,10 @@ export default function KanbanBoard({
                 >
                   <ChevronIcon size={14} className={collapsed ? '-rotate-90' : undefined} />
                 </button>
-                <h2 id={`${columnId}-heading`} className="min-w-0 !m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
+                <h2
+                  id={`${columnId}-heading`}
+                  className="min-w-0 !m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal"
+                >
                   {stage.label}
                 </h2>
               </div>

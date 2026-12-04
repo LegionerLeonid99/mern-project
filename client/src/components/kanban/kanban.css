@@ -451,7 +451,9 @@
 }
 :root[data-theme='vice'] .prototype-kanban article:hover {
   border-color: rgba(247, 102, 133, 0.55);
-  box-shadow: 0 10px 24px -6px rgba(12, 13, 27, 0.8), 0 0 18px -4px rgba(204, 70, 160, 0.25);
+  box-shadow:
+    0 10px 24px -6px rgba(12, 13, 27, 0.8),
+    0 0 18px -4px rgba(204, 70, 160, 0.25);
 }
 :root[data-theme='vice'] :is(.prototype-kanban, .prototype-dialog) .kanban-filled-button {
   border-color: var(--accent-border);
@@ -497,11 +499,15 @@
   --kanban-role-bg: rgba(255, 241, 220, 0.1);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice']) .prototype-kanban article {
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice'])
+    .prototype-kanban
+    article {
     background: var(--kanban-card-surface);
     border-color: var(--kanban-card-border);
   }
-  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice']) .prototype-kanban article:hover {
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice'])
+    .prototype-kanban
+    article:hover {
     background: var(--kanban-card-hover);
   }
 }
