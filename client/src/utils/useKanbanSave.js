@@ -1,7 +1,8 @@
+// Serializes saves and exposes errors for display inside the active dialog.
 import { useRef, useState } from 'react';
-import { notify } from './toasts.js';
 
 export default function useKanbanSave() {
+  // A ref blocks another submission before React renders the busy state.
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -15,7 +16,6 @@ export default function useKanbanSave() {
       await operation();
     } catch (failure) {
       setError(failure.message);
-      notify(failure.message, 'error');
     } finally {
       lock.current = false;
       setBusy(false);

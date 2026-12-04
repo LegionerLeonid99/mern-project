@@ -9,9 +9,20 @@
 // Keep the existing Members page header and navigation.
 // The backend remains responsible for enforcing permissions.
 
-import { useCallback, useEffect, useState } from 'react'
-import { authHeaders } from '../api/auth'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from '../api/projects'
+import {
+  loadMembers,
+  inviteMember,
+  changeMemberRole,
+  removeMember,
+  loadMemberTasks,
+} from '../api/membersApi'
+import { INVITE_ROLES, rolesFor, roleLabel } from '../utils/projectRoles'
+import { formatDate as sharedFormatDate } from '../utils/formatDate'
+import Breadcrumb from '../components/Breadcrumb'
 
+// SPRINT 6 - Use the shared API modules instead of sending requests here.
 // Members components
 import MembersTable from '../components/members/MembersTable'
 import PendingInvitations from '../components/members/PendingInvitations'
@@ -27,63 +38,19 @@ import AcceptInvitationModal from '../components/invitations/AcceptInvitationMod
 import MemberProfile from './MemberProfile'
 import '../styles/Members.css'
 
-// Backend address used for project and membership requests.
-const API_URL = (
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_API_BASE_URL ||
-  'http://localhost:5001'
-).replace(/\/$/, '')
+// SPRINT 6 - Use the same roles and date formatting as the Projects page.
+// Keep the display labels used by the membership dialogs.
+const assignableRoles = INVITE_ROLES.map((role) => role.label)
+const manageableRoles = rolesFor('project manager').map((role) => role.label)
 
-// SPRINT 3 - Roles available when inviting or editing members.
-const assignableRoles = [
-  'Member',
-  'Observer',
-  'Designer',
-  'Senior Developer',
-  'Junior Developer',
-  'UI Designer',
-  'Tester',
-  'Project Manager',
-]
-
-// Project Managers cannot assign the Project Manager role.
-const manageableRoles = assignableRoles.filter(
-  (role) => role !== 'Project Manager'
-)
-
-// Format role names before displaying them in the interface.
 function displayRole(role) {
   if (!role) return 'Member'
-
-  const normalisedRole = role.trim().toLowerCase()
-
-  // Keep UI capitalised in the UI Designer role.
-  if (normalisedRole === 'ui designer') {
-    return 'UI Designer'
-  }
-
-  return normalisedRole.replace(
-    /\b\w/g,
-    (letter) => letter.toUpperCase()
-  )
+  return roleLabel(role.trim().toLowerCase())
 }
 
-// Convert backend dates into a readable UK date format.
+// Keep the existing fallback for missing dates.
 function formatDate(value) {
-  if (!value) return 'Not available'
-
-  const date = new Date(value)
-
-  // Handle missing or invalid dates.
-  if (Number.isNaN(date.getTime())) {
-    return 'Not available'
-  }
-
-  return date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
+  return sharedFormatDate(value) || 'Not available'
 }
 
 // Prepare member records for the table and profile components.
@@ -98,56 +65,6 @@ function formatMember(member) {
     joined: formatDate(member.joinedAt),
     activity: formatDate(member.lastActivityAt),
   }
-}
-
-// Send an authenticated request to the project membership API.
-async function membersRequestRaw(
-  projectId,
-  path = '',
-  options = {}
-) {
-  const response = await fetch(
-    `${API_URL}/api/projects/${encodeURIComponent(projectId)}/members${path}`,
-    {
-      ...options,
-
-      // SPRINT 4 - Always retrieve fresh membership data
-      // to prevent outdated Last Active timestamps.
-      cache: 'no-store',
-
-      headers: authHeaders({
-        'Content-Type': 'application/json',
-        ...options.headers,
-      }),
-    }
-  )
-
-  const result = await response.json()
-
-  // Handle unsuccessful membership requests.
-  if (!response.ok || !result.ok) {
-    throw new Error(
-      result.error || 'The Members request failed.'
-    )
-  }
-
-  // Return both the data and permission metadata.
-  return result
-}
-
-// Return only the data when permission metadata is not needed.
-async function membersRequest(
-  projectId,
-  path = '',
-  options = {}
-) {
-  const result = await membersRequestRaw(
-    projectId,
-    path,
-    options
-  )
-
-  return result.data
 }
 
 // Read the project selected by the user.
@@ -226,31 +143,10 @@ function clearInvitationUrl() {
 
 // SPRINT 3 - Accept an invitation using the signed-in account.
 async function acceptProjectInvitation(invitation) {
-  const response = await fetch(
-    `${API_URL}/api/projects/${encodeURIComponent(
-      invitation.projectId
-    )}/accept-invitation`,
-    {
-      method: 'POST',
-      headers: authHeaders({
-        'Content-Type': 'application/json',
-      }),
-      body: JSON.stringify({
-        token: invitation.token,
-      }),
-    }
-  )
-
-  const result = await response.json()
-
-  // Display errors such as expired or invalid invitations.
-  if (!response.ok || !result.ok) {
-    throw new Error(
-      result.error || 'Could not accept the invitation.'
-    )
-  }
-
-  return result.data
+  return api(`/${encodeURIComponent(invitation.projectId)}/accept-invitation`, {
+    method: 'POST',
+    body: JSON.stringify({ token: invitation.token }),
+  })
 }
 
 function Members() {
@@ -320,6 +216,7 @@ function Members() {
   const [memberToEdit, setMemberToEdit] = useState(null)
   const [newRole, setNewRole] = useState('Junior Developer')
   const [memberToRemove, setMemberToRemove] = useState(null)
+  const [roleError, setRoleError] = useState('')
 
   // Selected member profile and assigned tasks.
   const [selectedMemberId, setSelectedMemberId] =
@@ -330,9 +227,99 @@ function Members() {
   const [profileTasksWarning, setProfileTasksWarning] =
     useState('')
 
+  // SPRINT 6 - Track the active task request and the last authorised
+  // workspace independently of React renders.
+  const [profileTasksLoading, setProfileTasksLoading] = useState(false)
+  const profileRequestRef = useRef(null)
+  const profileSelectionRef = useRef(null)
+  const workspaceRef = useRef(null)
+  // A membership write (invite, role change, remove) can finish after the
+  // user has switched project or the page has refreshed. To stop an old
+  // response overwriting newer data, each write records the workspace
+  // version when it starts, and its result is only applied if that version
+  // still matches. Only one write can run at a time.
+  const workspaceVersionRef = useRef(0)
+  const membershipWriteRef = useRef(null)
+  const mountedRef = useRef(false)
+
+  function beginMembershipWrite() {
+    if (membershipWriteRef.current) return null
+    const operation = { version: workspaceVersionRef.current, projectId }
+    membershipWriteRef.current = operation
+    setSaving(true)
+    return operation
+  }
+
+  function isCurrentWrite(operation) {
+    return mountedRef.current &&
+      membershipWriteRef.current === operation &&
+      workspaceVersionRef.current === operation.version
+  }
+
+  function finishMembershipWrite(operation) {
+    if (membershipWriteRef.current !== operation) return
+    membershipWriteRef.current = null
+    if (!mountedRef.current) return
+    setSaving(false)
+    // A write may have completed after a refresh. Re-read server state
+    // rather than applying its old response to the current workspace.
+    if (workspaceVersionRef.current !== operation.version) {
+      window.dispatchEvent(new Event('projectschange'))
+    }
+  }
+
+  // Cancel obsolete requests before changing profiles or workspaces.
+  const cancelProfileRequest = useCallback(() => {
+    profileRequestRef.current?.abort()
+    profileRequestRef.current = null
+  }, [])
+
+  // Only the current request may update the selected member's task state.
+  const loadProfileTasks = useCallback(async (activeProjectId, memberId, canViewTasks) => {
+    cancelProfileRequest()
+    setProfileTasks([])
+    setProfileTasksWarning('')
+    setProfileTasksLoading(false)
+
+    if (!canViewTasks) {
+      setProfileTasksWarning('You do not have permission to view project tasks.')
+      return
+    }
+
+    const controller = new AbortController()
+    profileRequestRef.current = controller
+    setProfileTasksLoading(true)
+
+    try {
+      const result = await loadMemberTasks(
+        activeProjectId, memberId, controller.signal
+      )
+
+      if (controller.signal.aborted || profileRequestRef.current !== controller) return
+
+      setProfileTasks(Array.isArray(result.data) ? result.data : [])
+      setProfileTasksWarning(result.meta?.warning || '')
+    } catch (error) {
+      if (!controller.signal.aborted && profileRequestRef.current === controller) {
+        setProfileTasksWarning(error.message)
+      }
+    } finally {
+      if (profileRequestRef.current === controller) {
+        profileRequestRef.current = null
+        setProfileTasksLoading(false)
+      }
+    }
+  }, [cancelProfileRequest])
+
   // SPRINT 3 - Load the selected project and its members.
   const loadWorkspaceMembers = useCallback(
     async (signal) => {
+      // SPRINT 6 - Hide old data until the server confirms access again.
+      // Retain only the selection reference so a same-workspace refresh
+      // can reopen the profile after membership and permissions are checked.
+      workspaceVersionRef.current += 1
+      cancelProfileRequest()
+      setProfileTasksLoading(false)
       // Clear data and permissions from the previous project.
       setLoading(true)
       setPermissions([])
@@ -346,6 +333,7 @@ function Members() {
       setGeneratedInvitation(null)
       setCopyMessage('')
       setMemberToEdit(null)
+      setRoleError('')
       setMemberToRemove(null)
       setMessage('')
       setMessageIsError(false)
@@ -354,31 +342,11 @@ function Members() {
 
       try {
         // Load projects accessible to the signed-in user.
-        const projRes = await fetch(
-          `${API_URL}/api/projects`,
-          {
-            headers: authHeaders(),
-            signal,
-          }
-        )
+        const projects = await api('', { signal, cache: 'no-store' })
 
-        const projectResponse = await projRes.json()
-
-        // Ignore requests cancelled during a project change.
         if (signal?.aborted) return
 
-        if (!projRes.ok || !projectResponse.ok) {
-          throw new Error(
-            projectResponse.error ||
-            'Could not load projects.'
-          )
-        }
-
-        const projectsList = Array.isArray(
-          projectResponse.data
-        )
-          ? projectResponse.data
-          : []
+        const projectsList = Array.isArray(projects) ? projects : []
 
         // Restore the saved project if it is still accessible.
         const storedId = readStoredProjectId()
@@ -396,6 +364,8 @@ function Members() {
 
         // Handle accounts that do not belong to any projects.
         if (!resolvedId) {
+          workspaceRef.current = null
+          profileSelectionRef.current = null
           setProjectId('')
           setProjectName('No project selected')
           setMembers([])
@@ -436,11 +406,7 @@ function Members() {
         setProjectName(activeProject.name)
 
         // Load members and their permission metadata.
-        const result = await membersRequestRaw(
-          resolvedId,
-          '',
-          { signal }
-        )
+        const result = await loadMembers(resolvedId, signal)
 
         if (signal?.aborted) return
 
@@ -465,6 +431,34 @@ function Members() {
             ? result.meta.permissions
             : []
         )
+
+        // SPRINT 6 - Restore a profile only for the same authenticated
+        // member and project, and only if the selected member still exists.
+        const actor = result.meta?.currentMember
+        const actorId = String(actor?.userId || actor?.email || '')
+        const nextPermissions = Array.isArray(result.meta?.permissions)
+          ? result.meta.permissions
+          : []
+        const previousWorkspace = workspaceRef.current
+        const selectedId = profileSelectionRef.current
+        const sameWorkspace = Boolean(actorId) &&
+          previousWorkspace?.actorId === actorId &&
+          previousWorkspace?.projectId === String(resolvedId)
+
+        workspaceRef.current = { projectId: String(resolvedId), actorId }
+
+        if (
+          sameWorkspace &&
+          selectedId &&
+          nextPermissions.includes('view_members') &&
+          loadedMembers.some((member) => (member.id || member.email) === selectedId)
+        ) {
+          setSelectedMemberId(selectedId)
+          // Fetch fresh tasks using the newly confirmed permissions.
+          void loadProfileTasks(resolvedId, selectedId, nextPermissions.includes('view_tasks'))
+        } else {
+          profileSelectionRef.current = null
+        }
 
         // Load invitations containing expiry and role details.
         const invitationDetails = Array.isArray(
@@ -504,6 +498,10 @@ function Members() {
           error.name !== 'AbortError' &&
           !signal?.aborted
         ) {
+          workspaceRef.current = null
+          profileSelectionRef.current = null
+          cancelProfileRequest()
+          setProfileTasksLoading(false)
           // Clear stale member data when loading fails, but preserve the
           // selected project identity if it was already resolved.
           setMembers([])
@@ -524,64 +522,44 @@ function Members() {
         }
       }
     },
-    []
+    [cancelProfileRequest, loadProfileTasks]
   )
 
   // Reload membership data when the active project changes.
   useEffect(() => {
+    mountedRef.current = true
     let controller = new AbortController()
+    let refreshQueued = false
+    let disposed = false
 
-    const initialController = controller
-
-    queueMicrotask(() => {
-      if (!initialController.signal.aborted) {
-        loadWorkspaceMembers(initialController.signal)
-      }
-    })
-
-    // Cancel the previous load before starting another one.
+    // Coalesce synchronous project notifications into one reload.
     const onRefresh = () => {
       controller.abort()
-      controller = new AbortController()
-
-      loadWorkspaceMembers(controller.signal)
+      workspaceVersionRef.current += 1
+      cancelProfileRequest()
+      if (refreshQueued) return
+      refreshQueued = true
+      queueMicrotask(() => {
+        refreshQueued = false
+        if (disposed) return
+        controller = new AbortController()
+        loadWorkspaceMembers(controller.signal)
+      })
     }
 
-    window.addEventListener(
-      'activeprojectchange',
-      onRefresh
-    )
+    onRefresh()
+    const events = ['activeprojectchange', 'projectschange', 'storage', 'sessionchange']
+    events.forEach((event) => window.addEventListener(event, onRefresh))
 
-    window.addEventListener(
-      'projectschange',
-      onRefresh
-    )
-
-    window.addEventListener(
-      'storage',
-      onRefresh
-    )
-
-    // Remove listeners and cancel requests when leaving the page.
     return () => {
+      disposed = true
+      mountedRef.current = false
+      workspaceVersionRef.current += 1
       controller.abort()
-
-      window.removeEventListener(
-        'activeprojectchange',
-        onRefresh
-      )
-
-      window.removeEventListener(
-        'projectschange',
-        onRefresh
-      )
-
-      window.removeEventListener(
-        'storage',
-        onRefresh
-      )
+      cancelProfileRequest()
+      events.forEach((event) => window.removeEventListener(event, onRefresh))
     }
-  }, [loadWorkspaceMembers])
+  }, [loadWorkspaceMembers, cancelProfileRequest])
 
   // Remove the invitation token after reading it into state.
   useEffect(() => {
@@ -725,41 +703,23 @@ function Members() {
       member.email.toLowerCase().includes(search)
   )
 
-  // Open a member profile and load their assigned tasks.
-  async function handleViewProfile(member) {
+  // SPRINT 6 - Open the profile and cancel any previous task request.
+  function handleViewProfile(member) {
     if (!hasPermission('view_members')) return
 
+    profileSelectionRef.current = member.id
     setSelectedMemberId(member.id)
+    void loadProfileTasks(projectId, member.id, hasPermission('view_tasks'))
+  }
+
+  // Returning to the table invalidates pending task responses.
+  function handleCloseProfile() {
+    cancelProfileRequest()
+    profileSelectionRef.current = null
+    setSelectedMemberId(null)
     setProfileTasks([])
     setProfileTasksWarning('')
-
-    // Viewing tasks requires a separate permission.
-    if (!hasPermission('view_tasks')) {
-      setProfileTasksWarning(
-        'You do not have permission to view project tasks.'
-      )
-
-      return
-    }
-
-    try {
-      const result = await membersRequestRaw(
-        projectId,
-        `/${encodeURIComponent(member.id)}/tasks`
-      )
-
-      setProfileTasks(
-        Array.isArray(result.data)
-          ? result.data
-          : []
-      )
-
-      setProfileTasksWarning(
-        result.meta?.warning || ''
-      )
-    } catch (error) {
-      setProfileTasksWarning(error.message)
-    }
+    setProfileTasksLoading(false)
   }
 
   // Open the invitation form for authorised members.
@@ -835,21 +795,17 @@ function Members() {
       return
     }
 
-    setSaving(true)
+    const operation = beginMembershipWrite()
+    if (!operation) return
 
     try {
       // The backend generates the secure invitation token.
-      const result = await membersRequest(
-        projectId,
-        '/invite',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            email,
-            role: invitation.role.toLowerCase(),
-          }),
-        }
-      )
+      const { data: result } = await inviteMember(projectId, {
+        email,
+        role: invitation.role.toLowerCase(),
+      })
+
+      if (!isCurrentWrite(operation)) return
 
       // A token and project ID are required to build the link.
       if (!result?.token || !result?.projectId) {
@@ -887,23 +843,28 @@ function Members() {
       setInviteError('')
       setIsInviteOpen(false)
     } catch (error) {
+      if (!isCurrentWrite(operation)) return
       setInviteError(error.message)
     } finally {
-      setSaving(false)
+      finishMembershipWrite(operation)
     }
   }
 
   // Copy the generated invitation link to the clipboard.
   async function copyInvitationLink() {
     if (!generatedInvitation?.link) return
+    const version = workspaceVersionRef.current
 
     try {
       await navigator.clipboard.writeText(
         generatedInvitation.link
       )
 
-      setCopyMessage('Invitation link copied.')
+      if (mountedRef.current && version === workspaceVersionRef.current) {
+        setCopyMessage('Invitation link copied.')
+      }
     } catch {
+      if (!mountedRef.current || version !== workspaceVersionRef.current) return
       // Allow manual copying if clipboard access is blocked.
       setCopyMessage(
         'Could not copy automatically. Select and copy the link manually.'
@@ -990,6 +951,7 @@ function Members() {
     }
 
     setMemberToEdit(member)
+    setRoleError('')
 
     // Select the current role if it is still assignable.
     setNewRole(
@@ -1015,19 +977,16 @@ function Members() {
       return
     }
 
-    setSaving(true)
+    setRoleError('')
+    const operation = beginMembershipWrite()
+    if (!operation) return
 
     try {
-      const updated = await membersRequest(
-        projectId,
-        `/${encodeURIComponent(memberToEdit.id)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            role: newRole.toLowerCase(),
-          }),
-        }
+      const { data: updated } = await changeMemberRole(
+        projectId, memberToEdit.id, newRole.toLowerCase()
       )
+
+      if (!isCurrentWrite(operation)) return
 
       // Update the member record without reloading the page.
       setMembers((previous) =>
@@ -1045,10 +1004,10 @@ function Members() {
 
       setMemberToEdit(null)
     } catch (error) {
-      setMessageIsError(true)
-      setMessage(error.message)
+      if (!isCurrentWrite(operation)) return
+      setRoleError(error.message)
     } finally {
-      setSaving(false)
+      finishMembershipWrite(operation)
     }
   }
 
@@ -1072,16 +1031,13 @@ function Members() {
       return
     }
 
-    setSaving(true)
+    const operation = beginMembershipWrite()
+    if (!operation) return
 
     try {
-      await membersRequest(
-        projectId,
-        `/${encodeURIComponent(memberToRemove.id)}`,
-        {
-          method: 'DELETE',
-        }
-      )
+      await removeMember(projectId, memberToRemove.id)
+
+      if (!isCurrentWrite(operation)) return
 
       // Remove the deleted member from the displayed table.
       setMembers((previous) =>
@@ -1098,11 +1054,12 @@ function Members() {
 
       setMemberToRemove(null)
     } catch (error) {
+      if (!isCurrentWrite(operation)) return
       setMemberToRemove(null)
       setMessageIsError(true)
       setMessage(error.message)
     } finally {
-      setSaving(false)
+      finishMembershipWrite(operation)
     }
   }
 
@@ -1117,7 +1074,19 @@ function Members() {
         tasks={profileTasks}
         projectName={projectName}
         tasksWarning={profileTasksWarning}
-        onBack={() => setSelectedMemberId(null)}
+        tasksLoading={profileTasksLoading}
+        onBack={handleCloseProfile}
+        onOpenTask={hasPermission('view_tasks') ? (taskId) => {
+          if (!projectId || !taskId) return
+          try {
+            localStorage.setItem('activeProjectId', String(projectId))
+            localStorage.setItem('activeProjectName', projectName)
+            sessionStorage.setItem('kanban_pending_open_task', String(taskId))
+            window.location.hash = '#kanban?view=board'
+          } catch {
+            window.alert('Unable to open this task. Please open the Kanban board manually.')
+          }
+        } : undefined}
       />
     )
   }
@@ -1131,47 +1100,13 @@ function Members() {
           <div className="members-header-text">
 
             {/* Navigation between project pages */}
-            <nav
-              className="members-breadcrumb"
-              aria-label="Breadcrumb"
-            >
-              <a
-                href="#projects"
-                className="inline-flex min-h-6 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                style={{
-                  color: 'inherit',
-                  textDecoration: 'none',
-                }}
-              >
-                Projects
-              </a>
-
-              <span className="members-breadcrumb-divider">
-                /
-              </span>
-
-              <a
-                href="#kanban"
-                className="inline-flex min-h-6 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                style={{
-                  color: 'inherit',
-                  textDecoration: 'none',
-                }}
-              >
-                {projectName}
-              </a>
-
-              <span className="members-breadcrumb-divider">
-                /
-              </span>
-
-              <span
-                className="members-breadcrumb-current"
-                aria-current="page"
-              >
-                Members
-              </span>
-            </nav>
+            <Breadcrumb
+              trail={[
+                { label: 'Projects', onClick: () => { window.location.hash = 'projects' } },
+                { label: projectName, onClick: () => { window.location.hash = 'kanban' } },
+                { label: 'Members' },
+              ]}
+            />
 
             {/* Page title and total project members */}
             <div className="members-title-row">
@@ -1211,6 +1146,8 @@ function Members() {
 
               <input
                 type="search"
+                id="member-search"
+                name="member-search"
                 aria-label="Search project members"
                 placeholder="Search members..."
                 value={searchTerm}
@@ -1370,6 +1307,7 @@ function Members() {
             saving={saving}
             canChangeMemberRole={canChangeMemberRole}
             assignableRoles={allowedChangeRoles}
+            error={roleError}
           />
         )}
 

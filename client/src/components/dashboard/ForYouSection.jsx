@@ -478,7 +478,7 @@ export default function ForYouSection() {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, margin: '20px 0 22px', borderBottom: `1px solid ${DASHBOARD_COLORS.border}` }}>
-        <div role="tablist" aria-label="For you views" style={{ display: 'flex', gap: 28 }}>
+        <div role="tablist" aria-label="For you views" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px' }}>
           {TABS.map((tab, index) => {
             const isActive = activeTab === tab.key;
             // Unread count next to the tab's own label — green for

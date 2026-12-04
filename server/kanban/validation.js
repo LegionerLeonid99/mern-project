@@ -1,18 +1,5 @@
-/**
- * server/kanban/validation.js
- * Shared validation constants and functions for Kanban tasks and deliverables.
- * Exports: STAGES, DELIVERABLES, taskFields, deliverableLinks.
- * Used by router.js (route handlers) and router.test.js (contract tests).
- * Constants define the canonical enum values; taskFields validates create/update payloads;
- * deliverableLinks validates URL arrays for deliverable groups.
- *
- * Authorship (from git history across all team branches):
- * Created by Fontaine Wong (git author "Your Name") on 2026-11-16 (origin branch S1-Backup-Kanban-Fontaine, commit "feat: add prototype Kanban as a starting point for further development")
- * Contributors:
- *   - Fontaine Wong (git author "Your Name"): 2 commits
- */
+// Validates Kanban request data before routes write it to the database.
 const STAGES = ['todo', 'in-progress', 'review', 'done'];
-// Display labels for STAGES — used when logging a task move to the activity feed.
 const STAGE_LABELS = {
   todo: 'To Do',
   'in-progress': 'In Progress',
@@ -29,15 +16,13 @@ function hasRealBriefing(value) {
   return typeof value === 'string' && value.replace(BRIEFING_HEADING, '').trim().length > 0;
 }
 
-// Helper: throws a 400-status error with the given message.
 function invalid(message) {
   const error = new Error(message);
   error.status = 400;
   throw error;
 }
 
-// Validates a string field: type check, max length, optional required+non-empty.
-// Returns the raw value (caller may trim).
+// Keep the original text so callers can preserve spacing or adjust mention offsets.
 function text(value, name, limit, required = false) {
   if (typeof value !== 'string' || value.length > limit || (required && !value.trim())) {
     invalid(
@@ -61,28 +46,14 @@ function toolName(value) {
   return name || null;
 }
 
-// Validates YYYY-MM-DD date string: format regex + real calendar date (rejects Feb 30, etc.).
+// Round-trip the date because JavaScript can normalize an impossible day into the next month.
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-/**
- * Validates and sanitizes a task payload (create or partial update).
- * @param {Object} body - Request body.
- * @param {boolean} partial - If true, only validates provided fields; otherwise requires title.
- * @returns {Object} Sanitized fields ready for Mongoose create/update.
- * @throws {Error} with status=400 on validation failure.
- * Fields validated:
- *   - title (req on create): string, max 200, trimmed.
- *   - description: string, max 10000.
- *   - status: enum STAGES, default 'todo'.
- *   - type: enum ['feature','bug'], default 'feature'.
- *   - assigneeUserId: string max 200 or null.
- *   - dueDate: YYYY-MM-DD string or null/empty (validated via validDate).
- * Excludes server-owned fields, including the Prompt Library mirror, and update operators.
- */
+// Allow only writable fields so submissions cannot overwrite the Prompt Library mirror.
 function taskFields(body, partial = false) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('Expected a task object.');
   const result = {};
@@ -130,16 +101,7 @@ function taskFields(body, partial = false) {
   return result;
 }
 
-/**
- * Validates and normalizes a deliverable links array.
- * @param {Object} body - Request body with { links: Array<{title?,url}> }.
- * @returns {Array<{title,url}>} Normalized links (title defaults to hostname).
- * @throws {Error} with status=400 on validation failure.
- * Rules:
- *   - body.links must be array, max 30 items.
- *   - Each url: required string, max 2048, valid http/https URL, no credentials, has hostname.
- *   - title: optional, max 120, defaults to url hostname.
- */
+// Accept web links without embedded credentials because these URLs are rendered as links.
 function deliverableLinks(body) {
   if (!Array.isArray(body?.links) || body.links.length > 30)
     invalid('Supply at most 30 deliverable links.');

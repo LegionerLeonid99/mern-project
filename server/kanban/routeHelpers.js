@@ -12,7 +12,6 @@ function actorFromReq(req) {
   return req.user ? { email: req.user.email, name: req.user.name } : DEMO_ACTOR;
 }
 
-// Check permissions using the authenticated project member attached to req.
 function canPerform(req, permission) {
   return hasPermission(req.currentMember?.role, permission);
 }
@@ -21,13 +20,11 @@ function isProjectOwner(member) {
   return member?.role?.trim().toLowerCase() === 'owner';
 }
 
-// Return permission errors using the Kanban response format.
 function forbidden(res, message) {
   return res.status(403).json({ error: message });
 }
 
-// Match a user's membership record by userId first, falling back to normalised email
-// so seeded or pre-migration memberships without userId continue to work safely.
+// Accept email matches so membership records without a user ID still grant access.
 function findProjectMember(project, user) {
   if (!project || !Array.isArray(project.members) || !user) return null;
   const userId = user._id ? String(user._id) : null;
@@ -41,7 +38,7 @@ function findProjectMember(project, user) {
   );
 }
 
-// Collect email plus legacy userId identifiers belonging to the authenticated user.
+// Include legacy IDs so ownership checks work before an older task is reassigned.
 function assignmentKeys(project, user) {
   const member = findProjectMember(project, user);
   if (!member) return [];
@@ -57,8 +54,8 @@ function assignmentKeys(project, user) {
   return [...new Set(keys.filter(Boolean))];
 }
 
-// Resolve a project member userId/email to the canonical lowercase email stored on tasks.
-// Undefined means the value is not a project member. null remains unassigned.
+// Store new assignments as lowercase email for consistent matching with project members.
+// Keep null for an unassigned task and undefined for an assignee outside the project.
 function canonicalAssignee(project, assigneeUserId) {
   if (assigneeUserId === null) return null;
   const target = String(assigneeUserId).trim();
@@ -88,7 +85,6 @@ function canEditCurrentBriefing(req, task = req.promptRecordTask) {
 }
 
 function registerProjectMembership(router, Project) {
-  // Require authentication and project membership for the routes below.
   router.use(requireAuth);
   router.use(async (req, res, next) => {
     try {

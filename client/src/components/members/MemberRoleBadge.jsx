@@ -1,11 +1,12 @@
-
 // SPRINT 3 - Display project member roles.
 //
 // This component:
 // - Displays a badge for each project role.
 // - Uses different colours to distinguish roles.
 // - Keeps role names consistently formatted.
-// - Supports light and dark mode.
+// - Light colours come from the classes below. Dark and vice colours are
+//   set in Members.css and MemberProfile.css, because the site switches
+//   theme with data-theme and not the browser's dark mode.
 // - Is reused inside MembersTable.jsx.
 
 // Define the colours for each project role.

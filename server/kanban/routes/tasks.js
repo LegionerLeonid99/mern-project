@@ -146,7 +146,7 @@ function registerTasks(router, { Task, TaskComment, TaskPromptRecord, logTaskAct
     const isAssignedToCurrentUser =
       previousAssignee !== null && viewerKeys.includes(previousAssignee);
 
-    // Identify only fields that have actually changed.
+    // Keep assignment permissions separate when the form resubmits unchanged content.
     const changedFields = {};
     for (const [key, value] of Object.entries(fields)) {
       if (key === 'archived') {
@@ -231,7 +231,6 @@ function registerTasks(router, { Task, TaskComment, TaskPromptRecord, logTaskAct
     }
   });
 
-  // Owners and project managers can delete any task. Contributors can only delete their own.
   router.delete('/tasks/:taskId', async (req, res) => {
     const canDeleteAll = canPerform(req, 'delete_tasks');
     const canDeleteOwn = canPerform(req, 'delete_own_tasks');

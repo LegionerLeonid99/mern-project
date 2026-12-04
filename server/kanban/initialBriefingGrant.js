@@ -1,8 +1,10 @@
+// Authorizes a task creator to finish saving the initial briefing after assignment.
 const { createHash } = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../middleware/auth');
 
 const audience = 'kanban-initial-briefing';
+// Bind the grant to the original fields so it cannot authorize a different briefing.
 const fingerprint = (fields) => createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 
 function issueInitialBriefingGrant(userId, scope, fields) {

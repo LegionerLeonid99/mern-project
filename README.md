@@ -84,7 +84,7 @@ React's own state (`useState`, `useReducer`) is used, so we did not need a state
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org) 22 (we developed with Node 22) and npm
+- [Node.js](https://nodejs.org) 22 LTS and npm (Vite 8, ESLint 10 and Mongoose 9 need `>=20.19` or `>=22.13`, so we developed with Node 22)
 - Git, and access to the GitLab repository `cm6311-group-10`
 - A [MongoDB Atlas](https://www.mongodb.com/atlas) account with access to the team's project (see [MongoDB Atlas setup](#mongodb-atlas-setup))
 - Optional: [MongoDB Compass](https://www.mongodb.com/products/tools/compass) to look at the data
@@ -370,7 +370,7 @@ npm run build
 
 > ⭐ **TO FINISH (Gustas):** add the manual test table here, or link to it in the wiki. Columns: test, steps, expected result, result, date.
 >
-> ⭐ **TO FINISH (whoever runs it):** add the test coverage figure when the pipeline reports it.
+> ⭐ **TO FINISH (whoever runs it):** add the test coverage figure from the pipeline (`server:test` fails below 70% of lines).
 
 ---
 
@@ -379,6 +379,7 @@ npm run build
 | Where | Command | What it does |
 |---|---|---|
 | repo root | `npm run dev` | Starts server and client together (needs `sh`, see above) |
+| repo root | `npm run check` | Runs lint, the server tests with coverage and the client build, like the pipeline does |
 | `server/` | `node index.js` | Starts the API on port 5001 |
 | `server/` | `node seed.js` | Adds the demo data (safe to repeat) |
 | `server/` | `npm test` | Runs all the server tests |
@@ -545,9 +546,38 @@ Patterns we used (details and examples are in `AGENTS.md` and the wiki):
 
 ## CI/CD pipeline
 
-> ⭐ **TO FINISH (pipeline owner):** describe `.gitlab-ci.yml` here: the stages (lint, test, build), when it runs, and what it checks. A table like Stage / Jobs / What it does works well. At the moment no pipeline is set up.
+Before pushing, run the same lint, test coverage and build checks locally from the repository root:
+
+```bash
+npm run check
+```
+
+The single checks are:
+
+- `npm run lint` runs ESLint on `client/`
+- `npm test` runs the Node test suite on `server/` with coverage (line threshold of at least 70%)
+- `npm run build` makes the Vite production build in `client/`
+
+### GitLab CI pipeline (`.gitlab-ci.yml`)
+
+It runs on merge requests and branch pushes, using `node:22-alpine`. Duplicate branch pipelines are switched off when a merge request is open.
+
+| Stage | Job | What it does |
+|---|---|---|
+| `validate` (all merge requests and branch pushes, in parallel) | `client:lint` | Runs `npm run lint:ci` and uploads `client/gl-code-quality-report.json` to the Code Quality diff of the merge request |
+| | `server:syntax` | Runs `node --check` on every `.js` file in `server/` |
+| | `server:test` | Runs all `node --test` suites with coverage (`--test-coverage-lines=70`) and uploads `server/junit.xml` to the **Tests** tab of the merge request |
+| `build` (`development`, `main`, and merge requests into them) | `client:build` | Runs `vite build` after `client:lint` passes and keeps `client/dist/` for 7 days |
+| `security` (`development` and `main`, does not block) | `deps:audit` | Runs `npm audit --omit=dev --audit-level=high` on `client/` and `server/` |
+
+### Recommended GitLab project settings
+
+- **Settings → Repository → Protected branches**: protect `main` and `development`.
+- **Settings → Merge requests → Merge checks**: turn on **Pipelines must succeed**.
+
+> 📷 **SCREENSHOT TO ADD:** a passing pipeline on GitLab, and the Tests tab of a merge request.
 >
-> 📷 **SCREENSHOT TO ADD:** a passing pipeline on GitLab.
+> ⭐ **TO FINISH (pipeline owner):** check the table above against `.gitlab-ci.yml`, and say why we chose these jobs and the 70% threshold.
 
 ---
 
@@ -566,8 +596,8 @@ A new developer should read, in this order: this README, `AGENTS.md`, then the f
 
 ## Branching and workflow
 
-- `main` holds the stable code.
-- `development` is where all feature work is merged first. The `development` branch is merged into `main` when a sprint is finished.
+- `main` is protected and holds production-ready code only. Merges into it need approval.
+- `development` is the active branch. All feature work is merged here first, then into `main` when a sprint is finished.
 - Each person works on their own branch, named by sprint and person (for example `Sprint5-Gustas`), and opens a merge request into `development`.
 - Another team member reviews every merge request before it is merged.
 - Commit messages say what changed and why, in the style `feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`.
@@ -580,7 +610,6 @@ A new developer should read, in this order: this README, `AGENTS.md`, then the f
 
 These are things we know are not finished or not perfect.
 
-- No CI/CD pipeline yet.
 - The client unit tests cover the page logic, but there are no component tests for the React pages.
 - Archived projects cannot be deleted yet, only restored.
 - Favourite projects are not shown in the sidebar yet.
@@ -616,7 +645,7 @@ Delete this part when everything is done.
 - [ ] Daniil: assumptions, library line, check env variables, GitHub sign in and import
 - [ ] Laurat and Daniil: which email option we use for the demo (real emails or the dev inbox), which provider was set up, list of emails
 - [ ] Whoever set up Atlas: Atlas screenshots, who to ask for access
-- [ ] Pipeline owner: CI/CD section and screenshot
+- [ ] Pipeline owner: check the CI/CD section against `.gitlab-ci.yml`, add the screenshot
 - [ ] Diagrams owner: C4 diagrams
 - [ ] Design patterns owner: wiki link and trade-offs
 - [ ] Gustas: manual test table, check the seed login works

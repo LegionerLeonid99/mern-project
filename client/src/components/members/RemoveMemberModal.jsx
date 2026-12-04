@@ -1,3 +1,4 @@
+// client/src/components/members/RemoveMemberModal.jsx
 // SPRINT 3 - Confirm project member removal.
 // Display the selected member's details.
 // Prevent accidental removal from the project.
@@ -5,10 +6,14 @@
 // Submit the removal through the parent page.
 // Prevent repeated requests while saving.
 
-import useDialog from '../../utils/useKanbanDialog.js'
+// SPRINT 6 - Keep the removal dialog consistent with the
+// other member dialogs and improve disabled button feedback.
 
+import useDialog from '../../utils/useKanbanDialog.js';
+
+// Keep keyboard focus visible on the dialog buttons.
 const focusRing =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
 
 function RemoveMemberDialog({
   memberToRemove,
@@ -17,24 +22,24 @@ function RemoveMemberDialog({
   saving,
   canRemoveProjectMember,
 }) {
-  const dialogRef = useDialog()
+  // Use the shared dialog hook to manage focus and scrolling.
+  const dialogRef = useDialog();
 
   // Check whether the current user can remove this member.
   const canRemove =
-    !saving &&
-    canRemoveProjectMember(memberToRemove)
+    !saving && canRemoveProjectMember(memberToRemove);
 
-  // Close the dialog without removing the member.
+  // Do not close the dialog while the removal is in progress.
   function handleClose() {
     if (!saving) {
-      setMemberToRemove(null)
+      setMemberToRemove(null);
     }
   }
 
-  // Submit the removal only when permission is granted.
+  // Check permission again before submitting the removal.
   function handleRemove() {
     if (canRemove) {
-      confirmRemoveMember()
+      confirmRemoveMember();
     }
   }
 
@@ -45,12 +50,12 @@ function RemoveMemberDialog({
       aria-labelledby="remove-member-title"
       aria-describedby="remove-member-description"
       onCancel={(event) => {
-        event.preventDefault()
-        handleClose()
+        event.preventDefault();
+        handleClose();
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
-          handleClose()
+          handleClose();
         }
       }}
       className="kardex-member-modal m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 text-left text-[var(--text-h)] shadow-[var(--shadow)] backdrop:bg-black/50"
@@ -84,7 +89,6 @@ function RemoveMemberDialog({
         Remove member?
       </h2>
 
-      {/* Explain which member will be removed */}
       <p
         id="remove-member-description"
         className="mt-3 text-sm leading-6 text-[var(--text)]"
@@ -94,7 +98,8 @@ function RemoveMemberDialog({
         from this project?
       </p>
 
-      {/* Display the selected member's information */}
+      {/* Show the member's details so the user can check
+          they are removing the correct person. */}
       <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4">
         <p className="text-sm font-semibold text-[var(--text-h)]">
           {memberToRemove.name}
@@ -109,7 +114,7 @@ function RemoveMemberDialog({
         </p>
       </div>
 
-      {/* Explain the effect of removing project membership */}
+      {/* Explain what happens when the member is removed. */}
       <p className="mt-4 text-sm text-[var(--danger)]">
         This member will lose access to the project
         through their current membership.
@@ -117,17 +122,19 @@ function RemoveMemberDialog({
 
       {/* Cancel or confirm the removal */}
       <div className="mt-6 flex justify-end gap-3">
+        {/* Focus Cancel first to help prevent accidental removal. */}
         <button
           type="button"
           autoFocus
           onClick={handleClose}
           disabled={saving}
-          className={`min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)] ${focusRing}`}
+          className={`min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text-h)] hover:bg-[var(--social-bg)] disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
         >
           Cancel
         </button>
 
-        {/* Disable removal without permission or while saving */}
+        {/* Disable removal if permission is missing
+            or a request is already running. */}
         <button
           type="button"
           onClick={handleRemove}
@@ -138,7 +145,7 @@ function RemoveMemberDialog({
         </button>
       </div>
     </dialog>
-  )
+  );
 }
 
 function RemoveMemberModal({
@@ -148,8 +155,8 @@ function RemoveMemberModal({
   saving,
   canRemoveProjectMember,
 }) {
-  // Do not display the dialog without a selected member.
-  if (!memberToRemove) return null
+  // Only open the dialog when a member has been selected.
+  if (!memberToRemove) return null;
 
   return (
     <RemoveMemberDialog
@@ -159,7 +166,7 @@ function RemoveMemberModal({
       saving={saving}
       canRemoveProjectMember={canRemoveProjectMember}
     />
-  )
+  );
 }
 
-export default RemoveMemberModal
+export default RemoveMemberModal;

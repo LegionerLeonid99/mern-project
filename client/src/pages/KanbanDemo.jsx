@@ -1,3 +1,4 @@
+// Resolves the project for the Kanban route and selects newly imported GitHub projects.
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../api/auth.js';
 import ImportGithubModal from '../components/ImportGithubModal.jsx';
@@ -33,7 +34,7 @@ function writeActiveProject(project) {
     localStorage.setItem('activeProjectId', nextId);
     localStorage.setItem('activeProjectName', nextName);
   } catch {
-    // ignore storage errors
+    // Project selection still works when the browser blocks persistence.
   }
   if (changed) {
     window.dispatchEvent(new Event('activeprojectchange'));
@@ -45,7 +46,7 @@ function clearActiveProject() {
     localStorage.removeItem('activeProjectId');
     localStorage.removeItem('activeProjectName');
   } catch {
-    // ignore storage errors
+    // Project selection still works when the browser blocks persistence.
   }
 }
 
@@ -223,7 +224,11 @@ export default function KanbanDemo() {
       {showGithubImport && (
         <ImportGithubModal
           onImported={({ project }) => {
-            setProjects((current) => [...current.filter((item) => item.id !== project.id), project]);
+            // Activate the imported project without waiting for another fetch.
+            setProjects((current) => [
+              ...current.filter((item) => item.id !== project.id),
+              project,
+            ]);
             writeActiveProject(project);
             setSelectedId(project.id);
             setShowGithubImport(false);
