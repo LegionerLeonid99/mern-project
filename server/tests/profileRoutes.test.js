@@ -1,4 +1,4 @@
-// server/tests/profileRoutes.test.js
+﻿// server/tests/profileRoutes.test.js
 //
 // SPRINT 5 - Automated tests for My Profile and Account Security.
 //
@@ -34,6 +34,8 @@ const {
 } = require('../middleware/auth');
 
 const profileRoutes = require('../routes/profileRoutes');
+const emailService = require('../services/emailService');
+const { normalizeOAuthAvatarUrl, normalizeOAuthHandle } = require('../utils/oauth');
 
 // ---- Test data ---------------------------------------------------------
 
@@ -60,10 +62,30 @@ const VALID_PICTURE =
 // but replace database operations with in-memory operations.
 
 async function withServer(t, check, options = {}) {
-  const origReadyDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  // SPRINT 6 - Simulate an active MongoDB connection
+  // for the updated authentication middleware.
+  const origReadyDescriptor = Object.getOwnPropertyDescriptor(
+    mongoose.connection,
+    'readyState'
+  );
+
   Object.defineProperty(mongoose.connection, 'readyState', {
     configurable: true,
     get: () => 1,
+  });
+
+  // SPRINT 6 - Restore the original connection state
+  // after each test, even if test setup fails.
+  t.after(() => {
+    if (origReadyDescriptor) {
+      Object.defineProperty(
+        mongoose.connection,
+        'readyState',
+        origReadyDescriptor
+      );
+    } else {
+      delete mongoose.connection.readyState;
+    }
   });
 
   const user = new User({
@@ -88,6 +110,10 @@ async function withServer(t, check, options = {}) {
     browserId: BROWSER_ID,
   });
 
+  // SPRINT 6 - Never send real emails during profile tests.
+  t.mock.method(emailService, 'sendVerificationEmail', async () => ({ sent: true }));
+  t.mock.method(emailService, 'sendSecurityAlertEmail', async () => ({ sent: true }));
+
   const calls = {
     profileUpdates: [],
     passwordUpdates: [],
@@ -103,6 +129,7 @@ async function withServer(t, check, options = {}) {
       String(id) === USER_ID ? user : null;
 
     return {
+      then: (resolve, reject) => Promise.resolve(result).then(resolve, reject),
       select: () => ({
         lean: async () =>
           result ? result.toObject() : null,
@@ -236,6 +263,9 @@ async function withServer(t, check, options = {}) {
   const baseUrl =
     `http://127.0.0.1:${server.address().port}/api/profile`;
 
+  // Keep the original fetch for local HTTP requests when GitHub is mocked.
+  const localFetch = globalThis.fetch;
+
   // Send a request to the test server.
   async function request(
     path = '',
@@ -252,7 +282,7 @@ async function withServer(t, check, options = {}) {
       headers['X-Browser-Id'] = BROWSER_ID;
     }
 
-    const response = await fetch(`${baseUrl}${path}`, {
+    const response = await localFetch(`${baseUrl}${path}`, {
       method,
       headers,
       ...(body !== undefined
@@ -274,11 +304,7 @@ async function withServer(t, check, options = {}) {
       calls,
     });
   } finally {
-    if (origReadyDescriptor) {
-      Object.defineProperty(mongoose.connection, 'readyState', origReadyDescriptor);
-    } else {
-      delete mongoose.connection.readyState;
-    }
+
     await new Promise((resolve) => {
       server.close(resolve);
       server.closeAllConnections();
@@ -428,13 +454,36 @@ test('profile: rejects invalid username characters', async (t) => {
   });
 });
 
-test('profile: rejects usernames longer than 40 characters', async (t) => {
-  await withServer(t, async ({ request }) => {
+test('profile: accepts a username of exactly 20 characters', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    const handle = 'a'.repeat(20);
+
+    const result = await request('', 'PATCH', { handle });
+
+    assert.equal(result.status, 200);
+    assert.equal(user.handle, handle);
+  });
+});
+
+test('profile: rejects usernames longer than 20 characters', async (t) => {
+  await withServer(t, async ({ request, calls }) => {
     const result = await request('', 'PATCH', {
-      handle: 'a'.repeat(41),
+      handle: 'a'.repeat(21),
     });
 
     assert.equal(result.status, 400);
+    assert.equal(calls.profileUpdates.length, 0);
+  });
+});
+
+test('profile: removes a leading @ from the username', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    const result = await request('', 'PATCH', {
+      handle: '@new.handle',
+    });
+
+    assert.equal(result.status, 200);
+    assert.equal(user.handle, 'new.handle');
   });
 });
 
@@ -810,7 +859,7 @@ test('password: rejects passwords exceeding 72 bytes', async (t) => {
 test('password: checks UTF-8 byte length for Unicode passwords', async (t) => {
   await withServer(t, async ({ request }) => {
     // Each character uses four UTF-8 bytes.
-    const longPassword = '🔒'.repeat(19);
+    const longPassword = '\u{1F512}'.repeat(19);
 
     assert.equal(
       Buffer.byteLength(longPassword, 'utf8'),
@@ -1014,3 +1063,313 @@ test('password security: failed changes preserve the existing session', async (t
     assert.equal(profile.status, 200);
   });
 });
+// ---- SPRINT 6 - Additional validation and failure coverage ------------
+
+for (const [label, picture, status] of [
+  ['JPEG signature', 'data:image/jpeg;base64,' + Buffer.from([255,216,255,217]).toString('base64'), 200],
+  ['WebP signature', 'data:image/webp;base64,' + Buffer.from('RIFF0000WEBP').toString('base64'), 200],
+  ['invalid JPEG', 'data:image/jpeg;base64,' + Buffer.from('invalid image').toString('base64'), 400],
+  ['invalid WebP', 'data:image/webp;base64,' + Buffer.from('invalid image').toString('base64'), 400],
+  ['non-string picture', 12345, 400],
+  ['non-canonical base64', 'data:image/png;base64,AB==', 400],
+]) {
+  test(`profile picture: ${label}`, async (t) => {
+    await withServer(t, async ({ request, user, calls }) => {
+      const result = await request('', 'PATCH', { picture });
+      assert.equal(result.status, status);
+      if (status === 200) assert.equal(user.picture, picture);
+      else assert.equal(calls.profileUpdates.length, 0);
+    });
+  });
+}
+
+for (const [label, body, status] of [
+  ['non-string name', { name: 12345 }, 400],
+  ['non-string username', { handle: 12345 }, 400],
+  ['non-string biography', { bio: {} }, 400],
+  ['250 character biography', { bio: 'a'.repeat(250) }, 200],
+  ['three character username', { handle: 'abc' }, 200],
+  ['short username', { handle: 'ab' }, 400],
+  ['60 character name', { name: 'A'.repeat(60) }, 200],
+  ['empty biography', { bio: '' }, 200],
+  ['array payload', [{ name: 'Updated User' }], 400],
+]) {
+  test(`profile validation: ${label}`, async (t) => {
+    await withServer(t, async ({ request, user, calls }) => {
+      const result = await request('', 'PATCH', body);
+      assert.equal(result.status, status);
+      if (status === 200) {
+        for (const [key, value] of Object.entries(body)) assert.equal(user[key], value);
+      } else assert.equal(calls.profileUpdates.length, 0);
+    });
+  });
+}
+
+test('profile: rejects unauthenticated updates', async (t) => {
+  await withServer(t, async ({ request, calls }) => {
+    assert.equal((await request('', 'PATCH', { name: 'Updated User' }, false)).status, 401);
+    assert.equal(calls.profileUpdates.length, 0);
+  });
+});
+
+// Authentication succeeds, but the subsequent route lookup fails.
+function mockProfileLookup(t, user, error) {
+  User.findById.mock.mockImplementation(() => ({
+    select: () => ({
+      lean: async () => user.toObject(),
+      then: (resolve, reject) => (error ? Promise.reject(error) : Promise.resolve(null)).then(resolve, reject),
+    }),
+    then: (resolve, reject) => (error ? Promise.reject(error) : Promise.resolve(null)).then(resolve, reject),
+  }));
+}
+
+for (const [path, method, body] of [
+  ['', 'GET', undefined],
+  ['/email', 'PATCH', { newEmail: NEW_EMAIL, currentPassword: CURRENT_PASSWORD }],
+  ['/password', 'PATCH', { currentPassword: CURRENT_PASSWORD, newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD }],
+  ['/import-github', 'POST', {}],
+  ['/email-preferences', 'GET', undefined],
+]) {
+  for (const status of [404, 500]) {
+    test(`profile lookup: ${method} ${path || '/'} returns ${status}`, async (t) => {
+      await withServer(t, async ({ request, user }) => {
+        mockProfileLookup(t, user, status === 500 ? new Error('Simulated lookup failure') : null);
+        const result = await request(path, method, body);
+        assert.equal(result.status, status);
+        assert.equal(result.body.ok, false);
+      });
+    });
+  }
+}
+
+for (const status of [404, 400, 500]) {
+  test(`profile update: handles ${status}`, async (t) => {
+    await withServer(t, async ({ request, user }) => {
+      User.findByIdAndUpdate.mock.mockImplementation(() => ({
+        select: async () => {
+          if (status === 404) return null;
+          throw status === 400 ? new mongoose.Error.ValidationError() : new Error('Simulated update failure');
+        },
+      }));
+      const result = await request('', 'PATCH', { name: 'Updated User' });
+      assert.equal(result.status, status);
+      assert.equal(result.body.ok, false);
+      assert.equal(user.name, 'Test User');
+    });
+  });
+}
+
+test('email: rejects OAuth-only accounts', async (t) => {
+  await withServer(t, async ({ request, calls }) => {
+    assert.equal((await request('/email', 'PATCH', { newEmail: NEW_EMAIL, currentPassword: CURRENT_PASSWORD })).status, 400);
+    assert.equal(calls.userSaves, 0);
+  }, { oauthOnly: true });
+});
+
+test('email: normalises addresses', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    assert.equal((await request('/email', 'PATCH', { newEmail: '  UPDATED@EXAMPLE.COM  ', currentPassword: CURRENT_PASSWORD })).status, 200);
+    assert.equal(user.email, NEW_EMAIL);
+  });
+});
+
+test('email: rejects long addresses', async (t) => {
+  await withServer(t, async ({ request, calls }) => {
+    assert.equal((await request('/email', 'PATCH', { newEmail: 'a'.repeat(250) + '@example.com', currentPassword: CURRENT_PASSWORD })).status, 400);
+    assert.equal(calls.userSaves, 0);
+  });
+});
+
+test('email: rejects unauthenticated changes', async (t) => {
+  await withServer(t, async ({ request, calls }) => {
+    assert.equal((await request('/email', 'PATCH', { newEmail: NEW_EMAIL, currentPassword: CURRENT_PASSWORD }, false)).status, 401);
+    assert.equal(calls.userSaves, 0);
+  });
+});
+
+for (const status of [409, 400, 500]) {
+  test(`email: handles account save failure ${status}`, async (t) => {
+    await withServer(t, async ({ request, user, calls }) => {
+      user.save.mock.mockImplementation(async () => {
+        const error = status === 400 ? new mongoose.Error.ValidationError() : new Error('Simulated save failure');
+        if (status === 409) error.code = 11000;
+        throw error;
+      });
+      assert.equal((await request('/email', 'PATCH', { newEmail: NEW_EMAIL, currentPassword: CURRENT_PASSWORD })).status, status);
+      assert.equal(calls.projectUpdates.length, 0);
+      assert.equal(calls.taskUpdates.length, 0);
+    });
+  });
+}
+
+test('email: supports accounts without projects', async (t) => {
+  await withServer(t, async ({ request, user, calls }) => {
+    Project.find.mock.mockImplementation(() => ({ select: () => ({ lean: async () => [] }) }));
+    assert.equal((await request('/email', 'PATCH', { newEmail: NEW_EMAIL, currentPassword: CURRENT_PASSWORD })).status, 200);
+    assert.equal(user.email, NEW_EMAIL);
+    assert.equal(calls.taskUpdates.length, 0);
+  });
+});
+
+for (const rollbackFails of [false, true]) {
+  test(`email: project failure, rollback fails=${rollbackFails}`, async (t) => {
+    await withServer(t, async ({ request, user, calls }) => {
+      let attempts = 0;
+      Project.updateMany.mock.mockImplementation(async (query, update) => {
+        if (++attempts === 1) throw new Error('Simulated project failure');
+        calls.projectUpdates.push({ query, update });
+        return { acknowledged: true, modifiedCount: 1 };
+      });
+      if (rollbackFails) User.updateOne.mock.mockImplementation(async () => { throw new Error('Simulated rollback failure'); });
+      const result = await request('/email', 'PATCH', { newEmail: NEW_EMAIL, currentPassword: CURRENT_PASSWORD });
+      assert.equal(result.status, 500);
+      assert.equal(result.body.error, 'Unable to change your email address.');
+      if (!rollbackFails) {
+        assert.equal(user.email, CURRENT_EMAIL);
+        assert.equal(attempts, 2);
+        assert.equal(calls.projectUpdates[0].update.$set['members.$[member].email'], CURRENT_EMAIL);
+      }
+      assert.equal(calls.taskUpdates.length, 0);
+    });
+  });
+}
+
+for (const password of ['NewPass1', 'a'.repeat(72)]) {
+  test(`password: accepts ${password.length} byte boundary`, async (t) => {
+    await withServer(t, async ({ request, user }) => {
+      assert.equal((await request('/password', 'PATCH', { currentPassword: CURRENT_PASSWORD, newPassword: password, confirmPassword: password })).status, 200);
+      assert.equal(await user.checkPassword(password), true);
+    });
+  });
+}
+
+for (const field of ['currentPassword', 'newPassword', 'confirmPassword']) {
+  test(`password: rejects non-string ${field}`, async (t) => {
+    await withServer(t, async ({ request, calls }) => {
+      assert.equal((await request('/password', 'PATCH', { currentPassword: CURRENT_PASSWORD, newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD, [field]: 12345 })).status, 400);
+      assert.equal(calls.passwordUpdates.length, 0);
+    });
+  });
+}
+
+test('password: handles database update failure', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    const session = user.activeSessionId;
+    User.findOneAndUpdate.mock.mockImplementation(async () => { throw new Error('Simulated password update failure'); });
+    const result = await request('/password', 'PATCH', { currentPassword: CURRENT_PASSWORD, newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD });
+    assert.equal(result.status, 500);
+    assert.equal(result.body.error, 'Unable to change your password. Please try again.');
+    assert.equal(user.activeSessionId, session);
+  });
+});
+
+// ---- SPRINT 6 - Shared profile integrations ----------------------------
+// Mock external requests and email delivery; no real GitHub or SMTP calls.
+
+test('GitHub import: rejects unlinked accounts', async (t) => {
+  await withServer(t, async ({ request }) => {
+    t.mock.method(globalThis, 'fetch', async () => { assert.fail('Unexpected external request'); });
+    assert.equal((await request('/import-github', 'POST', {})).status, 400);
+  });
+});
+
+for (const mode of ['success', 'upstream error', 'network error', 'invalid JSON']) {
+  test(`GitHub import: ${mode}`, async (t) => {
+    await withServer(t, async ({ request, user }) => {
+      user.githubId = '12345';
+      const avatar = 'https://avatars.githubusercontent.com/u/12345?v=4';
+      const originalHandle = user.handle;
+      const fakeFetch = t.mock.method(globalThis, 'fetch', async (url) => {
+        assert.equal(url, 'https://api.github.com/user/12345');
+        if (mode === 'network error') throw new Error('Simulated network error');
+        return { ok: mode !== 'upstream error', json: async () => {
+          if (mode === 'invalid JSON') throw new Error('Invalid JSON');
+          return { login: 'github-user', avatar_url: avatar };
+        } };
+      });
+      const result = await request('/import-github', 'POST', {});
+      assert.equal(fakeFetch.mock.callCount(), 1);
+      assert.equal(result.status, mode === 'upstream error' ? 502 : mode === 'network error' ? 500 : 200);
+      if (mode === 'success') {
+        assert.equal(user.handle, normalizeOAuthHandle('github-user'));
+        assert.equal(user.picture, normalizeOAuthAvatarUrl(avatar));
+      } else assert.equal(user.handle, originalHandle);
+    });
+  });
+}
+
+test('email preferences: retrieves saved preferences', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    const result = await request('/email-preferences');
+    assert.equal(result.status, 200);
+    assert.equal(result.body.data.emailVerified, Boolean(user.emailVerified));
+    assert.deepEqual(result.body.data.preferences, emailService.normalizeEmailPreferences(user.emailPreferences));
+  });
+});
+
+for (const body of [[], {}, { unknown: true }, { enabled: 'yes' }, { dueReminderWindow: 'invalid' }, { digestFrequency: 'invalid' }]) {
+  test(`email preferences: rejects ${JSON.stringify(body)}`, async (t) => {
+    await withServer(t, async ({ request, calls }) => {
+      assert.equal((await request('/email-preferences', 'PATCH', body)).status, 400);
+      assert.equal(calls.profileUpdates.length, 0);
+    });
+  });
+}
+
+test('email preferences: saves allowed fields for current account', async (t) => {
+  await withServer(t, async ({ request, user }) => {
+    const window = [...emailService.VALID_WINDOWS][0];
+    const frequency = [...emailService.VALID_FREQUENCIES][0];
+    const body = { enabled: false, dueTaskReminders: true, pendingInvitationReminders: false, taskAssigned: true, mentions: false, dueReminderWindow: window, digestFrequency: frequency };
+    const update = User.findByIdAndUpdate.mock;
+    update.mockImplementation(async (id, changes, options) => {
+      assert.equal(String(id), USER_ID);
+      assert.equal(options.runValidators, true);
+      for (const [key, value] of Object.entries(body)) {
+        assert.equal(changes.$set[`emailPreferences.${key}`], value);
+        user.set(`emailPreferences.${key}`, value);
+      }
+      return user;
+    });
+    const result = await request('/email-preferences', 'PATCH', body);
+    assert.equal(result.status, 200);
+    assert.equal(update.callCount(), 1);
+    assert.deepEqual(result.body.data.preferences, emailService.normalizeEmailPreferences(user.emailPreferences));
+  });
+});
+
+for (const status of [404, 500]) {
+  test(`email preferences: update failure ${status}`, async (t) => {
+    await withServer(t, async ({ request }) => {
+      User.findByIdAndUpdate.mock.mockImplementation(async () => {
+        if (status === 500) throw new Error('Simulated preference update failure');
+        return null;
+      });
+      assert.equal((await request('/email-preferences', 'PATCH', { enabled: false })).status, status);
+    });
+  });
+}
+
+// Advance the clock between requests to isolate the route's cooldown map.
+// The offset is small enough to keep the remembered test session valid.
+for (const [index, mode] of ['success', 'delivery error', 'exception'].entries()) {
+  test(`test email: ${mode}`, async (t) => {
+    await withServer(t, async ({ request }) => {
+      const now = Date.now();
+      t.mock.method(Date, 'now', () => now + index * 120000);
+      const send = t.mock.method(emailService, 'sendTestEmail', async () => {
+        if (mode === 'exception') throw new Error('Simulated delivery failure');
+        return mode === 'delivery error' ? { error: 'Simulated failure' } : { sent: true, localInbox: true, mode: 'local' };
+      });
+      const result = await request('/email-preferences/test', 'POST', {});
+      assert.equal(result.status, mode === 'success' ? 200 : mode === 'delivery error' ? 502 : 500);
+      assert.equal(send.mock.callCount(), 1);
+      if (mode === 'success') {
+        assert.equal(result.body.data.sent, true);
+        assert.equal(result.body.data.to, CURRENT_EMAIL);
+        assert.equal((await request('/email-preferences/test', 'POST', {})).status, 429);
+        assert.equal(send.mock.callCount(), 1);
+      }
+    });
+  });
+}

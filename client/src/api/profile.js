@@ -1,17 +1,14 @@
-
 // SPRINT 4 - Personal profile API.
 // Connects the My Profile page to the MongoDB backend.
 //
 // SPRINT 5 - Account security improvements.
 // Allows authenticated users to securely change their password
 // after confirming their current password.
+//
+// SPRINT 6 - Use the shared API base address from auth.js and keep
+// every personal profile request in this one module.
 
-import { authHeaders } from './auth'
-
-const API_BASE =
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:5001'
+import { API_BASE, authHeaders } from './auth'
 
 // Send an authenticated profile request.
 // SPRINT 5 - Support additional profile security endpoints
@@ -50,6 +47,18 @@ export function saveProfile(updates) {
     method: 'PATCH',
     body: JSON.stringify(updates),
   })
+}
+
+// SPRINT 4 - Change the signed-in user's email address.
+// The server checks the current password before changing the email.
+export function changeEmail({ newEmail, currentPassword }) {
+  return profileRequest(
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ newEmail, currentPassword }),
+    },
+    '/email'
+  )
 }
 
 // Re-import the latest GitHub username and profile photo from OAuth.
