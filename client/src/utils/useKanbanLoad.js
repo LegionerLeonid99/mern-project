@@ -1,3 +1,4 @@
+// Manages cancellable data loads and retries while letting callers retain existing data.
 import { useEffect, useState } from 'react';
 
 const initialResult = { status: 'loading', data: null, message: '' };

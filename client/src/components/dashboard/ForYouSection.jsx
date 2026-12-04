@@ -91,7 +91,7 @@ export default function ForYouSection() {
       </div>
 
       <div className="mt-5 mb-[22px] flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)]">
-        <div role="tablist" aria-label="For you views" className="flex gap-7">
+        <div role="tablist" aria-label="For you views" className="flex flex-wrap gap-x-5 gap-y-2">
           {TABS.map((tab, index) => {
             const isActive = activeTab === tab.key;
             // Unread count beside the tab label; clears per row as rows are opened.

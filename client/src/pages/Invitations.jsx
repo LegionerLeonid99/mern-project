@@ -560,51 +560,52 @@ function Invitations() {
   // Private tokens stay in temporary memory only.
   const invitationTokens = useRef(new Map())
 
-  const loadReceived = useCallback((signal) => {
-    setLoadingReceived(true)
-    setReceivedError('')
-    return invitationRequest('/api/invitations/received', { signal })
-      .then((data) => {
-        if (!signal?.aborted) {
-          setReceived(Array.isArray(data) ? data : [])
-          invitationTokens.current.clear()
-        }
-      })
-      .catch((err) => {
-        if (!signal?.aborted) setReceivedError(err.message)
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoadingReceived(false)
-      })
-  }, [])
-
-  const loadSent = useCallback((signal) => {
-    setLoadingSent(true)
-    setSentError('')
-    return invitationRequest('/api/invitations/sent', { signal })
-      .then((data) => {
-        if (!signal?.aborted) {
-          setSent(Array.isArray(data) ? data : [])
-        }
-      })
-      .catch((err) => {
-        if (!signal?.aborted) setSentError(err.message)
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoadingSent(false)
-      })
-  }, [])
-
   useEffect(() => {
     const controller = new AbortController()
-    // Deferred a tick so the loaders' own setState calls do not run inside the effect body.
-    queueMicrotask(() => {
-      if (controller.signal.aborted) return
-      loadReceived(controller.signal)
-      loadSent(controller.signal)
-    })
+    const { signal } = controller
+
+    async function fetchInvitations() {
+      await Promise.resolve()
+      if (signal.aborted) return
+
+      setLoadingReceived(true)
+      setReceivedError('')
+      setLoadingSent(true)
+      setSentError('')
+
+      const receivedPromise = invitationRequest('/api/invitations/received', { signal })
+        .then((data) => {
+          if (!signal.aborted) {
+            setReceived(Array.isArray(data) ? data : [])
+            invitationTokens.current.clear()
+          }
+        })
+        .catch((err) => {
+          if (!signal.aborted) setReceivedError(err.message)
+        })
+        .finally(() => {
+          if (!signal.aborted) setLoadingReceived(false)
+        })
+
+      const sentPromise = invitationRequest('/api/invitations/sent', { signal })
+        .then((data) => {
+          if (!signal.aborted) {
+            setSent(Array.isArray(data) ? data : [])
+          }
+        })
+        .catch((err) => {
+          if (!signal.aborted) setSentError(err.message)
+        })
+        .finally(() => {
+          if (!signal.aborted) setLoadingSent(false)
+        })
+
+      await Promise.all([receivedPromise, sentPromise])
+    }
+
+    fetchInvitations()
     return () => controller.abort()
-  }, [activeTab, loadReceived, loadSent])
+  }, [activeTab])
 
   // History has its own filter params, so it refetches whenever they change.
   const loadHistory = useCallback((signal) => {

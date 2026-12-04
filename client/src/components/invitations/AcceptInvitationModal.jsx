@@ -111,7 +111,7 @@ function AcceptInvitationModal({
         aria-labelledby="accept-invitation-title"
         aria-describedby="accept-invitation-description"
         onKeyDown={handleKeyDown}
-        className="kardex-accept-invitation w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
+        className="kardex-accept-invitation max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
       >
         {/* Invitation icon */}
         <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]">

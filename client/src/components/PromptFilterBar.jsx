@@ -114,7 +114,7 @@ export default function PromptFilterBar({
             value={search}
             onChange={(event) => onSearch(event.target.value)}
             placeholder={chips.length > 0 ? 'Search or add filter…' : `Search or filter ${noun}…`}
-            className="min-h-7 min-w-36 flex-1 bg-transparent px-1 text-xs text-[var(--text-h)] placeholder:text-[var(--text)] focus:outline-none"
+            className="min-h-7 min-w-20 flex-1 bg-transparent px-1 text-xs text-[var(--text-h)] placeholder:text-[var(--text)] focus:outline-none sm:min-w-36"
           />
         </div>
 
@@ -136,7 +136,7 @@ export default function PromptFilterBar({
             <div
               role="menu"
               aria-label="Add filter"
-              className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+              className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 max-w-[calc(100vw-3rem)] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
             >
               {groups.map((group) => (
                 <div key={group.key} className="border-b border-[var(--border)] py-1 last:border-b-0">
