@@ -53,7 +53,10 @@ async function request(projectId, path = '', {
   } catch (error) {
     if (error.name === 'AbortError') throw error;
 
-    throw new Error('The server returned an unexpected response.');
+    throw new Error(
+      'The server returned an unexpected response.',
+      { cause: error }
+    );
   }
 
   if (!response.ok || !result?.ok) {

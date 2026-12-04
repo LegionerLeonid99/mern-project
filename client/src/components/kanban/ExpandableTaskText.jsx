@@ -1,3 +1,4 @@
+// Makes clipped task titles and descriptions expandable on the board.
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronIcon } from './kanbanIcons.jsx';
 

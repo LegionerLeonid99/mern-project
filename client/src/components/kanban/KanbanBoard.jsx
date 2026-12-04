@@ -1,3 +1,4 @@
+// Renders stage columns and supports moving cards by pointer or keyboard.
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronIcon, CloseIcon, PlusIcon } from './kanbanIcons.jsx';
 import TaskCard from './TaskCard.jsx';
@@ -293,7 +294,7 @@ export default function KanbanBoard({
                 >
                   <ChevronIcon size={14} className={collapsed ? '-rotate-90' : undefined} />
                 </button>
-                <h2 id={`${columnId}-heading`} className="min-w-0 !m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
+                <h2 id={`${columnId}-heading`} className="kanban-section-label min-w-0">
                   {stage.label}
                 </h2>
               </div>

@@ -1,4 +1,5 @@
-// Older published records have no inLibrary field. Only explicit false is task-local.
+// Defines how queries distinguish the current task briefing from published Library records.
+// Include older published records that predate the inLibrary field.
 const libraryRecordsOnly = { inLibrary: { $ne: false } };
 
 module.exports = { libraryRecordsOnly };

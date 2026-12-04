@@ -1,3 +1,4 @@
+// Confirms assignment changes that can take away a contributor's editing access.
 import { useId } from 'react';
 import KanbanDialog, { KanbanDialogActions, KanbanDialogLayout } from './KanbanDialog.jsx';
 

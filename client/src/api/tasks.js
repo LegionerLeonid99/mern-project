@@ -1,3 +1,4 @@
+// Connects Kanban views to task, deliverable, milestone, comment, and briefing endpoints.
 import { DELIVERABLES } from '../utils/kanban.js';
 import { API_BASE, authHeaders } from './auth.js';
 

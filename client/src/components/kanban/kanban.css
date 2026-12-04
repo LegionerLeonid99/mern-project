@@ -1,5 +1,4 @@
-/* Feature-local semantic colours; workspace surfaces come from the team shell.
-   Status accents use the same layout in light and dark themes. */
+/* Shares board and dialog styles while keeping status colours readable across workspace themes. */
 .prototype-kanban,
 .prototype-dialog {
   --kanban-green: light-dark(#1f6642, #00ed64);
@@ -288,6 +287,24 @@
   color: var(--text-h);
 }
 
+/* Keep the board typography independent of the global heading defaults. */
+.kanban-section-label,
+.kanban-section-title {
+  margin: 0;
+  font-weight: 600;
+}
+.kanban-section-label {
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.kanban-section-title {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  letter-spacing: normal;
+}
+
 /* Hairlines separate surfaces; stronger borders identify interactive controls. */
 :is(.prototype-kanban, .prototype-dialog) :is(input:not([type='checkbox']), select, textarea),
 :is(.prototype-kanban, .prototype-dialog) button:not(.kanban-primary):not([aria-pressed='true']) {
@@ -439,7 +456,7 @@
   min-width: 0;
 }
 
-/* Dark & Vice cards keep themed surface; deadline accents above apply in all themes. */
+/* Theme-specific card surfaces leave the shared deadline accents visible. */
 :root[data-theme='dark'] .prototype-kanban article,
 :root[data-theme='vice'] .prototype-kanban article {
   background: var(--kanban-card-surface);
@@ -451,7 +468,9 @@
 }
 :root[data-theme='vice'] .prototype-kanban article:hover {
   border-color: rgba(247, 102, 133, 0.55);
-  box-shadow: 0 10px 24px -6px rgba(12, 13, 27, 0.8), 0 0 18px -4px rgba(204, 70, 160, 0.25);
+  box-shadow:
+    0 10px 24px -6px rgba(12, 13, 27, 0.8),
+    0 0 18px -4px rgba(204, 70, 160, 0.25);
 }
 :root[data-theme='vice'] :is(.prototype-kanban, .prototype-dialog) .kanban-filled-button {
   border-color: var(--accent-border);
@@ -497,11 +516,15 @@
   --kanban-role-bg: rgba(255, 241, 220, 0.1);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice']) .prototype-kanban article {
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice'])
+    .prototype-kanban
+    article {
     background: var(--kanban-card-surface);
     border-color: var(--kanban-card-border);
   }
-  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice']) .prototype-kanban article:hover {
+  :root:not([data-theme='light']):not([data-theme='dark']):not([data-theme='vice'])
+    .prototype-kanban
+    article:hover {
     background: var(--kanban-card-hover);
   }
 }
