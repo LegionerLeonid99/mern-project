@@ -5,7 +5,6 @@ import {
   saveTaskPromptRecord,
 } from '../../api/tasks.js';
 import { hasRealBriefing } from '../../utils/kanban.js';
-import { notify } from '../../utils/toasts.js';
 import { formatPromptRecordDate } from './kanbanDates.js';
 import { retryButtonClass } from './kanbanViewConstants.js';
 
@@ -143,6 +142,7 @@ export default function TaskPromptRecords({
   const [deletingId, setDeletingId] = useState(null);
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (!taskId) return undefined;
@@ -170,17 +170,17 @@ export default function TaskPromptRecords({
     }
     setPending('create');
     setError('');
+    setNotice('');
     try {
       const saved = await onPublish();
       setResult((current) => ({
         ...current,
         records: [saved, ...current.records.filter(({ id: recordId }) => recordId !== saved.id)],
       }));
-      notify('Prompt record added.');
+      setNotice('Prompt record added.');
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) {
       setError(issue.message);
-      notify(issue.message, 'error');
     } finally {
       setPending('');
     }
@@ -206,6 +206,7 @@ export default function TaskPromptRecords({
     }
     setPending(`edit-${recordId}`);
     setError('');
+    setNotice('');
     try {
       const saved = await saveTaskPromptRecord(projectId, taskId, recordId, {
         ...edit,
@@ -218,11 +219,10 @@ export default function TaskPromptRecords({
       });
       setEditingId(null);
       setEdit(null);
-      notify('Prompt record updated.');
+      setNotice('Prompt record updated.');
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) {
       setError(issue.message);
-      notify(issue.message, 'error');
     } finally {
       setPending('');
     }
@@ -231,6 +231,7 @@ export default function TaskPromptRecords({
   async function remove(recordId) {
     setPending(`delete-${recordId}`);
     setError('');
+    setNotice('');
     try {
       await deleteTaskPromptRecord(projectId, taskId, recordId);
       setResult((current) => {
@@ -238,11 +239,10 @@ export default function TaskPromptRecords({
         return { ...current, records };
       });
       setDeletingId(null);
-      notify('Prompt record deleted.');
+      setNotice('Prompt record deleted.');
       window.dispatchEvent(new Event('taskschange'));
     } catch (issue) {
       setError(issue.message);
-      notify(issue.message, 'error');
     } finally {
       setPending('');
     }
@@ -267,6 +267,9 @@ export default function TaskPromptRecords({
       <h3 id={`${id}-title`} className="text-base font-semibold text-[var(--text-h)]">
         AI Context / Briefing
       </h3>
+      <p role="status" className="sr-only">
+        {notice}
+      </p>
       <label className="block" htmlFor={`${id}-briefing`}>
         Briefing {canEdit && '(required to save a record)'}
         <textarea

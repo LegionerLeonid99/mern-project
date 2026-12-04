@@ -38,7 +38,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
   const [editingId, setEditingId] = useState(null);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
   const urlRef = useRef(null);
   const editRefs = useRef({});
   const inputId = useId();
@@ -57,7 +56,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
     setEditingId(link.id);
     setUrl(link.url);
     setError('');
-    setFeedback('');
   }
 
   function cancel() {
@@ -78,7 +76,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
 
     lock.current = true;
     setPending(true);
-    setFeedback('');
 
     try {
       const updated = saveDeliverableLink(
@@ -96,7 +93,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
       setEditingId(null);
       setUrl('');
       setError('');
-      setFeedback('Link saved.');
 
       requestAnimationFrame(() =>
         editRefs.current[
@@ -125,14 +121,12 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
     lock.current = true;
     setPending(true);
     setError('');
-    setFeedback('');
 
     try {
       await onSave(removeDeliverableLink(group, link.id));
 
       setEditingId(null);
       setUrl('');
-      setFeedback('Link cleared.');
 
       requestAnimationFrame(() => urlRef.current?.focus());
     } catch (issue) {
@@ -222,7 +216,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
 
                 setUrl(event.target.value);
                 setError('');
-                setFeedback('');
               }}
               aria-invalid={!!error}
               aria-describedby={error ? `${inputId}-error` : undefined}
@@ -281,30 +274,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
           </button>
         </div>
       )}
-
-      <div role="status" aria-live="polite">
-        {feedback && (
-          <div className="mt-2 flex items-center gap-2">
-            <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text)]">{feedback}</p>
-
-            <button
-              type="button"
-              aria-label={`Dismiss ${group.label} message`}
-              title="Dismiss message"
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text)] hover:text-[var(--accent)]"
-              onClick={() => {
-                setFeedback('');
-
-                requestAnimationFrame(() =>
-                  (urlRef.current || Object.values(editRefs.current).find(Boolean))?.focus(),
-                );
-              }}
-            >
-              <ActionIcon kind="cancel" />
-            </button>
-          </div>
-        )}
-      </div>
     </section>
   );
 }

@@ -481,10 +481,6 @@ function ProjectKanban({
 
         const savedMessage = previous ? 'Task saved.' : 'Task created.';
 
-        setFeedback({
-          taskId: task.id,
-          message: savedMessage,
-        });
         notify(savedMessage);
 
         setEditing(null);
@@ -511,7 +507,6 @@ function ProjectKanban({
         error: true,
         message: 'You do not have permission to move this task.',
       });
-      notify('You do not have permission to move this task.', 'error');
 
       return;
     }
@@ -526,10 +521,7 @@ function ProjectKanban({
           }));
 
           const movedMessage = `Moved to ${stageLabel(task.status) || task.status}.`;
-          setFeedback({
-            taskId: id,
-            message: movedMessage,
-          });
+          setFeedback(null);
           notify(movedMessage);
 
           window.dispatchEvent(new Event('taskschange'));
@@ -550,7 +542,6 @@ function ProjectKanban({
           error: true,
           message: moveFailure,
         });
-        notify(moveFailure, 'error');
       }
     }
   }
@@ -563,10 +554,6 @@ function ProjectKanban({
         error: true,
         message: 'Only the current assignee or a project manager or owner can reassign this task.',
       });
-      notify(
-        'Only the current assignee or a project manager or owner can reassign this task.',
-        'error',
-      );
       return;
     }
     try {
@@ -579,7 +566,7 @@ function ProjectKanban({
             ...current,
             tasks: current.tasks.map((item) => (item.id === id ? task : item)),
           }));
-          setFeedback({ taskId: id, message: 'Assignee updated.' });
+          setFeedback(null);
           notify('Assignee updated.');
           window.dispatchEvent(new Event('taskschange'));
           if (hadFocus) {
@@ -593,7 +580,6 @@ function ProjectKanban({
       );
     } catch (error) {
       if (active.current) setFeedback({ taskId: id, error: true, message: error.message });
-      notify(error.message, 'error');
     }
   }
 
@@ -633,7 +619,7 @@ function ProjectKanban({
       tasks: current.tasks.filter((task) => task.id !== id),
     }));
     setEditing(null);
-    setFeedback({ taskId: null, message });
+    setFeedback(null);
     notify(message);
     window.dispatchEvent(new Event('taskschange'));
   }
@@ -651,10 +637,7 @@ function ProjectKanban({
         }));
         notify('Deliverable links saved.');
       },
-    ).catch((error) => {
-      notify(error.message, 'error');
-      throw error;
-    });
+    );
   }
 
   function edit(task) {

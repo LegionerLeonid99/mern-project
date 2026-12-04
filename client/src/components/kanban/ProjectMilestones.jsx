@@ -470,7 +470,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
   const load = useCallback((signal) => api.loadMilestones(projectId, signal), [projectId]);
   const { data, status, message, updateData, refresh, retry } = useKanbanLoad(load, tasks);
   const [editing, setEditing] = useState(null);
-  const [notice, setNotice] = useState('');
   const [review, setReview] = useState(null);
   const [expandedTasks, setExpandedTasks] = useState(() => new Set());
   const taskListId = useId();
@@ -500,7 +499,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
           : id
             ? 'Milestone updated.'
             : 'Milestone created.';
-    setNotice(milestoneNotice);
     notify(milestoneNotice);
   }
 
@@ -511,7 +509,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
       items: current.items.filter((item) => item._id !== id),
     }));
     refresh();
-    setNotice('Milestone deleted.');
     notify('Milestone deleted.');
   }
 
@@ -545,10 +542,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
         {canEdit && (
           <button
             type="button"
-            onClick={() => {
-              setNotice('');
-              setEditing({ milestone: null });
-            }}
+            onClick={() => setEditing({ milestone: null })}
             disabled={status !== 'success'}
             aria-label="Add milestone"
             title="Add milestone"
@@ -572,9 +566,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
           </p>
         </div>
       )}
-      <p role="status" className="sr-only">
-        {notice}
-      </p>
       {status === 'loading' && (
         <p role="status" className="text-sm">
           Loading milestones…
@@ -909,7 +900,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                               className="min-h-6 rounded-sm px-1 hover:text-[var(--text-h)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                               onClick={(event) => {
                                 if (!canReview) return;
-                                setNotice('');
                                 setReview({
                                   milestone,
                                   reopen: achieved,

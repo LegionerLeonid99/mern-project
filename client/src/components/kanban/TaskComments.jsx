@@ -5,7 +5,6 @@ import useKanbanLoad from '../../utils/useKanbanLoad.js';
 import useKanbanSave from '../../utils/useKanbanSave.js';
 import { readableDate } from './kanbanDates.js';
 import { retryButtonClass, taskButtonClass } from './kanbanViewConstants.js';
-import { notify } from '../../utils/toasts.js';
 
 const EMPTY_COMMENT = { text: '', mentions: [] };
 
@@ -122,7 +121,6 @@ function TaskComments({ projectId, taskId }) {
       const result = await operation();
       apply(result);
       setNotice(message);
-      if (message) notify(message);
     });
   }
 
