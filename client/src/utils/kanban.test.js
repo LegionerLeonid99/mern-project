@@ -1,13 +1,128 @@
+// Tests Kanban rules and utility functions without mounting the application.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deadlineState } from './deadline.js';
-import { filterTasks } from './taskFilters.js';
+import projectPermissions from '../../../server/middleware/projectPermissions.js';
+import { dateParts, deadlineState, getDeadline } from './deadline.js';
+import { filterTasks, hasTaskFilters } from './taskFilters.js';
 import {
+  EMPTY_FILTERS,
+  canReassignTask,
   canonicalAssigneeEmail,
   findMemberByAssignee,
+  isWebUrl,
+  localDate,
   memberEmail,
+  removeDeliverableLink,
+  saveDeliverableLink,
   taskContextMarkdown,
 } from './kanban.js';
+
+const viewer = { userId: 'viewer-id', email: 'viewer@example.com' };
+const otherAssignee = 'other@example.com';
+const isOwnTask = ({ assigneeUserId }) =>
+  canonicalAssigneeEmail(assigneeUserId, [viewer]) === viewer.email;
+
+for (const [role, rule, assigneeUserId, allowed] of [
+  ['Owner', 'can reassign another member’s task', otherAssignee, true],
+  ['Project Manager', 'can reassign another member’s task', otherAssignee, true],
+  ['Junior Developer', 'can reassign their own task stored by email', 'VIEWER@example.com', true],
+  ['Junior Developer', 'can reassign their own task stored by legacy user ID', viewer.userId, true],
+  ['Junior Developer', 'can reassign an unassigned task', null, true],
+  ['Junior Developer', 'cannot reassign another member’s task', otherAssignee, false],
+  ['Observer', 'cannot reassign their own task', viewer.email, false],
+  ['Observer', 'cannot reassign an unassigned task', null, false],
+]) {
+  test(`${role} ${rule}`, () => {
+    const permissions = projectPermissions.getPermissions(role);
+    assert.equal(canReassignTask(permissions, { assigneeUserId }, isOwnTask), allowed);
+  });
+}
+
+test('reassignment is denied when permissions are missing', () => {
+  assert.equal(canReassignTask(null, { assigneeUserId: viewer.email }, isOwnTask), false);
+});
+
+for (const [description, url, valid] of [
+  ['an HTTP URL', 'http://example.com/demo', true],
+  ['an HTTPS URL', 'https://example.com/demo', true],
+  ['a relative path', '/demo', false],
+  ['a bare hostname', 'example.com', false],
+  ['a non-web protocol', 'ftp://example.com/demo', false],
+  ['a URL without a hostname', 'https://', false],
+]) {
+  test(`URL validation ${valid ? 'accepts' : 'rejects'} ${description}`, () => {
+    assert.equal(isWebUrl(url), valid);
+  });
+}
+
+const demoLink = { id: 'demo-1', url: 'https://example.com/demo-1' };
+const secondLink = { id: 'demo-2', url: 'https://example.com/demo-2' };
+const deliverable = { projectId: 'project-1', type: 'demo', links: [demoLink, secondLink] };
+
+test('adding a deliverable link appends it with a trimmed URL and a fallback title', () => {
+  const url = 'https://example.com/demo-3';
+  const updated = saveDeliverableLink(deliverable, { url: `  ${url}  `, title: ' ' }, 'demo-3');
+  assert.deepEqual(updated.links, [
+    demoLink,
+    secondLink,
+    { id: 'demo-3', projectId: 'project-1', type: 'demo', title: url, url },
+  ]);
+  assert.equal(deliverable.links.length, 2);
+});
+
+test('editing a deliverable link preserves its ID, position, and sibling link', () => {
+  const url = 'https://example.com/revised-demo';
+  const updated = saveDeliverableLink(
+    deliverable,
+    { id: demoLink.id, url, title: ' Demo ' },
+    'unused',
+  );
+  assert.deepEqual(updated.links, [
+    { id: demoLink.id, projectId: 'project-1', type: 'demo', title: 'Demo', url },
+    secondLink,
+  ]);
+  assert.equal(deliverable.links[0].url, 'https://example.com/demo-1');
+});
+
+test('saving a deliverable link rejects an incomplete URL', () => {
+  assert.throws(
+    () => saveDeliverableLink(deliverable, { url: 'example.com' }, 'demo-3'),
+    /Enter a complete http:\/\/ or https:\/\/ URL/,
+  );
+});
+
+test('removing a deliverable link removes only the matching ID', () => {
+  const updated = removeDeliverableLink(deliverable, demoLink.id);
+  assert.deepEqual(updated.links, [secondLink]);
+  assert.equal(deliverable.links.length, 2);
+});
+
+test('default and omitted filter fields are inactive', () => {
+  assert.equal(hasTaskFilters(EMPTY_FILTERS), false);
+  assert.equal(hasTaskFilters({ project: null }), false);
+});
+
+test('filtering for unassigned tasks counts as an active filter', () => {
+  assert.equal(hasTaskFilters({ assignee: '' }), true);
+});
+
+test('a selected project counts as an active filter', () => {
+  assert.equal(hasTaskFilters({ project: 'project-1' }), true);
+});
+
+test('date keys round-trip the local calendar day', () => {
+  const parts = dateParts('2028-02-29');
+  assert.deepEqual([parts.year, parts.month, parts.day], [2028, 2, 29]);
+  assert.equal(localDate(parts.date), '2028-02-29');
+});
+
+test('date keys reject a leap day in a non-leap year', () => {
+  assert.equal(dateParts('2027-02-29'), null);
+});
+
+test('deadline labels provide a fallback for an invalid due date', () => {
+  assert.equal(getDeadline({ dueDate: '2027-02-29' }).label, 'No due date');
+});
 
 test('assignee helpers use lowercase email and resolve legacy userId without matching names', () => {
   const members = [{ userId: 'user-1', email: 'MEMBER@Example.com', name: 'Same Name' }];

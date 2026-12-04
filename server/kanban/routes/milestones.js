@@ -4,7 +4,6 @@ const { milestoneFields } = require('../validation');
 const { canPerform, canonicalAssignee, forbidden } = require('../routeHelpers');
 
 function registerMilestones(router, { Task, Milestone }) {
-  // Milestones CRUD (protected by project membership and RBAC).
   function milestoneReviewers(project) {
     return project.members
       .filter((member) => member.email?.trim() && hasPermission(member.role, 'create_tasks'))
@@ -25,6 +24,7 @@ function registerMilestones(router, { Task, Milestone }) {
   }
 
   function milestoneReview(req, milestone, reviewers) {
+    // A required review cannot be completed if its reviewer loses eligibility.
     const actor = req.currentMember.email?.trim().toLowerCase();
     const reviewer = reviewers.find(({ id }) => id === milestone.reviewerId) ?? null;
     const allowed = Boolean(

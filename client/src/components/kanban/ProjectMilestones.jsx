@@ -470,7 +470,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
   const load = useCallback((signal) => api.loadMilestones(projectId, signal), [projectId]);
   const { data, status, message, updateData, refresh, retry } = useKanbanLoad(load, tasks);
   const [editing, setEditing] = useState(null);
-  const [notice, setNotice] = useState('');
   const [review, setReview] = useState(null);
   const [expandedTasks, setExpandedTasks] = useState(() => new Set());
   const taskListId = useId();
@@ -500,7 +499,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
           : id
             ? 'Milestone updated.'
             : 'Milestone created.';
-    setNotice(milestoneNotice);
     notify(milestoneNotice);
   }
 
@@ -511,7 +509,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
       items: current.items.filter((item) => item._id !== id),
     }));
     refresh();
-    setNotice('Milestone deleted.');
     notify('Milestone deleted.');
   }
 
@@ -535,7 +532,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
         className={`${items.length > 0 ? 'mb-1.5' : 'mb-4'} flex items-center justify-between gap-3`}
       >
         <div>
-          <h2 className="!m-0 !text-base !font-semibold !tracking-normal">Milestones</h2>
+          <h2 className="kanban-section-title">Milestones</h2>
           {status === 'success' && (
             <p className="text-sm tabular-nums text-[var(--text)]">
               {achievedCount} of {items.length} milestones achieved
@@ -545,10 +542,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
         {canEdit && (
           <button
             type="button"
-            onClick={() => {
-              setNotice('');
-              setEditing({ milestone: null });
-            }}
+            onClick={() => setEditing({ milestone: null })}
             disabled={status !== 'success'}
             aria-label="Add milestone"
             title="Add milestone"
@@ -572,9 +566,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
           </p>
         </div>
       )}
-      <p role="status" className="sr-only">
-        {notice}
-      </p>
       {status === 'loading' && (
         <p role="status" className="text-sm">
           Loading milestones…
@@ -626,6 +617,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
               const canReview = achieved ? milestone.canWithdraw : milestone.canConfirm;
               const missingReviewer = requiresReview && !effectiveReviewer;
               const noTasks = linkedTasks.length === 0;
+              // Show readiness to everyone so it stays distinct from permission to confirm.
               const readyForReview =
                 !achieved && !noTasks && !missingTaskCount && done === linkedTasks.length;
               const overdue = !achieved && target && milestoneDayDifference(target.date, now) < 0;
@@ -909,7 +901,6 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
                               className="min-h-6 rounded-sm px-1 hover:text-[var(--text-h)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                               onClick={(event) => {
                                 if (!canReview) return;
-                                setNotice('');
                                 setReview({
                                   milestone,
                                   reopen: achieved,
