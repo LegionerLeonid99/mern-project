@@ -52,7 +52,7 @@ async function notifyCommentMentions(req, comment) {
 }
 
 function registerComments(router, { Project, Task, TaskComment }) {
-  // Task comments — scoped to authenticated members of the project (returns 404 to outsiders).
+  // Use the same 404 for missing and inaccessible projects so outsiders cannot probe task history.
   async function loadCommentScope(req, res, next) {
     const { projectId, taskId } = req.params;
     if (!mongoose.isObjectIdOrHexString(projectId)) {

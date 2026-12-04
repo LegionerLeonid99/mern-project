@@ -1,3 +1,4 @@
+// Tests Kanban validation and HTTP contracts using in-memory model doubles.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
@@ -126,7 +127,6 @@ test('deliverable URL validation permits web links and rejects executable URLs',
   ]);
 });
 
-// HTTP contract tests with in-memory model doubles: no real team data is read or changed.
 function models() {
   let sequence = 0;
   const groups = [];
