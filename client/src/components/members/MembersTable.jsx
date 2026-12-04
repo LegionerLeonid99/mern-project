@@ -1,4 +1,3 @@
-
 // client/src/components/members/MembersTable.jsx
 // SPRINT 3 - Display project members.
 //
@@ -172,7 +171,7 @@ function MembersTable({
     // Close the dropdown when the page position changes.
     function handlePositionChange(event) {
       // Allow scrolling inside the dropdown on short screens.
-      if (menuRef.current?.contains(event.target)) return
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return
       setOpenMenu(null)
     }
 

@@ -80,7 +80,10 @@ function TaskStatusFilter({ value, onChange, disabled }) {
       }
     }
     const scroll = (event) => {
-      if (!panel.current?.contains(event.target)) close()
+      if (
+        !(event.target instanceof Node) ||
+        !panel.current?.contains(event.target)
+      ) close()
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', keyboard)
@@ -102,7 +105,7 @@ function TaskStatusFilter({ value, onChange, disabled }) {
         aria-labelledby="member-task-status-label member-task-status-value"
         onClick={toggle}>
         <span id="member-task-status-value">{value}</span>
-        <span aria-hidden="true">{position ? '⌃' : '⌄'}</span>
+        <span aria-hidden="true">{position ? 'âŒƒ' : 'âŒ„'}</span>
       </button>
       {position && !disabled && createPortal(
         <div ref={panel} className="member-profile-filter-options" style={position}
@@ -137,7 +140,7 @@ function statusLabel(status) {
 }
 
 /**
- * MemberProfile — renders the member detail view for a single project member.
+ * MemberProfile â€” renders the member detail view for a single project member.
  *
  * @param {Object} props - Component props passed from Members.jsx
  * @param {Object} props.member - Selected member from GET /api/projects/:projectId/members
@@ -160,7 +163,7 @@ function MemberProfile({
   tasksLoading = false,
   onOpenTask,
 }) {
-  // Status filter state — controls which assigned tasks are shown
+  // Status filter state â€” controls which assigned tasks are shown
   // Default 'All tasks' shows every task; other options match Kanban board columns
   const [statusFilter, setStatusFilter] = useState('All tasks')
 
@@ -195,7 +198,7 @@ function MemberProfile({
 
     const taskStatus = getStatus(task)
 
-    // Complete Members backend and Member Profile integration — added by Aiysha Asif, 2026-11-19
+    // Complete Members backend and Member Profile integration â€” added by Aiysha Asif, 2026-11-19
     if (statusFilter === 'To Do') {
       return ['todo', 'to do'].includes(taskStatus)
     }
@@ -242,7 +245,7 @@ function MemberProfile({
     })
   }
 
-  // Membership dates — prefer direct fields, fall back to formatted alternatives
+  // Membership dates â€” prefer direct fields, fall back to formatted alternatives
   // joined: ISO string from member.joinedAt; lastActivity: from member.lastActivityAt or member.activity
   const joinedDate =
     member.joined || formatDate(member.joinedAt)
@@ -259,7 +262,7 @@ function MemberProfile({
       <div className="member-profile-container">
 
         {/* ---- Section: Breadcrumb ---- */}
-        {/* Home / Projects / <ProjectName> / Members / <member name> — same
+        {/* Home / Projects / <ProjectName> / Members / <member name> â€” same
             5-level trail every other project-scoped page follows, one level
             deeper than the plain Members page itself since this view is
             scoped to one member within it. */}
@@ -295,7 +298,7 @@ function MemberProfile({
             /
           </span>
 
-          {/* Back button to Members page — uses button for keyboard accessibility */}
+          {/* Back button to Members page â€” uses button for keyboard accessibility */}
           <button
             type="button"
             className="member-profile-breadcrumb-link"
@@ -311,7 +314,7 @@ function MemberProfile({
             /
           </span>
 
-          {/* Current page indicator — aria-current="page" for screen readers */}
+          {/* Current page indicator â€” aria-current="page" for screen readers */}
           <span
             className="member-profile-breadcrumb-current"
             aria-current="page"
@@ -324,7 +327,7 @@ function MemberProfile({
         <section className="member-profile-info">
           <div className="member-profile-identity">
 
-            {/* Member avatar — decorative, with initials as a fallback */}
+            {/* Member avatar â€” decorative, with initials as a fallback */}
 
             {/* SPRINT 4 - Display the member's saved account
                 profile picture using the shared UserAvatar component.
@@ -341,7 +344,7 @@ function MemberProfile({
               className="member-profile-avatar"
             />
 
-            {/* Member details — name, role badge, username, email */}
+            {/* Member details â€” name, role badge, username, email */}
             <div className="member-profile-main-details">
               <h1 className="member-profile-name">
                 {member.name}
@@ -359,7 +362,7 @@ function MemberProfile({
                 )}
               </div>
 
-              {/* Email with envelope icon — icon is decorative (aria-hidden) */}
+              {/* Email with envelope icon â€” icon is decorative (aria-hidden) */}
               <div className="member-profile-email">
                 <svg
                   width="17"
@@ -385,7 +388,7 @@ function MemberProfile({
             </div>
           </div>
 
-          {/* Membership metadata — joined date and last activity */}
+          {/* Membership metadata â€” joined date and last activity */}
           <div className="member-profile-meta">
             <p>
               <span>Joined:</span>{' '}
@@ -416,7 +419,7 @@ function MemberProfile({
               </p>
             </div>
 
-            {/* Task status filter — matches Kanban board columns */}
+            {/* Task status filter â€” matches Kanban board columns */}
             <TaskStatusFilter
               value={statusFilter}
               onChange={setStatusFilter}
