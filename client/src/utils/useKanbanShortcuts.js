@@ -1,3 +1,4 @@
+// Connects board shortcuts to the current view, filters, and visible controls.
 import { useEffect, useRef } from 'react';
 import { EMPTY_FILTERS } from './kanban.js';
 import {
@@ -16,6 +17,7 @@ function visibleTarget(...targets) {
   );
 }
 
+// The shell can request a new task before the destination board has loaded.
 export function consumePendingNewTaskShortcut() {
   if (sessionStorage.getItem('kanban_pending_new_task') !== '1') return false;
   sessionStorage.removeItem('kanban_pending_new_task');
@@ -53,7 +55,7 @@ export default function useKanbanShortcuts({
 
   useEffect(() => {
     const onNewTaskShortcut = (event) => {
-      // Mark handled so App.jsx does not navigate away when ProjectBoard is mounted inline under #projects.
+      // Cancel the shell navigation so it cannot replace an inline board.
       event.preventDefault();
       if (!boardReady || lock.current) return;
       if (!canCreateTasks) {

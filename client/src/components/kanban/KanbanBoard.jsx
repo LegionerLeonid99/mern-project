@@ -1,3 +1,4 @@
+// Renders stage columns and supports moving cards by pointer or keyboard.
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronIcon, CloseIcon, PlusIcon } from './kanbanIcons.jsx';
 import TaskCard from './TaskCard.jsx';

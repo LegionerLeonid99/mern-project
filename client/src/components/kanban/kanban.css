@@ -1,5 +1,4 @@
-/* Feature-local semantic colours; workspace surfaces come from the team shell.
-   Status accents use the same layout in light and dark themes. */
+/* Shares board and dialog styles while keeping status colours readable across workspace themes. */
 .prototype-kanban,
 .prototype-dialog {
   --kanban-green: light-dark(#1f6642, #00ed64);
@@ -288,6 +287,7 @@
   color: var(--text-h);
 }
 
+/* Keep the board typography independent of the global heading defaults. */
 .kanban-section-label,
 .kanban-section-title {
   margin: 0;
@@ -456,7 +456,7 @@
   min-width: 0;
 }
 
-/* Dark & Vice cards keep themed surface; deadline accents above apply in all themes. */
+/* Theme-specific card surfaces leave the shared deadline accents visible. */
 :root[data-theme='dark'] .prototype-kanban article,
 :root[data-theme='vice'] .prototype-kanban article {
   background: var(--kanban-card-surface);

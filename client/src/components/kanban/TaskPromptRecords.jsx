@@ -1,3 +1,4 @@
+// Shows the current task briefing and manages published Prompt Library history.
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   deleteTaskPromptRecord,
@@ -142,6 +143,7 @@ export default function TaskPromptRecords({
   const [deletingId, setDeletingId] = useState(null);
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
+  // The history list shows changes visually. Announce the result inside the open dialog.
   const [notice, setNotice] = useState('');
 
   useEffect(() => {

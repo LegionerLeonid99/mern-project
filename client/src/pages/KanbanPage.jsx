@@ -1,3 +1,4 @@
+// Coordinates the selected project's board, calendar, milestones, and task updates.
 import '../components/kanban/kanban.css';
 import { CloseIcon } from '../components/kanban/kanbanIcons.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -108,7 +109,7 @@ function ProjectKanban({
   const reassignmentDecision = useRef(null);
   const [now, setNow] = useState(() => new Date());
 
-  // Store new assignments as email and match legacy assignments by user ID.
+  // Email is the shared assignment identity. Older tasks may still store a member's user ID.
   const session = getSession();
 
   const currentUserId = String(session?.user?.id || session?.user?._id || '');
@@ -176,8 +177,7 @@ function ProjectKanban({
     return Boolean(task && (canDeleteTasks || (canDeleteOwnTasks && isOwnTask(task))));
   }
 
-  // Moving a task changes its status, so content-edit
-  // permission is required.
+  // Apply the same content permissions to stage moves and task dialog edits.
   function canMoveTask(task) {
     return canEditTask(task);
   }
@@ -259,7 +259,7 @@ function ProjectKanban({
         setLoadError('');
 
         try {
-          // Dashboard widgets link straight to a specific task via sessionStorage.
+          // Resolve task links after loading so the dialog opens on the correct project.
           const pendingTaskId = sessionStorage.getItem('kanban_pending_open_task');
           if (pendingTaskId) {
             sessionStorage.removeItem('kanban_pending_open_task');
@@ -278,7 +278,7 @@ function ProjectKanban({
             setEditing({ task: null, status: 'todo' });
           }
         } catch {
-          // Ignore storage errors.
+          // The board can still load when the browser blocks storage.
         }
       })
       .catch((error) => {
@@ -293,6 +293,7 @@ function ProjectKanban({
     };
   }, [projectId, attempt, projectName, canCreateTasks]);
 
+  // Serialize writes so overlapping board actions cannot overwrite one another's state.
   async function mutate(operation, confirm) {
     if (lock.current) {
       throw new Error('Please wait for the current save to finish.');

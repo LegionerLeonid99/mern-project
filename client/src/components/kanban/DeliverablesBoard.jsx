@@ -1,3 +1,4 @@
+// Groups final deliverable links and provides inline editing for each group.
 import { useEffect, useId, useRef, useState } from 'react';
 import { CheckIcon, ChevronIcon, CloseIcon } from './kanbanIcons.jsx';
 import { saveDeliverableLink, removeDeliverableLink } from '../../utils/kanban.js';
@@ -71,7 +72,7 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
   async function save(event) {
     event.preventDefault();
 
-    // Check permissions again on form submission, including keyboard submission.
+    // A keyboard submit can reach the form without clicking its Save button.
     if (!canEdit || lock.current || busy) return;
 
     lock.current = true;

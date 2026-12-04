@@ -617,6 +617,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
               const canReview = achieved ? milestone.canWithdraw : milestone.canConfirm;
               const missingReviewer = requiresReview && !effectiveReviewer;
               const noTasks = linkedTasks.length === 0;
+              // Show readiness to everyone so it stays distinct from permission to confirm.
               const readyForReview =
                 !achieved && !noTasks && !missingTaskCount && done === linkedTasks.length;
               const overdue = !achieved && target && milestoneDayDifference(target.date, now) < 0;

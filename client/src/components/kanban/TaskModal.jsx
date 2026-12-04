@@ -1,3 +1,4 @@
+// Handles task editing, assignment, briefing publication, and destructive confirmations.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { TaskType } from './TaskCard.jsx';
 import KanbanDialog, {
@@ -119,6 +120,7 @@ export default function TaskModal({
   const dialogRef = useRef(null);
   const formId = useId();
   const [prefs] = usePreferences();
+  // Prevent repeated submits while saving or waiting for reassignment confirmation.
   const submitting = useRef(false);
   const publishOnSubmit = useRef(false);
   const briefingRef = useRef(null);
@@ -309,6 +311,7 @@ export default function TaskModal({
       }
     }
 
+    // An explicit publish action creates a Library record. A regular save keeps the card briefing.
     const publish = !action && canPublishOnCreate && publishOnSubmit.current;
     if (publish && !hasRealBriefing(briefing.briefing)) {
       setBriefingInvalid(true);
@@ -389,6 +392,7 @@ export default function TaskModal({
       if (!action && canEditContent && issue.message === taskTitleValidationMessage) {
         showTitleError(issue.message);
       } else {
+        // Keep the failure visible inside the modal while the user corrects or retries the action.
         setSaveError(issue.message);
       }
       if (Object.keys(milestoneSelections).length) setMilestoneAttempt((value) => value + 1);

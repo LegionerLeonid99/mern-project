@@ -66,6 +66,7 @@ function TaskComments({ projectId, taskId }) {
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const { busy, error, setError, run } = useKanbanSave();
+  // Announce success inside the modal, where the updated thread is already visible.
   const [notice, setNotice] = useState('');
   const inlineAction = 'kanban-record-action';
 
@@ -145,8 +146,7 @@ function TaskComments({ projectId, taskId }) {
             : [...current.comments, saved],
         }));
         resetEditor();
-        // Lets ForYouSection's "Mentions" tab pick up a new/changed
-        // @-mention without waiting for its next scheduled refresh.
+        // Notify the dashboard mentions view as soon as the comment is saved.
         window.dispatchEvent(new Event('commentschange'));
       },
       editing ? 'Comment updated.' : 'Comment posted.',

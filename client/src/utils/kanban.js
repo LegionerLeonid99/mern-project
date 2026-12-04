@@ -1,8 +1,10 @@
+// Defines board rules and helpers for assignment, deliverables, briefings, and task exports.
 import { initialsFor as baseInitialsFor } from './assignees.js';
 
 // Keep this in sync with task title validation in server/kanban/validation.js.
 export const TASK_TITLE_MAX_LENGTH = 200;
 
+// Contributors can reassign their own or unassigned tasks using the permissions from the API.
 export function canReassignTask(permissions, task, isOwnTask) {
   return (
     Array.isArray(permissions) &&

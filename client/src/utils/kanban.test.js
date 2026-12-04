@@ -1,3 +1,4 @@
+// Tests Kanban rules and utility functions without mounting the application.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import projectPermissions from '../../../server/middleware/projectPermissions.js';

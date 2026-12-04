@@ -16,6 +16,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 */
+// Renders a board task with its deadline, assignee, and available actions.
 import { useEffect, useId, useRef, useState } from 'react';
 import { CheckIcon, ChevronIcon } from './kanbanIcons.jsx';
 import ExpandableTaskText from './ExpandableTaskText.jsx';

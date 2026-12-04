@@ -26,6 +26,7 @@ export function formatPromptRecordDate(value) {
 export function readableDate(value) {
   if (!value) return 'Not available';
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  // Parse a date key as a local day so western time zones do not show the previous date.
   const date = new Date(dateOnly ? `${value}T00:00:00` : value);
   if (Number.isNaN(date.getTime())) return 'Not available';
 

@@ -1,3 +1,4 @@
+// Tests calendar labels and date fallbacks without relying on the system locale.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

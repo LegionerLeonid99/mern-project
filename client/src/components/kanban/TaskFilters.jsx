@@ -1,3 +1,4 @@
+// Provides shared task filters for narrow and wide containers.
 import { useId, useState } from 'react';
 import { ChevronIcon } from './kanbanIcons.jsx';
 import { EMPTY_FILTERS, TASK_PRIORITIES, memberEmail } from '../../utils/kanban.js';

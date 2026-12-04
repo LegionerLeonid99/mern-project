@@ -1,3 +1,4 @@
+// Manages native modal dialogs and restores focus when they close.
 import { useEffect, useRef } from 'react';
 
 export default function useDialog() {
@@ -12,6 +13,7 @@ export default function useDialog() {
     return () => {
       if (dialog.open) dialog.close();
       document.body.style.overflow = overflow;
+      // A saved or deleted record may remove the trigger while this dialog is open.
       if (previous?.isConnected) previous.focus();
       else {
         const parent = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
