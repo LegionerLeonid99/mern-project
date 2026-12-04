@@ -310,7 +310,7 @@ export default function ForYouSection() {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, margin: '20px 0 22px', borderBottom: `1px solid ${DASHBOARD_COLORS.border}` }}>
-        <div style={{ display: 'flex', gap: 28 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px' }}>
           {TABS.map((tab) => {
             const isActive = activeTab === tab.key;
             return (

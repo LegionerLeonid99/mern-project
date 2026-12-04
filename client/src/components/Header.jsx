@@ -695,7 +695,7 @@ function Header({ page, currentUserRole }) {
 
     return (
         <>
-        <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
+        <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-2.5 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:gap-x-4 sm:px-6 md:px-8">
             {/* Hamburger trigger for the mobile sidebar drawer (Menu.jsx).
                 Only shown below lg; at lg+ the persistent rail is visible. */}
             <button
@@ -745,7 +745,7 @@ function Header({ page, currentUserRole }) {
                 </p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-4">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-4">
                 {/* Workspace search (lg+). Below lg the same search is reachable via
                     the icon toggle beside it, revealing a full-width row under the header. */}
                 <div className="hidden lg:block">
@@ -799,7 +799,7 @@ function Header({ page, currentUserRole }) {
                     </svg>
                 </button>
 
-                <div className="flex shrink-0 items-baseline gap-2">
+                <div className="hidden shrink-0 items-baseline gap-2 sm:flex">
                     <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--text)]">
                         Today
                     </span>
@@ -858,7 +858,7 @@ function Header({ page, currentUserRole }) {
                         <div
                             role="dialog"
                             aria-label="Account menu"
-                            className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
+                            className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
                         >
                             {/* Top Identity Block */}
                             <div className="border-b border-[var(--border)] px-4 py-3.5">

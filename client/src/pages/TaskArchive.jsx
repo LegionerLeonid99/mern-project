@@ -107,7 +107,7 @@ function ArchivePage({ projectId, fallbackName }) {
   const statusLabel = (status) => STAGES.find((stage) => stage.id === status)?.label || status;
 
   return (
-    <div className="projects-page mx-auto w-full max-w-6xl px-8 py-8">
+    <div className="projects-page mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
       <Breadcrumb
         trail={[
           { label: 'Home', onClick: goTo('#home') },
@@ -163,7 +163,7 @@ function ArchivePage({ projectId, fallbackName }) {
       <ul aria-label="Archived tasks" className="m-0 mt-6 list-none p-0">
         {visible.map((task) => (
           <li key={task.taskId} className="border-b border-[var(--border)] py-5 first:pt-0 last:border-b-0 last:pb-0">
-            <div className="flex items-center justify-between gap-4 border-b border-[var(--border-strong)] pb-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-strong)] pb-2 sm:gap-4 sm:pb-1">
               <span className="break-words text-base text-[var(--text-h)]">{task.title}</span>
               <button
                 type="button"

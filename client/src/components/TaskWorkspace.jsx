@@ -836,8 +836,8 @@ function TaskWorkspace({
                 )}
 
                 {/* Status Tabs + Overflow ⋮ Menu */}
-                <div className="flex items-center justify-between gap-4 border-b border-[var(--border)]">
-                    <div role="tablist" aria-label="Work item status" className="flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] sm:gap-4">
+                    <div role="tablist" aria-label="Work item status" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
                         {tabs.map((tab, index) => {
                             const selected = activeTab === tab.id;
                             return (
@@ -851,7 +851,7 @@ function TaskWorkspace({
                                     tabIndex={selected ? 0 : -1}
                                     onClick={() => setActiveTab(tab.id)}
                                     onKeyDown={(e) => handleTabKeyDown(e, index)}
-                                    className={`-mb-px inline-flex min-h-10 items-center gap-2 border-b-2 px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                    className={`-mb-px inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
                                         selected
                                             ? "border-[var(--text-h)] font-semibold text-[var(--text-h)]"
                                             : "border-transparent font-medium text-[var(--text)] hover:text-[var(--text-h)]"
@@ -1002,7 +1002,7 @@ function TaskWorkspace({
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     placeholder={tokens.length > 0 ? "Search or add filter…" : "Search or filter work items…"}
-                                    className="min-h-7 min-w-36 flex-1 bg-transparent px-1 text-xs text-[var(--text-h)] placeholder:text-[var(--text)] focus:outline-none"
+                                    className="min-h-7 min-w-20 flex-1 bg-transparent px-1 text-xs text-[var(--text-h)] placeholder:text-[var(--text)] focus:outline-none sm:min-w-36"
                                 />
                             </div>
 
@@ -1025,7 +1025,7 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Add filter token"
-                                        className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="absolute top-full right-0 z-20 mt-1.5 max-h-72 w-60 max-w-[calc(100vw-3rem)] overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         {["Assignee", "Project", "Priority", "Due"].map((group) => (
                                             <div key={group} className="border-b border-[var(--border)] py-1 last:border-b-0">
@@ -1098,7 +1098,7 @@ function TaskWorkspace({
                                 id={sortSelectId}
                                 value={sortBy}
                                 onChange={(e) => setSortBy(e.target.value)}
-                                className="min-h-9 bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                className="min-h-9 min-w-0 flex-1 bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] lg:flex-none"
                             >
                                 <option value="created">Created date</option>
                                 <option value="due">Due date</option>

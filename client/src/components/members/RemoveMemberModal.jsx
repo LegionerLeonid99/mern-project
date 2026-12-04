@@ -42,7 +42,7 @@ function RemoveMemberModal({
         aria-modal="true"
         aria-labelledby="remove-member-title"
         aria-describedby="remove-member-description"
-        className="kardex-member-modal w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+        className="kardex-member-modal max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
       >
         {/* Warning icon */}
         <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-200">

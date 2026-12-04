@@ -178,7 +178,7 @@ function Activity() {
         <div className="overflow-visible rounded-md border border-[var(--border)] bg-[var(--bg)]">
           {/* Type tabs + Everyone/Just me scope toggle */}
           <div className="flex flex-col gap-2 border-b border-[var(--border)] bg-[var(--code-bg)] p-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <div role="tablist" aria-label="Filter activity by type" className="flex items-center gap-1">
+            <div role="tablist" aria-label="Filter activity by type" className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto">
               {TABS.map((item) => {
                 const selected = tab === item.key
                 return (
@@ -188,7 +188,7 @@ function Activity() {
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setTab(item.key)}
-                    className={`-mb-px inline-flex min-h-10 items-center gap-2 border-b-2 px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                    className={`-mb-px inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
                       selected
                         ? 'border-[var(--text-h)] font-semibold text-[var(--text-h)]'
                         : 'border-transparent font-medium text-[var(--text)] hover:text-[var(--text-h)]'
@@ -206,7 +206,7 @@ function Activity() {
             <div
               role="tablist"
               aria-label="Filter activity by who"
-              className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]"
+              className="flex shrink-0 self-start items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] lg:self-auto"
             >
               {SCOPE_OPTIONS.map((opt) => {
                 const selected = scope === opt.value

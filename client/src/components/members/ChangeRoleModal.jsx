@@ -47,7 +47,7 @@ function ChangeRoleModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="change-role-title"
-        className="kardex-member-modal w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+        className="kardex-member-modal max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
       >
         {/* Dialog heading */}
         <h2
