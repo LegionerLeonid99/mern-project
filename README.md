@@ -279,7 +279,7 @@ If the email setting is wrong, the server does not crash. Sending an email never
 
 > 📷 **SCREENSHOT TO ADD:** the dev inbox page (`/dev/emails`) showing an invitation email.
 >
-> ⭐ **TO FINISH (Laurat):** say which option the team uses for the final demo, which emails are sent (invitation, reminder, verify, reset, task assigned, mention, digest), and whether the invite email contains the accept link.
+> ⭐ **TO FINISH (Laurat, who set up the real sending, and Daniil, who built the email service):** say which option the team uses for the final demo, which emails are sent (invitation, reminder, verify, reset, task assigned, mention, digest), and whether the invite email contains the accept link.
 
 ---
 
@@ -475,7 +475,7 @@ The decisions each of us made that a new developer should know about.
 
 ### Laurat
 
-> ⭐ **TO FINISH (Laurat):** your assumptions here (dashboard, email service, how emails are sent).
+> ⭐ **TO FINISH (Laurat):** your assumptions here (dashboard, and how the real email sending was set up).
 
 ### Fontaine
 
@@ -597,8 +597,8 @@ These are things we know are not finished or not perfect.
 | Gustas | Projects page, Archived projects, Prompt Library, Task Archive |
 | Aiysha | Members, roles and invitations |
 | Fontaine | Kanban board and prompt records |
-| Daniil | Sign in, navigation, keyboard shortcuts, GitHub import |
-| Laurat | Dashboard and the email service ⭐ **TO FINISH (Laurat):** check this |
+| Daniil | Sign in, navigation, keyboard shortcuts, GitHub import, email service and notifications |
+| Laurat | Dashboard and real email delivery |
 
 AI tools were used to help write some of the code. Each person ran, tested and changed the code they used and can explain it.
 
@@ -614,7 +614,7 @@ Delete this part when everything is done.
 - [ ] Fontaine: assumptions, library line
 - [ ] Aiysha: assumptions, library line, role picker screenshot
 - [ ] Daniil: assumptions, library line, check env variables, GitHub sign in and import
-- [ ] Laurat: which email option we use for the demo (real emails or the dev inbox), list of emails
+- [ ] Laurat and Daniil: which email option we use for the demo (real emails or the dev inbox), which provider was set up, list of emails
 - [ ] Whoever set up Atlas: Atlas screenshots, who to ask for access
 - [ ] Pipeline owner: CI/CD section and screenshot
 - [ ] Diagrams owner: C4 diagrams
