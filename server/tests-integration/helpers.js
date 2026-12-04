@@ -28,12 +28,19 @@ const { attachUser, bindUserSession } = require('../middleware/auth');
 
 let mongod;
 
-/** Starts the in-memory MongoDB and connects Mongoose to it (call once, in `before`). */
+/**
+ * Starts the database and connects Mongoose to it (call once, in `before`).
+ * By default it is a throw-away in-memory MongoDB. In CI (Alpine cannot run the downloaded
+ * binary) set TEST_MONGO_URI to a MongoDB service, e.g. mongodb://mongo:27017/.
+ */
 async function startDatabase() {
-  mongod = await MongoMemoryServer.create();
-  const uri = mongod.getUri();
-  // Safety net: never connect to anything but the local throw-away server.
-  if (!/^mongodb:\/\/127\.0\.0\.1:\d+\//.test(uri)) {
+  let uri = process.env.TEST_MONGO_URI;
+  if (!uri) {
+    mongod = await MongoMemoryServer.create();
+    uri = mongod.getUri();
+  }
+  // Safety net: never connect to anything but a local or CI-service throw-away server.
+  if (!/^mongodb:\/\/(127\.0\.0\.1|localhost|mongo):\d+\//.test(uri)) {
     throw new Error(`Refusing to run integration tests against ${uri}`);
   }
   await mongoose.connect(uri, { dbName: 'integration' });
@@ -61,6 +68,7 @@ function buildApp() {
   app.use('/api/projects', require('../routes/projectRoutes'));
   app.use('/api/projects/:projectId/members', require('../routes/memberRoutes'));
   app.use('/api/invitations', require('../routes/invitationRoutes'));
+  app.use('/api/projects/:projectId', require('../kanban/router')(require('../kanban/models')));
   app.use('/api/dashboard', require('../routes/dashboardRoutes')());
   // Same error mapping as server/index.js.
   // eslint-disable-next-line no-unused-vars
@@ -80,6 +88,14 @@ async function createUser({ name, email, handle }) {
   return user;
 }
 
+/** Puts a user straight into a project with a role (skips the invitation flow). */
+async function addMember(projectId, user, role) {
+  await Project.updateOne(
+    { _id: projectId },
+    { $push: { members: { userId: user._id, name: user.name, email: user.email, role, joinedAt: new Date() } } },
+  );
+}
+
 /** Signs a user in the real way (single-browser session lock) and returns request headers. */
 async function signIn(user) {
   const browserId = `browser-${user._id}`;
@@ -93,13 +109,18 @@ async function startClient(app) {
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  async function request(method, path, { headers = {}, body } = {}) {
+  async function request(method, path, { headers = {}, body, redirect = 'follow' } = {}) {
     const res = await fetch(`${base}${path}`, {
       method,
+      redirect,
       headers: { 'Content-Type': 'application/json', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    return {
+      status: res.status,
+      body: await res.json().catch(() => null),
+      location: res.headers.get('location'),
+    };
   }
   return { request, close: () => new Promise((resolve) => server.close(resolve)) };
 }
@@ -121,6 +142,7 @@ module.exports = {
   stopDatabase,
   buildApp,
   createUser,
+  addMember,
   signIn,
   startClient,
   waitFor,
@@ -132,6 +154,9 @@ module.exports = {
     InvitationHistory,
     get Task() {
       return mongoose.models.KanbanTask;
+    },
+    get TaskComment() {
+      return require('../kanban/models').TaskComment;
     },
   },
 };

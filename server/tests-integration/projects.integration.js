@@ -16,6 +16,7 @@ const {
   stopDatabase,
   buildApp,
   createUser,
+  addMember,
   signIn,
   startClient,
   models,
@@ -54,14 +55,6 @@ async function createProject(name, auth = anaAuth) {
   const res = await create(name, auth);
   assert.equal(res.status, 201);
   return res.body.data.id;
-}
-
-// Puts someone straight into a project with a role (the invitation flow has its own test file).
-async function addMember(projectId, user, role) {
-  await models.Project.updateOne(
-    { _id: projectId },
-    { $push: { members: { userId: user._id, name: user.name, email: user.email, role, joinedAt: new Date() } } },
-  );
 }
 
 async function addTask(projectId, number, status = 'todo') {

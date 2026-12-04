@@ -5,3 +5,4 @@ dist/
 .hermes/plans/
 gl-code-quality-report.json
 junit.xml
+integration-junit.xml
