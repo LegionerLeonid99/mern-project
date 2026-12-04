@@ -1,6 +1,7 @@
 
 /* =====================================================
    SPRINT 3 - Members page stylesheet
+   SPRINT 6 - Responsive layout and native dialog updates
 
    This stylesheet:
    - Controls the Members page layout.
@@ -958,10 +959,7 @@ button.member-name-link {
    Supports dialog and alertdialog components.
    ===================================================== */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) {
   max-height: 90vh;
   overflow-y: auto;
   border: 1px solid var(--border) !important;
@@ -974,10 +972,7 @@ button.member-name-link {
 
 /* Modal headings */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) h2 {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) h2 {
   color: var(--text-h) !important;
   font-weight: 600;
 }
@@ -985,10 +980,7 @@ button.member-name-link {
 
 /* Modal descriptions */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) p {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) p {
   color: var(--text) !important;
   line-height: 1.6;
 }
@@ -996,10 +988,7 @@ button.member-name-link {
 
 /* Form labels */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) label {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) label {
   color: var(--text-h) !important;
   font-weight: 600;
 }
@@ -1007,10 +996,7 @@ button.member-name-link {
 
 /* Modal input fields and dropdown menus */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) :is(input, select, textarea) {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) :is(input, select, textarea) {
   border: 1px solid var(--border) !important;
   border-radius: 8px;
   background-color: var(--bg) !important;
@@ -1018,11 +1004,11 @@ button.member-name-link {
   font-family: inherit;
 }
 
-.members-page [role="dialog"] input::placeholder {
+.members-page :is(dialog, [role="dialog"]) input::placeholder {
   color: var(--text) !important;
 }
 
-.members-page [role="dialog"] select option {
+.members-page :is(dialog, [role="dialog"]) select option {
   background-color: var(--bg);
   color: var(--text-h);
 }
@@ -1030,7 +1016,7 @@ button.member-name-link {
 
 /* Highlight focused form fields. */
 
-.members-page [role="dialog"]
+.members-page :is(dialog, [role="dialog"])
 :is(input, select, textarea):focus {
   border-color: var(--accent) !important;
   outline: none;
@@ -1044,19 +1030,13 @@ button.member-name-link {
    when the website switches to dark mode.
 */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) :is(.bg-gray-50, .bg-slate-50, .bg-gray-100) {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) :is(.bg-gray-50, .bg-slate-50, .bg-gray-100) {
   background-color: var(--social-bg) !important;
   border-color: var(--border) !important;
   color: var(--text) !important;
 }
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) :is(.bg-gray-50, .bg-slate-50, .bg-gray-100) p {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) :is(.bg-gray-50, .bg-slate-50, .bg-gray-100) p {
   color: var(--text) !important;
 }
 
@@ -1064,95 +1044,80 @@ button.member-name-link {
 /* Invitation security warnings */
 
 :root[data-theme="dark"]
-.members-page [role="dialog"] .bg-amber-50 {
+.members-page :is(dialog, [role="dialog"]) .bg-amber-50 {
   background-color: #352711 !important;
   border-color: #59401e !important;
   color: #fcd38d !important;
 }
 
 :root[data-theme="dark"]
-.members-page [role="dialog"] .bg-amber-50 p {
+.members-page :is(dialog, [role="dialog"]) .bg-amber-50 p {
   color: #fcd38d !important;
 }
 
 :root[data-theme="vice"]
-.members-page [role="dialog"] .bg-amber-50 {
+.members-page :is(dialog, [role="dialog"]) .bg-amber-50 {
   background-color: rgba(255, 169, 72, 0.16) !important;
   border-color: rgba(255, 169, 72, 0.45) !important;
   color: #FFC073 !important;
 }
 
 :root[data-theme="vice"]
-.members-page [role="dialog"] .bg-amber-50 p {
+.members-page :is(dialog, [role="dialog"]) .bg-amber-50 p {
   color: #FFC073 !important;
 }
 
 
 /* Modal error messages */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) [role="alert"] {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) [role="alert"] {
   color: #b91c1c !important;
 }
 
 :root[data-theme="dark"]
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) [role="alert"] {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) [role="alert"] {
   color: #fca5a5 !important;
 }
 
 :root[data-theme="vice"]
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) [role="alert"] {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) [role="alert"] {
   color: #FF6B8B !important;
 }
 
 
 /* Cancel and Done buttons */
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) button.border {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) button.border {
   background-color: var(--bg) !important;
   border: 1px solid var(--border) !important;
   color: var(--text-h) !important;
 }
 
-.members-page :is(
-  [role="dialog"],
-  [role="alertdialog"]
-) button.border:hover {
+.members-page :is(dialog, [role="dialog"], [role="alertdialog"]) button.border:hover {
   background-color: var(--social-bg) !important;
 }
 
 
 /* Primary invitation and confirmation buttons */
 
-.members-page [role="dialog"]
+.members-page :is(dialog, [role="dialog"])
 button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   background-color: #166534 !important;
   color: #ffffff !important;
 }
 
 :root[data-theme="dark"]
-.members-page [role="dialog"]
+.members-page :is(dialog, [role="dialog"])
 button:is(.bg-green-700, .bg-green-800, .bg-emerald-700),
 :root[data-theme="vice"]
-.members-page [role="dialog"]
+.members-page :is(dialog, [role="dialog"])
 button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   background-color: var(--accent) !important;
   color: #07150c !important;
 }
 
 :root[data-theme="vice"]
-.members-page [role="dialog"]
+.members-page :is(dialog, [role="dialog"])
 button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   color: #0c0d1b !important;
 }
@@ -1252,7 +1217,8 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
   }
 
   .members-page .members-invite-button {
-    width: 100%;
+    width: fit-content;
+    align-self: flex-end;
   }
 
   .members-page .members-table-section {
@@ -1457,4 +1423,339 @@ button:is(.bg-green-700, .bg-green-800, .bg-emerald-700) {
 :root[data-theme="dark"] .member-actions-dropdown .member-dropdown-remove:hover,
 :root[data-theme="vice"] .member-actions-dropdown .member-dropdown-remove:hover {
   background: rgba(247, 102, 133, 0.14);
+}
+
+/* =====================================================
+   SPRINT 6 - Responsive layout improvements
+   Keep the desktop table and make the controls easier
+   to use on phones and smaller tablets.
+   ===================================================== */
+
+/* Let the page shrink inside the main application layout. */
+.members-page,
+.members-page .members-container,
+.members-page .members-table-section,
+.members-page .members-controls {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Long names and project titles should not widen the page. */
+.members-page .members-header-text,
+.members-page .member-name-link,
+.members-page .members-feedback p,
+.members-page .pending-invitation-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Keep sideways scrolling inside the table, not the page. */
+.members-page .members-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* Fit native dialogs within the visible screen, including
+   when the mobile browser address bar is showing. */
+.members-page dialog.kardex-member-modal,
+.members-page dialog.kardex-invite-modal {
+  width: calc(100% - 32px);
+  max-width: 448px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Allow the header controls to wrap on smaller laptops. */
+@media (max-width: 1024px) {
+  .members-page .members-header {
+    flex-wrap: wrap;
+  }
+}
+
+/* Phone layout */
+@media (max-width: 640px) {
+  .members-page {
+    padding: 12px 12px 24px;
+  }
+
+  .members-page .members-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  .members-page .members-title-row {
+    gap: 8px;
+  }
+
+  .members-page .members-heading {
+    font-size: 22px;
+  }
+
+  /* Stack the search field and invite button. */
+  .members-page .members-controls {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .members-page .members-search {
+    width: 100%;
+    height: 44px;
+    flex: none;
+  }
+
+  /* A 16px input font also helps avoid automatic zoom on iOS. */
+  .members-page .members-search input {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  /* Keep the invite button on the right without stretching it. */
+  .members-page button.members-invite-button {
+    width: fit-content;
+    align-self: flex-end;
+    height: 44px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  /* Keep all table columns available through local scrolling. */
+  .members-page .members-table-section {
+    margin-top: 16px;
+  }
+
+  .members-page .members-table-section th,
+  .members-page .members-table-section td {
+    padding: 12px;
+  }
+
+  .members-page .member-identity {
+    gap: 10px;
+    min-width: 0;
+  }
+
+  /* Keep the member name close to the email. */
+  .members-page .members-table-section button.member-name-link {
+    min-height: 24px;
+  }
+
+  .members-page .member-actions .member-menu-trigger {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The dropdown is rendered outside the table using a portal. */
+  .member-actions-dropdown {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+
+  .member-actions-dropdown .member-dropdown-item {
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  /* Put invitation status below the email on narrow screens. */
+  .members-page .kardex-pending-invitations {
+    margin-top: 20px;
+    padding: 16px;
+  }
+
+  .members-page .pending-invitation-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .members-page .pending-invitation-identity {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .members-page .pending-invitation-meta {
+    overflow-wrap: anywhere;
+  }
+
+  /* Leave a small gap around the dialogs on phones. */
+  .members-page dialog.kardex-member-modal,
+  .members-page dialog.kardex-invite-modal {
+    width: calc(100% - 24px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 16px;
+  }
+
+  /* Make modal fields easier to use with a touch screen. */
+  .members-page :is(dialog, [role="dialog"], [role="alertdialog"])
+  :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .members-page :is(dialog, [role="dialog"], [role="alertdialog"]) button {
+    min-height: 44px;
+  }
+
+  /* Let the action buttons wrap rather than overflow. */
+  .members-page :is(dialog, [role="dialog"], [role="alertdialog"]) .justify-end {
+    flex-wrap: wrap;
+  }
+}
+
+/* Save a little more space on very small phones. */
+@media (max-width: 360px) {
+  .members-page {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .members-page .members-heading {
+    font-size: 20px;
+  }
+
+  .members-page .kardex-pending-invitations {
+    padding: 12px;
+  }
+
+  .members-page dialog.kardex-member-modal,
+  .members-page dialog.kardex-invite-modal {
+    padding: 12px;
+  }
+}
+
+/* =====================================================
+   SPRINT 6 - Responsive member cards
+   Keep the same table and actions on every screen.
+   Only change how the rows are arranged on phones.
+   ===================================================== */
+
+/* Hide the extra labels on desktop because the table headings
+   already identify each column. Only show them on phones. */
+.members-page .member-mobile-label {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  /* Remove the desktop minimum width on phones. */
+  .members-page .members-table-section table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* Keep column headings available to screen readers. */
+  .members-page .members-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .members-page .members-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  /* Each member gets a separate card with room for long emails. */
+  .members-page .members-table-section {
+    border: none;
+    background: transparent;
+  }
+
+  .members-page .members-table-section tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+  }
+
+  /* Remove table cell spacing and allow the contents to wrap. */
+  .members-page .members-table-section tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    overflow-wrap: anywhere;
+  }
+
+  .members-page .members-table-section tbody tr:hover td {
+    background: transparent;
+  }
+
+  /* Keep the member's identity and action button on the first row. */
+  .members-page .member-cell-identity {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .members-page .member-cell-actions {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+
+  /* Show all remaining details without sideways scrolling. */
+  .members-page :is(.member-cell-role, .member-cell-joined, .member-cell-activity) {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+
+  .members-page .members-table-section tbody td.member-cell-role {
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .members-page .member-mobile-label {
+    display: inline;
+    color: var(--text);
+    font-size: 12px;
+  }
+
+  .members-page :is(.member-date, .member-activity) {
+    white-space: normal;
+    text-align: right;
+  }
+
+  .members-page .member-identity {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Reduce the gap between the name and email. */
+  .members-page .member-information {
+    gap: 2px;
+  }
+
+  .members-page .members-table-section button.member-name-link {
+    min-height: 24px;
+    line-height: 1.2;
+    padding: 0;
+    margin: 0;
+  }
+
+  /* Keep the action button large enough to tap comfortably. */
+  .members-page .member-menu-trigger {
+    width: 44px;
+    height: 44px;
+  }
 }

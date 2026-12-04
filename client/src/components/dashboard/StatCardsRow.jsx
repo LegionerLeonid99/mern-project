@@ -161,10 +161,11 @@ export default function StatCardsRow() {
         ? `Active: ${liveStats.firstProjectName}`
         : 'No projects yet';
 
-  // 1 col on phones, 2 up to sm, and the full 4-col row from lg (matches
+  // Compact 2x2 grid on phones (pill + caption hidden in StatCard so all four
+  // fit at the top without scrolling), 2 up to lg, and the full 4-col row from lg (matches
   // MainContent's lg split so the card edges line up with the panels below).
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
       <StatCard
         href="#tasksitems?mine=1"
         ariaLabel={`Open your task list, ${myTasksVal} open tasks`}

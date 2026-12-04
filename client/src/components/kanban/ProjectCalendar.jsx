@@ -118,6 +118,7 @@ function ProjectCalendar({
 }) {
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const [showUndated, setShowUndated] = useState(false);
+  const [selectedKey, setSelectedKey] = useState(null);
   const headingId = useId();
   const monthLabel = MONTH_LABEL.format(month);
   const monthKey = localDate(month).slice(0, 7);
@@ -146,9 +147,11 @@ function ProjectCalendar({
   const firstWeekday = (month.getDay() + 6) % 7;
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
   const weekCount = Math.ceil((firstWeekday + lastDay) / 7);
-  const mobileDateGroups = [...tasksByDate.entries()].sort(([first], [second]) =>
-    first.localeCompare(second),
-  );
+  // Phone view: the day whose tasks are listed under the month grid. Falls
+  // back to today (when this month contains it), else the 1st.
+  const defaultDateKey = today.startsWith(monthKey + '-') ? today : `${monthKey}-01`;
+  const activeDateKey = selectedKey?.startsWith(monthKey + '-') ? selectedKey : defaultDateKey;
+  const activeTasks = tasksByDate.get(activeDateKey) ?? [];
   function moveMonth(offset) {
     setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
   }
@@ -160,7 +163,7 @@ function ProjectCalendar({
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="w-full md:w-auto">
-          <h2 id={headingId} className="!m-0 !text-base !font-semibold !tracking-normal" aria-live="polite">
+          <h2 id={headingId} className="kanban-section-title" aria-live="polite">
             {monthLabel}
           </h2>
           <button
@@ -223,63 +226,103 @@ function ProjectCalendar({
               </svg>
             </button>
           </div>
-          {onAddTask && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onAddTask()}
-              aria-label="Add task"
-              title="Add task"
-              className={`${controlClass} kanban-button-square disabled:opacity-50 md:hidden`}
-            >
-              <PlusIcon className="size-4" />
-            </button>
+        </div>
+      </div>
+      <div role="region" aria-label="Monthly calendar" className="md:hidden">
+        {/* Phone calendar: a compact month grid (day number + a dot per task,
+            like a phone's own calendar app). Tap a day to list its tasks
+            underneath. */}
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2">
+          <div className="grid grid-cols-7 text-center" aria-hidden="true">
+            {WEEKDAYS.map((day) => (
+              <span key={day} className="py-1 text-[11px] font-semibold text-[var(--text)]">
+                {day.slice(0, 1)}
+              </span>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-y-1">
+            {Array.from({ length: weekCount * 7 }, (_, cell) => {
+              const day = cell - firstWeekday + 1;
+              if (day < 1 || day > lastDay) return <span key={cell} aria-hidden="true" />;
+              const date = new Date(year, monthIndex, day);
+              const dateKey = localDate(date);
+              const count = tasksByDate.get(dateKey)?.length ?? 0;
+              const selected = dateKey === activeDateKey;
+              const isToday = dateKey === today;
+              return (
+                <button
+                  key={cell}
+                  type="button"
+                  aria-pressed={selected}
+                  aria-current={isToday ? 'date' : undefined}
+                  aria-label={`${DATE_LABEL.format(date)}, ${count} ${count === 1 ? 'task' : 'tasks'}`}
+                  onClick={() => setSelectedKey(dateKey)}
+                  className={`mx-auto flex h-11 w-full max-w-11 flex-col items-center justify-center gap-0.5 rounded-lg border text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                    selected
+                      ? 'border-[var(--accent)] bg-[var(--accent-bg)] font-semibold text-[var(--text-h)]'
+                      : 'border-transparent text-[var(--text-h)] hover:bg-[var(--code-bg)]'
+                  }`}
+                >
+                  <span
+                    className={`inline-flex size-6 items-center justify-center rounded-full ${
+                      isToday ? 'bg-[var(--accent)] font-semibold text-[var(--bg)]' : ''
+                    }`}
+                  >
+                    {day}
+                  </span>
+                  <span aria-hidden="true" className="flex h-1.5 items-center gap-0.5">
+                    {Array.from({ length: Math.min(count, 3) }, (_, dot) => (
+                      <span key={dot} className="size-1.5 rounded-full bg-[var(--accent)]" />
+                    ))}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+            <h3 className="text-sm font-semibold text-[var(--text-h)]">
+              <time dateTime={activeDateKey}>{DATE_LABEL.format(new Date(`${activeDateKey}T00:00:00`))}</time>
+            </h3>
+            {onAddTask && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onAddTask(activeDateKey)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-md border border-[var(--border-strong)] px-2.5 text-xs font-medium text-[var(--text-h)] hover:bg-[var(--code-bg)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              >
+                <PlusIcon className="size-3.5" />
+                Add task
+              </button>
+            )}
+          </div>
+          {activeTasks.length ? (
+            <ul className="mt-3 space-y-2">
+              {activeTasks.map((task) => (
+                <li key={task.id}>
+                  <CalendarTaskCard
+                    task={task}
+                    assignee={memberNames.get(task.assigneeUserId)}
+                    projectName={projectNames?.get(task.projectId)}
+                    now={now}
+                    onOpen={onOpenTask}
+                    busy={busy}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p role="status" className="mt-3 text-sm text-[var(--text)]">
+              No tasks due this day.
+            </p>
           )}
         </div>
       </div>
-      <div role="region" aria-label="Monthly calendar list" className="md:hidden">
-        {mobileDateGroups.length ? (
-          <ol className="space-y-4">
-            {mobileDateGroups.map(([dateKey, dayTasks]) => {
-              const date = new Date(`${dateKey}T00:00:00`);
-              return (
-                <li
-                  key={dateKey}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3"
-                >
-                  <h3 className="border-b border-[var(--border)] pb-2 text-sm font-semibold text-[var(--text-h)]">
-                    <time dateTime={dateKey}>{DATE_LABEL.format(date)}</time>
-                  </h3>
-                  <ul className="mt-3 space-y-2">
-                    {dayTasks.map((task) => (
-                      <li key={task.id}>
-                        <CalendarTaskCard
-                          task={task}
-                          assignee={memberNames.get(task.assigneeUserId)}
-                          projectName={projectNames?.get(task.projectId)}
-                          now={now}
-                          onOpen={onOpenTask}
-                          busy={busy}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <p
-            role="status"
-            className="rounded-lg border border-dashed border-[var(--border)] p-4 text-sm text-[var(--text)]"
-          >
-            No tasks with due dates in this month.
-          </p>
-        )}
-      </div>
       <div
         role="region"
-        aria-label="Monthly calendar"
+        aria-label="Monthly calendar table"
         tabIndex={0}
         className="hidden overflow-x-auto rounded-lg border border-[var(--border)] md:block"
       >

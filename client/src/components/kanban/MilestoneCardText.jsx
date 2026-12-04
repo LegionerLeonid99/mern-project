@@ -1,3 +1,4 @@
+// Makes clipped milestone titles, descriptions, and completion criteria expandable.
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronIcon } from './kanbanIcons.jsx';
 

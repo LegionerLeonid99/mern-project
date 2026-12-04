@@ -12,7 +12,7 @@ module.exports = {
       files: [
         'pages/{KanbanPage,KanbanDemo}.jsx',
         'api/tasks.js',
-        'utils/{kanban,kanban.test,deadline,taskFilters,useKanbanDialog,useKanbanLoad,useKanbanSave}.js',
+        'utils/{kanban,kanban.test,deadline,taskFilters,useKanbanDialog,useKanbanLoad,useKanbanSave,useKanbanShortcuts}.js',
       ],
       options: require('./components/kanban/.prettierrc.json'),
     },

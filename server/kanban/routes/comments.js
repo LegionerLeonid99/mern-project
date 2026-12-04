@@ -13,7 +13,11 @@ const {
 } = require('../routeHelpers');
 
 async function notifyCommentMentions(req, comment) {
-  if (mongoose.connection.readyState !== 1 || !Array.isArray(comment?.mentions) || !comment.mentions.length) {
+  if (
+    mongoose.connection.readyState !== 1 ||
+    !Array.isArray(comment?.mentions) ||
+    !comment.mentions.length
+  ) {
     return;
   }
   try {
@@ -21,7 +25,11 @@ async function notifyCommentMentions(req, comment) {
     const emails = [
       ...new Set(
         comment.mentions
-          .map((m) => String(m?.memberId || '').trim().toLowerCase())
+          .map((m) =>
+            String(m?.memberId || '')
+              .trim()
+              .toLowerCase(),
+          )
           .filter((email) => email && email !== actorEmail),
       ),
     ];
@@ -44,7 +52,7 @@ async function notifyCommentMentions(req, comment) {
 }
 
 function registerComments(router, { Project, Task, TaskComment }) {
-  // Task comments — scoped to authenticated members of the project (returns 404 to outsiders).
+  // Use the same 404 for missing and inaccessible projects so outsiders cannot probe task history.
   async function loadCommentScope(req, res, next) {
     const { projectId, taskId } = req.params;
     if (!mongoose.isObjectIdOrHexString(projectId)) {

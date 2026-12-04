@@ -41,7 +41,7 @@ const pageMeta = {
     projects: { crumb: "Projects", blurb: "All projects in this workspace." },
     archived: { crumb: "Archived", blurb: "Archived projects you can restore anytime." },
     prompts: { crumb: "Prompt Library", blurb: "Prompts and AI context saved on this project's tasks." },
-    taskarchive: { crumb: "Task Archive", blurb: "Finished tasks hidden from this project's board." },
+    taskarchive: { crumb: "Archived Tasks", blurb: "Finished tasks hidden from this project's board." },
     allprompts: { crumb: "Prompt Library", blurb: "Prompts saved on the tasks of all your projects." },
     kanban: { crumb: "Kanban Board", blurb: "Organise tasks across workflow stages." },
     personalcalendar: { crumb: "Calendar", blurb: "Your assigned tasks and upcoming deadlines across projects." },
@@ -61,7 +61,7 @@ const baseSearchableItems = [
     { id: "projects", label: "Projects", href: "#projects", category: "Page", blurb: "All projects in this workspace" },
     { id: "archived", label: "Archived Projects", href: "#archived", category: "Page", blurb: "View and restore archived projects" },
     { id: "prompts", label: "Prompt Library", href: "#prompts", category: "Page", blurb: "Prompts saved on this project's tasks" },
-    { id: "taskarchive", label: "Task Archive", href: "#taskarchive", category: "Page", blurb: "Archived tasks of this project" },
+    { id: "taskarchive", label: "Archived Tasks", href: "#taskarchive", category: "Page", blurb: "Archived tasks of this project" },
     { id: "allprompts", label: "Prompt Library (all projects)", href: "#allprompts", category: "Page", blurb: "Prompts from all your projects" },
     { id: "kanban", label: "Kanban Board", href: "#kanban", category: "Board", blurb: "Drag tasks across To Do, In Progress, Review, Done" },
     { id: "personalcalendar", label: "Calendar", href: "#personalcalendar", category: "Calendar", blurb: "Your assigned tasks and upcoming deadlines across projects" },
@@ -758,7 +758,7 @@ function Header({ page, currentUserRole }) {
 
     return (
         <>
-        <header className="kardex-shell-header sticky top-0 z-30 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:px-6 md:px-8">
+        <header className="kardex-shell-header sticky top-0 z-30 flex shrink-0 flex-wrap items-center justify-between gap-x-2.5 gap-y-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 sm:gap-x-4 sm:px-6 md:px-8">
             {/* Hamburger trigger for the mobile sidebar drawer (Menu.jsx).
                 Only shown below lg; at lg+ the persistent rail is visible. */}
             <button
@@ -808,7 +808,7 @@ function Header({ page, currentUserRole }) {
                 </p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-4">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-4">
                 {/* Workspace search (lg+). Below lg the same search is reachable via
                     the icon toggle beside it, revealing a full-width row under the header. */}
                 <div className="hidden lg:block">
@@ -862,7 +862,7 @@ function Header({ page, currentUserRole }) {
                     </svg>
                 </button>
 
-                <div className="flex shrink-0 items-baseline gap-2">
+                <div className="hidden shrink-0 items-baseline gap-2 sm:flex">
                     <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--text)]">
                         Today
                     </span>
@@ -966,7 +966,7 @@ function Header({ page, currentUserRole }) {
                             id="header-account-dialog"
                             role="dialog"
                             aria-label="Account menu"
-                            className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
+                            className="kardex-popover-in absolute top-full right-0 z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)] text-left shadow-[var(--shadow)]"
                         >
                             {/* Top Identity Block */}
                             <div className="border-b border-[var(--border)] px-4 py-3.5">

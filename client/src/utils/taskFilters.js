@@ -1,3 +1,4 @@
+// Filters and orders tasks for the board and calendar views.
 import { dateParts, deadlineState } from './deadline.js';
 import { canonicalAssigneeEmail, EMPTY_FILTERS } from './kanban.js';
 

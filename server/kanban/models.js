@@ -1,3 +1,4 @@
+// Defines how tasks, comments, briefings, milestones, and deliverables are stored.
 const mongoose = require('mongoose');
 const {
   STAGES,

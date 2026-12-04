@@ -20,11 +20,11 @@ let nextToastId = 1;
  * notification. It's gone: a toast only ever lives in ToastHost's React
  * state, so a page refresh silently wiped it even while the mention it
  * represented was still unread — not what a persistent notice needs. The
- * mention notification is now MentionNotice.jsx's own aggregate "N new
- * mentions" pill, computed fresh on every mount from the same localStorage
- * "opened" tracking that drives its row's New pill (utils/mentionAlerts.js),
- * so it survives a refresh for as long as the mention stays unread —
- * independent of this toast system entirely.
+ * on-page mention notice (MentionNotice.jsx's aggregate "N new mentions"
+ * pill) was removed in Sprint 6 as redundant with the header notification
+ * bell's unread badge plus real mention email — independent of this toast
+ * system either way. The dashboard's InvitationsBar.jsx pending-invitations
+ * pill is unrelated to this and still stands.
  * @param {string} message
  * @param {'info'|'success'|'error'} [type]
  * @returns {number} the toast's id, in case a caller ever needs to track it

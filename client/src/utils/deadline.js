@@ -1,3 +1,4 @@
+// Computes shared deadline states and labels from local calendar dates.
 import { formatShortDate } from '../components/kanban/kanbanDates.js';
 
 export function dateParts(value) {

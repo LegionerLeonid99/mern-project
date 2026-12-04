@@ -1,3 +1,4 @@
+// Mounts Kanban endpoints, validates route parameters, and formats request failures.
 const express = require('express');
 const mongoose = require('mongoose');
 const { createTaskActivityLogger, registerProjectMembership } = require('./routeHelpers');
@@ -8,7 +9,7 @@ const registerTasks = require('./routes/tasks');
 const registerDeliverables = require('./routes/deliverables');
 const registerMilestones = require('./routes/milestones');
 
-// Dependency injection lets the HTTP contract be tested without writing to the team's database.
+// Injected models let HTTP tests exercise the routes without a database connection.
 function createKanbanRouter({
   Task,
   TaskComment,
@@ -61,6 +62,7 @@ function createKanbanRouter({
   });
 
   const logTaskActivity = createTaskActivityLogger(Project);
+  // The calendar spans projects, and comment lookups hide inaccessible records with a 404.
   registerPersonalCalendar(router, { Project, Task });
   registerComments(router, { Project, Task, TaskComment });
   registerProjectMembership(router, Project);

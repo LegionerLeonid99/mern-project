@@ -70,10 +70,30 @@ const VALID_PICTURE =
 // project membership, permissions and Member Profile route handlers.
 
 async function withServer(t, check, options = {}) {
-  const origReadyDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+  // SPRINT 6 - Simulate an active MongoDB connection
+  // for the updated authentication middleware.
+  const origReadyDescriptor = Object.getOwnPropertyDescriptor(
+    mongoose.connection,
+    'readyState'
+  );
+
   Object.defineProperty(mongoose.connection, 'readyState', {
     configurable: true,
     get: () => 1,
+  });
+
+  // SPRINT 6 - Restore the original connection state
+  // after each test, even if test setup fails.
+  t.after(() => {
+    if (origReadyDescriptor) {
+      Object.defineProperty(
+        mongoose.connection,
+        'readyState',
+        origReadyDescriptor
+      );
+    } else {
+      delete mongoose.connection.readyState;
+    }
   });
 
   const currentUser = {
@@ -420,11 +440,7 @@ async function withServer(t, check, options = {}) {
       calls,
     });
   } finally {
-    if (origReadyDescriptor) {
-      Object.defineProperty(mongoose.connection, 'readyState', origReadyDescriptor);
-    } else {
-      delete mongoose.connection.readyState;
-    }
+
     await new Promise((resolve) => {
       server.close(resolve);
       server.closeAllConnections();

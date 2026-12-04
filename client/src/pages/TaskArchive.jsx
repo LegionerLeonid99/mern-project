@@ -134,7 +134,7 @@ function ArchivePage({ projectId, fallbackName }) {
     : [];
   const shownCount = hasFilters && data ? `${visible.length} of ${data.tasks.length}` : data ? data.tasks.length : 0;
   const trail = [
-    { label: 'Your work', href: '#home' },
+    { label: 'Home', href: '#home' },
     { label: 'Projects', href: '#projects' },
     { label: projectName, href: '#kanban' },
   ];
@@ -146,7 +146,7 @@ function ArchivePage({ projectId, fallbackName }) {
         className={`mx-auto w-full space-y-6 text-left ${prefs.layoutWidth === 'fluid' ? 'max-w-full' : 'max-w-6xl'}`}
       >
         <div className="space-y-3">
-          <nav aria-label="Task archive breadcrumb">
+          <nav aria-label="Archived Tasks breadcrumb">
             <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
               {trail.map((item) => (
                 <li key={item.label} className="flex items-center gap-1.5">
@@ -155,7 +155,7 @@ function ArchivePage({ projectId, fallbackName }) {
                 </li>
               ))}
               <li>
-                <span aria-current="page" className="font-semibold text-[var(--text-h)]">Task archive</span>
+                <span aria-current="page" className="font-semibold text-[var(--text-h)]">Archived Tasks</span>
               </li>
             </ol>
           </nav>
@@ -163,7 +163,7 @@ function ArchivePage({ projectId, fallbackName }) {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 id="archive-heading" className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">
-                Task archive
+                Archived Tasks
               </h1>
               {data && (
                 <p className="mt-1 text-xs text-[var(--text)]">

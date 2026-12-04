@@ -1,3 +1,4 @@
+// Applies the role and ownership rules for task reassignment.
 const { hasPermission } = require('../middleware/projectPermissions');
 
 // Contributors can reassign their own or unassigned tasks. Owners and managers can reassign any task.
