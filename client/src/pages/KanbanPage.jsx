@@ -379,7 +379,9 @@ function ProjectKanban({
         colourKeyBtnRef.current?.focus();
       } else if (key === 'e' && view === 'board') {
         event.preventDefault();
-        window.dispatchEvent(new CustomEvent(KANBAN_TOGGLE_COLUMNS_EVENT, { detail: { projectId } }));
+        window.dispatchEvent(
+          new CustomEvent(KANBAN_TOGGLE_COLUMNS_EVENT, { detail: { projectId } }),
+        );
       }
     };
 
@@ -667,7 +669,10 @@ function ProjectKanban({
         error: true,
         message: 'Only the current assignee or a project manager or owner can reassign this task.',
       });
-      notify('Only the current assignee or a project manager or owner can reassign this task.', 'error');
+      notify(
+        'Only the current assignee or a project manager or owner can reassign this task.',
+        'error',
+      );
       return;
     }
     try {

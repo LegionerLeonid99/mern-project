@@ -223,7 +223,10 @@ export default function KanbanDemo() {
       {showGithubImport && (
         <ImportGithubModal
           onImported={({ project }) => {
-            setProjects((current) => [...current.filter((item) => item.id !== project.id), project]);
+            setProjects((current) => [
+              ...current.filter((item) => item.id !== project.id),
+              project,
+            ]);
             writeActiveProject(project);
             setSelectedId(project.id);
             setShowGithubImport(false);

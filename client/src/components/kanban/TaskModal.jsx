@@ -439,7 +439,9 @@ export default function TaskModal({
             onSubmit={submit}
             onKeyDown={(event) => {
               if (!prefs.allowShortcuts || !canSave || pending || action) return;
-              const hasModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+              const hasModifier = isMac
+                ? event.metaKey && !event.ctrlKey
+                : event.ctrlKey && !event.metaKey;
               if (hasModifier && !event.altKey && event.key === 'Enter') {
                 event.preventDefault();
                 event.currentTarget.requestSubmit();
@@ -791,7 +793,11 @@ export default function TaskModal({
                   form={formId}
                   disabled={pending}
                   aria-keyshortcuts={prefs.allowShortcuts ? saveShortcutAria : undefined}
-                  title={prefs.allowShortcuts ? `${assignmentOnly ? 'Save assignment' : 'Save'} (${saveShortcutLabel})` : undefined}
+                  title={
+                    prefs.allowShortcuts
+                      ? `${assignmentOnly ? 'Save assignment' : 'Save'} (${saveShortcutLabel})`
+                      : undefined
+                  }
                   className={`${buttonClass} kanban-primary kanban-filled-button`}
                 >
                   {assignmentOnly ? 'Save assignment' : 'Save'}

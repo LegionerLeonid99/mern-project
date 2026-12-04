@@ -35,7 +35,15 @@ function ViewIcon({ view }) {
   );
 }
 
-function KanbanViewControls({ id, view, onSelectView, onAddTask, busy, allowShortcuts = false, children }) {
+function KanbanViewControls({
+  id,
+  view,
+  onSelectView,
+  onAddTask,
+  busy,
+  allowShortcuts = false,
+  children,
+}) {
   const tabs = useRef([]);
   const buttonClass = `${headerButtonClass} kanban-button-square sm:w-auto sm:px-2.5`;
 

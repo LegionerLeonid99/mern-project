@@ -13,7 +13,11 @@ const {
 } = require('../routeHelpers');
 
 async function notifyCommentMentions(req, comment) {
-  if (mongoose.connection.readyState !== 1 || !Array.isArray(comment?.mentions) || !comment.mentions.length) {
+  if (
+    mongoose.connection.readyState !== 1 ||
+    !Array.isArray(comment?.mentions) ||
+    !comment.mentions.length
+  ) {
     return;
   }
   try {
@@ -21,7 +25,11 @@ async function notifyCommentMentions(req, comment) {
     const emails = [
       ...new Set(
         comment.mentions
-          .map((m) => String(m?.memberId || '').trim().toLowerCase())
+          .map((m) =>
+            String(m?.memberId || '')
+              .trim()
+              .toLowerCase(),
+          )
           .filter((email) => email && email !== actorEmail),
       ),
     ];

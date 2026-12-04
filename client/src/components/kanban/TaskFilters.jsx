@@ -18,45 +18,94 @@ function FilterFields({
   allowShortcuts = false,
 }) {
   const scope = projects ? 'project' : 'assignee';
-  return <>
-    {includeSearch && <label className={filterLabel}>Search task titles
-      <div className="relative">
-        <input
-          ref={searchInputRef}
-          type="search"
-          aria-keyshortcuts={allowShortcuts ? '/' : undefined}
-          placeholder="Search titles…"
-          value={filters.search}
-          onChange={(event) => onChange({ ...filters, search: event.target.value })}
-          className={`${filterControl} ${allowShortcuts && !filters.search ? 'pr-8' : ''}`}
-        />
-        {allowShortcuts && !filters.search && (
-          <kbd
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
-          >
-            /
-          </kbd>
-        )}
-      </div>
-    </label>}
-    <label className={filterLabel}>{projects ? 'Project' : 'Assignee'}
-      <select value={filters[scope]} onChange={(event) => onChange({ ...filters, [scope]: event.target.value })} className={filterControl}>
-        <option value="*">{projects ? 'All projects' : 'All members'}</option>
-        {!projects && <option value="">Unassigned</option>}
-        {(projects ?? members).map((item) => <option key={projects ? item.id : memberEmail(item)} value={projects ? item.id : memberEmail(item)}>{item.name}</option>)}
-      </select>
-    </label>
-    <label className={filterLabel}>Task type
-      <select value={filters.type} onChange={(event) => onChange({ ...filters, type: event.target.value })} className={filterControl}><option value="all">All types</option><option value="bug">Bug</option><option value="feature">Feature</option></select>
-    </label>
-    <label className={filterLabel}>Priority
-      <select value={filters.priority} onChange={(event) => onChange({ ...filters, priority: event.target.value })} className={filterControl}><option value="all">All priorities</option>{TASK_PRIORITIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select>
-    </label>
-    <label className={filterLabel}>Due date
-      <select value={filters.due} onChange={(event) => onChange({ ...filters, due: event.target.value })} className={filterControl}><option value="all">All dates</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="soon">Due soon</option><option value="undated">No due date</option></select>
-    </label>
-  </>;
+  return (
+    <>
+      {includeSearch && (
+        <label className={filterLabel}>
+          Search task titles
+          <div className="relative">
+            <input
+              ref={searchInputRef}
+              type="search"
+              aria-keyshortcuts={allowShortcuts ? '/' : undefined}
+              placeholder="Search titles…"
+              value={filters.search}
+              onChange={(event) => onChange({ ...filters, search: event.target.value })}
+              className={`${filterControl} ${allowShortcuts && !filters.search ? 'pr-8' : ''}`}
+            />
+            {allowShortcuts && !filters.search && (
+              <kbd
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
+              >
+                /
+              </kbd>
+            )}
+          </div>
+        </label>
+      )}
+      <label className={filterLabel}>
+        {projects ? 'Project' : 'Assignee'}
+        <select
+          value={filters[scope]}
+          onChange={(event) => onChange({ ...filters, [scope]: event.target.value })}
+          className={filterControl}
+        >
+          <option value="*">{projects ? 'All projects' : 'All members'}</option>
+          {!projects && <option value="">Unassigned</option>}
+          {(projects ?? members).map((item) => (
+            <option
+              key={projects ? item.id : memberEmail(item)}
+              value={projects ? item.id : memberEmail(item)}
+            >
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={filterLabel}>
+        Task type
+        <select
+          value={filters.type}
+          onChange={(event) => onChange({ ...filters, type: event.target.value })}
+          className={filterControl}
+        >
+          <option value="all">All types</option>
+          <option value="bug">Bug</option>
+          <option value="feature">Feature</option>
+        </select>
+      </label>
+      <label className={filterLabel}>
+        Priority
+        <select
+          value={filters.priority}
+          onChange={(event) => onChange({ ...filters, priority: event.target.value })}
+          className={filterControl}
+        >
+          <option value="all">All priorities</option>
+          {TASK_PRIORITIES.map(({ id, label }) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={filterLabel}>
+        Due date
+        <select
+          value={filters.due}
+          onChange={(event) => onChange({ ...filters, due: event.target.value })}
+          className={filterControl}
+        >
+          <option value="all">All dates</option>
+          <option value="overdue">Overdue</option>
+          <option value="today">Due today</option>
+          <option value="soon">Due soon</option>
+          <option value="undated">No due date</option>
+        </select>
+      </label>
+    </>
+  );
 }
 
 function activeChips(filters, members, projects) {
@@ -104,7 +153,9 @@ export default function TaskFilters({
       >
         <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--code-bg)]">
           <div className="flex h-11 items-center gap-3 px-3 py-0">
-            <h2 className="!m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">Filters</h2>
+            <h2 className="!m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
+              Filters
+            </h2>
             <button
               type="button"
               aria-expanded={expanded}
