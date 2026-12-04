@@ -9,6 +9,7 @@ import DeliverablesBoard from '../components/kanban/DeliverablesBoard.jsx';
 import ProjectMilestones from '../components/kanban/ProjectMilestones.jsx';
 import {
   KanbanHeading,
+  KanbanShortcutsButton,
   KanbanViewControls,
   ProjectSwitcher,
 } from '../components/kanban/KanbanProjectHeader.jsx';
@@ -32,13 +33,7 @@ import { filterTasks, hasTaskFilters } from '../utils/taskFilters.js';
 import { usePreferences } from '../utils/preferences.js';
 import { recordView } from '../utils/recentViews.js';
 import { notify } from '../utils/toasts.js';
-import {
-  KANBAN_NEW_TASK_EVENT,
-  KANBAN_TOGGLE_COLUMNS_EVENT,
-  canFireSingleKeyShortcut,
-  maybeShowShortcutsHint,
-  openShortcutsModal,
-} from '../utils/shortcuts.js';
+import useKanbanShortcuts, { consumePendingNewTaskShortcut } from '../utils/useKanbanShortcuts.js';
 
 export { PersonalCalendar } from '../components/kanban/PersonalCalendar.jsx';
 
@@ -107,11 +102,6 @@ function ProjectKanban({
   const [view, setView] = useState(readView);
   const viewId = useId();
   const panelRef = useRef(null);
-  const taskSearchRef = useRef(null);
-  const mobileTaskSearchRef = useRef(null);
-  const projectSwitcherBtnRef = useRef(null);
-  const mobileProjectSwitcherBtnRef = useRef(null);
-  const colourKeyBtnRef = useRef(null);
   const [editing, setEditing] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [reassignment, setReassignment] = useState(null);
@@ -216,11 +206,36 @@ function ProjectKanban({
     window.location.hash = `kanban?${params}`;
   }, []);
 
-  function createTask(status = 'todo', dueDate = '') {
-    if (lock.current || !canCreateTasks) return;
-    setFeedback(null);
-    setEditing({ task: null, status, dueDate });
-  }
+  const createTask = useCallback(
+    (status = 'todo', dueDate = '') => {
+      if (lock.current || !canCreateTasks) return;
+      setFeedback(null);
+      setEditing({ task: null, status, dueDate });
+    },
+    [canCreateTasks],
+  );
+
+  const {
+    taskSearchRef,
+    mobileTaskSearchRef,
+    projectSwitcherBtnRef,
+    mobileProjectSwitcherBtnRef,
+    colourKeyBtnRef,
+  } = useKanbanShortcuts({
+    allowShortcuts: prefs.allowShortcuts,
+    mobileShortcuts: prefs.mobileShortcuts,
+    boardReady: Boolean(board),
+    canCreateTasks,
+    canSwitchProjects: projects.length > 0 && Boolean(onSelectProject),
+    createTask,
+    currentUserEmail,
+    filters,
+    lock,
+    projectId,
+    selectView,
+    setFilters,
+    view,
+  });
 
   useEffect(() => {
     active.current = true;
@@ -259,11 +274,8 @@ function ProjectKanban({
                 projectId,
               });
             }
-          } else if (sessionStorage.getItem('kanban_pending_new_task') === '1') {
-            sessionStorage.removeItem('kanban_pending_new_task');
-            if (canCreateTasks) {
-              setEditing({ task: null, status: 'todo' });
-            }
+          } else if (consumePendingNewTaskShortcut() && canCreateTasks) {
+            setEditing({ task: null, status: 'todo' });
           }
         } catch {
           // Ignore storage errors.
@@ -281,124 +293,6 @@ function ProjectKanban({
     };
   }, [projectId, attempt, projectName, canCreateTasks]);
 
-  useEffect(() => {
-    maybeShowShortcutsHint({
-      allowShortcuts: prefs.allowShortcuts,
-      mobileShortcuts: prefs.mobileShortcuts,
-      notifyFn: notify,
-    });
-  }, [prefs.allowShortcuts, prefs.mobileShortcuts]);
-
-  useEffect(() => {
-    const onNewTaskShortcut = (event) => {
-      // Mark handled so App.jsx does not navigate away when ProjectBoard is mounted inline under #projects.
-      event.preventDefault();
-      if (!board || lock.current) return;
-      if (!canCreateTasks) {
-        notify('You have read-only access on this board.', 'info');
-        return;
-      }
-      if (view === 'milestones') {
-        selectView('board');
-      }
-      setFeedback(null);
-      setEditing({
-        task: null,
-        status: 'todo',
-      });
-    };
-
-    window.addEventListener(KANBAN_NEW_TASK_EVENT, onNewTaskShortcut);
-    return () => window.removeEventListener(KANBAN_NEW_TASK_EVENT, onNewTaskShortcut);
-  }, [board, view, canCreateTasks, selectView]);
-
-  useEffect(() => {
-    if (!board) return undefined;
-    const canSwitchProjects = projects.length > 0 && Boolean(onSelectProject);
-
-    const onKeyDown = (event) => {
-      if (
-        !canFireSingleKeyShortcut(event, {
-          allowShortcuts: prefs.allowShortcuts,
-          mobileShortcuts: prefs.mobileShortcuts,
-        })
-      ) {
-        return;
-      }
-
-      const key = event.key.toLowerCase();
-      if (key === '/' && view !== 'milestones') {
-        event.preventDefault();
-        const searchTarget =
-          taskSearchRef.current?.offsetParent !== null
-            ? taskSearchRef.current
-            : mobileTaskSearchRef.current;
-        searchTarget?.focus();
-        searchTarget?.select?.();
-      } else if (key === 'b') {
-        event.preventDefault();
-        selectView('board');
-      } else if (key === 'c') {
-        event.preventDefault();
-        selectView('calendar');
-      } else if (key === 'm') {
-        event.preventDefault();
-        selectView('milestones');
-      } else if (key === 'f' && view !== 'milestones') {
-        if (!currentUserEmail) return;
-        event.preventDefault();
-        const nextAssignee = filters.assignee === currentUserEmail ? '*' : currentUserEmail;
-        setFilters((current) => ({ ...current, assignee: nextAssignee }));
-        notify(
-          nextAssignee === '*' ? 'Showing all assignees.' : 'Filtered to tasks assigned to you.',
-          'info',
-        );
-      } else if (key === 'o' && view !== 'milestones') {
-        event.preventDefault();
-        const nextDue = filters.due === 'overdue' ? 'all' : 'overdue';
-        setFilters((current) => ({ ...current, due: nextDue }));
-        notify(
-          nextDue === 'overdue' ? 'Filtered to overdue tasks.' : 'Showing all due dates.',
-          'info',
-        );
-      } else if (key === 'x' && view !== 'milestones' && hasTaskFilters(filters)) {
-        event.preventDefault();
-        setFilters({ ...EMPTY_FILTERS });
-        notify('Board filters cleared.', 'info');
-      } else if (key === 's' && canSwitchProjects) {
-        event.preventDefault();
-        const switcherTarget =
-          projectSwitcherBtnRef.current?.offsetParent !== null
-            ? projectSwitcherBtnRef.current
-            : mobileProjectSwitcherBtnRef.current;
-        switcherTarget?.click();
-        switcherTarget?.focus();
-      } else if (key === 'k' && view === 'board') {
-        event.preventDefault();
-        colourKeyBtnRef.current?.click();
-        colourKeyBtnRef.current?.focus();
-      } else if (key === 'e' && view === 'board') {
-        event.preventDefault();
-        window.dispatchEvent(
-          new CustomEvent(KANBAN_TOGGLE_COLUMNS_EVENT, { detail: { projectId } }),
-        );
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    board,
-    view,
-    filters,
-    currentUserEmail,
-    projects.length,
-    onSelectProject,
-    projectId,
-    prefs.allowShortcuts,
-    prefs.mobileShortcuts,
-    selectView,
-  ]);
   async function mutate(operation, confirm) {
     if (lock.current) {
       throw new Error('Please wait for the current save to finish.');
@@ -866,22 +760,7 @@ function ProjectKanban({
               />
             </div>
           )}
-          <button
-            type="button"
-            onClick={openShortcutsModal}
-            aria-haspopup="dialog"
-            aria-keyshortcuts={prefs.allowShortcuts ? '?' : undefined}
-            title={prefs.allowShortcuts ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
-            className={`${headerButtonClass} hidden items-center gap-1.5 bg-[var(--bg)] px-2.5 text-[var(--text-h)] hover:bg-[var(--code-bg)] sm:inline-flex`}
-          >
-            <span>Shortcuts</span>
-            <kbd
-              aria-hidden="true"
-              className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
-            >
-              ?
-            </kbd>
-          </button>
+          <KanbanShortcutsButton allowShortcuts={prefs.allowShortcuts} />
           {onOpenGithubImport && (
             <button
               type="button"

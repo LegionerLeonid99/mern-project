@@ -1,7 +1,29 @@
 // Kanban project breadcrumb, heading, role badge, project switcher, and view controls.
 import { useEffect, useId, useRef, useState } from 'react';
+import { openShortcutsModal } from '../../utils/shortcuts.js';
 import { ChevronIcon, PlusIcon } from './kanbanIcons.jsx';
 import { filledButtonClass, headerButtonClass, VIEWS } from './kanbanViewConstants.js';
+
+export function KanbanShortcutsButton({ allowShortcuts }) {
+  return (
+    <button
+      type="button"
+      onClick={openShortcutsModal}
+      aria-haspopup="dialog"
+      aria-keyshortcuts={allowShortcuts ? '?' : undefined}
+      title={allowShortcuts ? 'Keyboard shortcuts (?)' : 'Keyboard shortcuts'}
+      className={`${headerButtonClass} hidden items-center gap-1.5 bg-[var(--bg)] px-2.5 text-[var(--text-h)] hover:bg-[var(--code-bg)] sm:inline-flex`}
+    >
+      <span>Shortcuts</span>
+      <kbd
+        aria-hidden="true"
+        className="rounded border border-[var(--border)] bg-[var(--code-bg)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--text)]"
+      >
+        ?
+      </kbd>
+    </button>
+  );
+}
 
 function ViewIcon({ view }) {
   return (
