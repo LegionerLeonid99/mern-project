@@ -9,7 +9,7 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 - [**MongoDB Atlas**](https://www.mongodb.com/atlas) + [**Mongoose**](https://mongoosejs.com)
 - [**Tailwind CSS v4**](https://tailwindcss.com)
 - React's built-in state (useState/useReducer) — no external state management library needed
-- [**GitLab**](https://about.gitlab.com) — version control, branch protection, CI/CD (pipeline not yet set up)
+- [**GitLab**](https://about.gitlab.com) — version control, branch protection, CI/CD (`.gitlab-ci.yml`)
 
 
 
@@ -19,7 +19,7 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 22 LTS (`>=20.19` / `>=22.13` required by Vite 8, ESLint 10, and Mongoose 9)
 - npm
 - A [**MongoDB Atlas**](https://www.mongodb.com/atlas) account with access to the project cluster
 - Access to the GitLab repository (`cm6311-group-10`)
@@ -37,7 +37,7 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 ```bash
 git clone https://git.cardiff.ac.uk/c23120649/cm6311-group-10.git
 cd cm6311-group-10
-git checkout develop
+git checkout development
 ```
 
 ### 2. Backend setup
@@ -111,4 +111,37 @@ PORT=5000
 ## Branching
 
 - `main` — protected, production-ready code only. Merges require approval.
-- `develop` — active development branch. All feature work merges here first, then into `main`.
+- `development` — active development branch. All feature work merges here first, then into `main`.
+
+---
+
+## CI/CD & Local Checks
+
+Before pushing, run the same lint, test coverage, and build checks locally from the repository root:
+
+```bash
+npm run check
+```
+
+Individual checks:
+- `npm run lint` — ESLint on `client/`
+- `npm test` — Node test suite on `server/` with coverage (`>= 70%` line threshold)
+- `npm run build` — Vite production build in `client/`
+
+### GitLab CI Pipeline (`.gitlab-ci.yml`)
+
+Runs automatically on Merge Requests and branch pushes using `node:22-alpine` (with duplicate branch pipelines suppressed when an MR is open):
+
+1. **`validate` (parallel on all MRs and branch pushes)**:
+   - `client:lint` — runs `npm run lint:ci` and uploads `client/gl-code-quality-report.json` to MR Code Quality diffs.
+   - `server:syntax` — runs `node --check` on all `.js` files in `server/`.
+   - `server:test` — runs all `node --test` suites with coverage (`--test-coverage-lines=70`) and uploads `server/junit.xml` to the MR **Tests** tab.
+2. **`build` (`development`, `main`, and MRs targeting `development` or `main`)**:
+   - `client:build` — runs `vite build` after `client:lint` passes and stores `client/dist/` for 7 days.
+3. **`security` (`development` and `main`, non-blocking)**:
+   - `deps:audit` — runs `npm audit --omit=dev --audit-level=high` on `client/` and `server/`.
+
+### Recommended GitLab Project Settings
+
+- **Settings → Repository → Protected branches**: protect `main` and `development`.
+- **Settings → Merge requests → Merge checks**: enable **Pipelines must succeed**.

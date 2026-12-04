@@ -24,6 +24,7 @@ const otherDoneTask = objectId(14);
 const secondProjectTask = objectId(15);
 const archivedTask = objectId(16);
 const privateTask = objectId(17);
+const legacyOwnTask = objectId(18);
 const otherComment = objectId(20);
 const otherLibraryRecord = objectId(21);
 const milestone = objectId(22);
@@ -39,6 +40,13 @@ const DENIED_AS_NOT_FOUND = 404;
 const actions = [
   ['List tasks', 'GET', '/tasks', undefined, [200, 200, 200, 200, 403]],
   ['Create task', 'POST', '/tasks', { title: 'New task' }, [201, 201, 201, 403, 403]],
+  [
+    'Create a task assigned to another eligible member',
+    'POST',
+    '/tasks',
+    { title: 'New task', assigneeUserId: otherEmail },
+    [201, 201, 201, 403, 403],
+  ],
   ['Edit own task', 'PATCH', `/tasks/${ownTask}`, { title: 'Edited' }, [200, 200, 200, 403, 403]],
   [
     'Edit another member’s task',
@@ -66,6 +74,13 @@ const actions = [
     'Reassign own task',
     'PATCH',
     `/tasks/${ownTask}`,
+    { assigneeUserId: otherEmail },
+    [200, 200, 200, 403, 403],
+  ],
+  [
+    'Reassign own task stored with a legacy user ID',
+    'PATCH',
+    `/tasks/${legacyOwnTask}`,
     { assigneeUserId: otherEmail },
     [200, 200, 200, 403, 403],
   ],
@@ -217,6 +232,7 @@ function fixtures(viewer) {
       task(secondProjectTask, viewer.key, { projectId: secondProjectId }),
       task(archivedTask, assignedToViewer, { archived: true }),
       task(privateTask, assignedToViewer, { projectId: privateProjectId }),
+      task(legacyOwnTask, viewer.key),
     ],
     comments: [
       {
@@ -354,7 +370,9 @@ test('Kanban API permission matrix', async (t) => {
         }
         if (isCalendar) {
           const { tasks } = JSON.parse(text);
-          const expectedTasks = viewer.role ? [ownTask, ownDoneTask, secondProjectTask].sort() : [];
+          const expectedTasks = viewer.role
+            ? [ownTask, ownDoneTask, secondProjectTask, legacyOwnTask].sort()
+            : [];
           assert.deepEqual(tasks.map(({ _id }) => _id).sort(), expectedTasks);
         }
       });

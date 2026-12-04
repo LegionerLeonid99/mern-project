@@ -1,3 +1,4 @@
+// Groups final deliverable links and provides inline editing for each group.
 import { useEffect, useId, useRef, useState } from 'react';
 import { CheckIcon, ChevronIcon, CloseIcon } from './kanbanIcons.jsx';
 import { saveDeliverableLink, removeDeliverableLink } from '../../utils/kanban.js';
@@ -38,7 +39,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
   const [editingId, setEditingId] = useState(null);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
   const urlRef = useRef(null);
   const editRefs = useRef({});
   const inputId = useId();
@@ -57,7 +57,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
     setEditingId(link.id);
     setUrl(link.url);
     setError('');
-    setFeedback('');
   }
 
   function cancel() {
@@ -73,12 +72,11 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
   async function save(event) {
     event.preventDefault();
 
-    // Check permissions again on form submission, including keyboard submission.
+    // A keyboard submit can reach the form without clicking its Save button.
     if (!canEdit || lock.current || busy) return;
 
     lock.current = true;
     setPending(true);
-    setFeedback('');
 
     try {
       const updated = saveDeliverableLink(
@@ -96,7 +94,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
       setEditingId(null);
       setUrl('');
       setError('');
-      setFeedback('Link saved.');
 
       requestAnimationFrame(() =>
         editRefs.current[
@@ -125,14 +122,12 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
     lock.current = true;
     setPending(true);
     setError('');
-    setFeedback('');
 
     try {
       await onSave(removeDeliverableLink(group, link.id));
 
       setEditingId(null);
       setUrl('');
-      setFeedback('Link cleared.');
 
       requestAnimationFrame(() => urlRef.current?.focus());
     } catch (issue) {
@@ -148,14 +143,8 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
       aria-labelledby={`deliverable-${group.id}`}
       className="min-w-0 px-3 py-2 sm:px-2.5 sm:py-1.5"
     >
-      <fieldset
-        disabled={busy || pending}
-        className="min-w-0 border-0 p-0"
-      >
-        <h3
-          id={`deliverable-${group.id}`}
-          className="mb-1 text-[13px] font-semibold"
-        >
+      <fieldset disabled={busy || pending} className="min-w-0 border-0 p-0">
+        <h3 id={`deliverable-${group.id}`} className="mb-1 text-[13px] font-semibold">
           {group.label}
         </h3>
 
@@ -228,7 +217,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
 
                 setUrl(event.target.value);
                 setError('');
-                setFeedback('');
               }}
               aria-invalid={!!error}
               aria-describedby={error ? `${inputId}-error` : undefined}
@@ -287,30 +275,6 @@ function DeliverableGroup({ group, onSave, busy, canEdit = false }) {
           </button>
         </div>
       )}
-
-      <div role="status" aria-live="polite">
-        {feedback && (
-          <div className="mt-2 flex items-center gap-2">
-            <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text)]">{feedback}</p>
-
-            <button
-              type="button"
-              aria-label={`Dismiss ${group.label} message`}
-              title="Dismiss message"
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text)] hover:text-[var(--accent)]"
-              onClick={() => {
-                setFeedback('');
-
-                requestAnimationFrame(() =>
-                  (urlRef.current || Object.values(editRefs.current).find(Boolean))?.focus(),
-                );
-              }}
-            >
-              <ActionIcon kind="cancel" />
-            </button>
-          </div>
-        )}
-      </div>
     </section>
   );
 }
@@ -326,9 +290,7 @@ export default function DeliverablesBoard({ anchors, onSave, busy = false, canEd
       className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)]"
     >
       <div className="flex h-11 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 md:h-auto md:py-1.5">
-        <h2 className="!m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
-          Final Deliverables
-        </h2>
+        <h2 className="kanban-section-label">Final Deliverables</h2>
 
         <ul className="hidden flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--text)] sm:flex">
           {anchors.map((group) => (
