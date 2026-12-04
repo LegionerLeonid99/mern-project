@@ -146,9 +146,9 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
 
   // The path at the top, like the Tasks pages: links to the pages above, then the current page.
   const trail = isAll
-    ? [{ label: 'Your work', href: '#home' }]
+    ? [{ label: 'Home', href: '#home' }]
     : [
-        { label: 'Your work', href: '#home' },
+        { label: 'Home', href: '#home' },
         { label: 'Projects', href: '#projects' },
         { label: projectName, href: '#kanban' },
       ];
@@ -170,14 +170,14 @@ export function PromptLibrary({ scope, projectId = '', fallbackName = 'Project' 
                 </li>
               ))}
               <li>
-                <span aria-current="page" className="font-semibold text-[var(--text-h)]">Prompt library</span>
+                <span aria-current="page" className="font-semibold text-[var(--text-h)]">Prompt Library</span>
               </li>
             </ol>
           </nav>
 
           <div>
             <h1 id="prompts-heading" className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">
-              Prompt library
+              Prompt Library
             </h1>
             {data && (
               <p className="mt-1 text-xs text-[var(--text)]">

@@ -289,7 +289,21 @@ function TaskWorkspace({
     defaultTokens = [],
     pageTitle = "Work items",
     pageCrumb = "Work items",
+    // Optional [{ label, href }, ...] inserted between "Home" and the
+    // page's own crumb — e.g. TasksItems.jsx passes Projects/ProjectName
+    // when it's reached from a project's own sidebar "Tasks" tab, so the
+    // trail reads Home/Projects/ProjectName/Tasks there instead of the
+    // plain Home/Tasks it shows on the dashboard's workspace-wide page.
+    extraCrumbs = [],
     pageSubtitle = "",
+    // Optional: (tokens) => string. Lets a page's heading/breadcrumb track
+    // the *live* filter state instead of a name fixed at mount — e.g.
+    // TasksDue.jsx reads whichever "Due" token is currently active so the
+    // heading says "Tasks Overdue" while that filter is on and falls back
+    // to "Tasks Due" the moment it's removed (clearing a chip in-page never
+    // changes the hash, so pageTitle/pageCrumb alone can't react to that).
+    // Falls back to the static pageTitle/pageCrumb props when omitted.
+    deriveTitle,
     endpoint = "GET /TasksItems",
 }) {
     const [prefs] = usePreferences();
@@ -609,6 +623,12 @@ function TaskWorkspace({
         setStatusMessage(`Filtered by “${raw}” — ${visibleTasks.length} results.`);
     };
 
+    // See deriveTitle's doc comment above — recomputed every render off the
+    // live `tokens` state, so it reacts to a chip being removed in-page,
+    // not just to whatever the hash said at mount.
+    const resolvedHeading = deriveTitle ? deriveTitle(tokens) : pageTitle;
+    const resolvedCrumb = deriveTitle ? deriveTitle(tokens) : pageCrumb;
+
     const tabs = [
         { id: "open", label: "Open", count: openCount },
         { id: "closed", label: "Closed", count: closedCount },
@@ -646,15 +666,28 @@ function TaskWorkspace({
                                 href="#home"
                                 className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
-                                Your work
+                                Home
                             </a>
                         </li>
                         <li aria-hidden="true" className="text-[var(--text)]">
                             /
                         </li>
+                        {extraCrumbs.map((crumb) => (
+                            <li key={crumb.label} className="flex items-center gap-1.5">
+                                <a
+                                    href={crumb.href}
+                                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                >
+                                    {crumb.label}
+                                </a>
+                                <span aria-hidden="true" className="text-[var(--text)]">
+                                    /
+                                </span>
+                            </li>
+                        ))}
                         <li>
                             <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                                {pageCrumb}
+                                {resolvedCrumb}
                             </span>
                         </li>
                     </ol>
@@ -667,7 +700,7 @@ function TaskWorkspace({
                             id="work-items-heading"
                             className="!m-0 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]"
                         >
-                            {pageTitle}
+                            {resolvedHeading}
                         </h1>
                         {pageSubtitle && (
                             <p className="mt-1 text-xs text-[var(--text)]">{pageSubtitle}</p>
@@ -936,7 +969,7 @@ function TaskWorkspace({
                                     aria-label="Recent filter searches"
                                     aria-haspopup="menu"
                                     aria-expanded={historyMenuOpen}
-                                    className="flex min-h-9 items-center gap-1 px-2.5 text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    className="flex min-h-10 items-center gap-1 px-2.5 text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] sm:min-h-9"
                                 >
                                     <svg {...iconProps} width={15} height={15} aria-hidden="true">
                                         <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -952,7 +985,7 @@ function TaskWorkspace({
                                     <div
                                         role="menu"
                                         aria-label="Recent searches"
-                                        className="absolute top-full left-0 z-20 mt-1.5 w-64 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
+                                        className="absolute top-full left-0 z-20 mt-1.5 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
                                     >
                                         <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text)]">
                                             Recent searches
@@ -973,7 +1006,7 @@ function TaskWorkspace({
                             </div>
 
                             {/* Active Token Chips + Search Text Input */}
-                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-2 py-1">
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-2 py-1.5 sm:py-1">
                                 {tokens.map((token) => (
                                     <span
                                         key={token.id}
@@ -1016,7 +1049,7 @@ function TaskWorkspace({
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     placeholder={tokens.length > 0 ? "Search or add filter…" : "Search or filter work items…"}
-                                    className="min-h-7 min-w-20 flex-1 bg-transparent px-1 text-xs text-[var(--text-h)] placeholder:text-[var(--text)] focus:outline-none sm:min-w-36"
+                                    className="min-h-8 min-w-24 flex-1 bg-transparent px-1 text-sm sm:min-h-7 sm:min-w-36 sm:text-xs text-[var(--text-h)] placeholder:text-[var(--text)] focus:outline-none"
                                 />
                             </div>
 
@@ -1029,7 +1062,7 @@ function TaskWorkspace({
                                     aria-haspopup="menu"
                                     aria-expanded={addFilterOpen}
                                     title="Add filter token"
-                                    className="flex min-h-9 items-center gap-1 px-2 text-xs font-medium text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    className="flex min-h-10 items-center gap-1 px-3 text-xs font-medium text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] sm:min-h-9 sm:px-2"
                                 >
                                     <span aria-hidden="true">+</span>
                                     <span className="hidden sm:inline">Filter</span>
@@ -1082,7 +1115,7 @@ function TaskWorkspace({
                                     onClick={clearAllFilters}
                                     aria-label="Clear search and filters"
                                     title="Clear search and filters"
-                                    className="flex min-h-9 w-9 shrink-0 items-center justify-center text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                    className="flex min-h-10 w-10 shrink-0 items-center justify-center text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] sm:min-h-9 sm:w-9"
                                 >
                                     <svg width={15} height={15} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                         <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm3.54 12.12-1.42 1.42L12 13.41l-2.12 2.13-1.42-1.42L10.59 12 8.46 9.88l1.42-1.42L12 10.59l2.12-2.13 1.42 1.42L13.41 12Z" />
@@ -1094,7 +1127,7 @@ function TaskWorkspace({
                             <button
                                 type="submit"
                                 aria-label="Apply search filter"
-                                className="flex min-h-9 w-9 shrink-0 items-center justify-center border-l border-[var(--border)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                className="flex min-h-10 w-10 shrink-0 items-center justify-center border-l border-[var(--border)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] sm:min-h-9 sm:w-9"
                             >
                                 <svg {...iconProps} width={15} height={15} aria-hidden="true">
                                     <circle cx="11" cy="11" r="7" />
@@ -1104,7 +1137,7 @@ function TaskWorkspace({
                         </form>
 
                         {/* Sort Selector + Direction Toggle */}
-                        <div className="flex shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)]">
+                        <div className="flex w-full shrink-0 items-stretch overflow-hidden rounded-sm border border-[var(--border-strong)] bg-[var(--bg)] sm:w-auto lg:shrink-0">
                             <label htmlFor={sortSelectId} className="sr-only">
                                 Sort work items by
                             </label>
@@ -1112,7 +1145,7 @@ function TaskWorkspace({
                                 id={sortSelectId}
                                 value={sortBy}
                                 onChange={(e) => setSortBy(e.target.value)}
-                                className="min-h-9 min-w-0 flex-1 bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] lg:flex-none"
+                                className="min-h-10 min-w-0 flex-1 bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text-h)] sm:min-h-9 sm:flex-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
                             >
                                 <option value="created">Created date</option>
                                 <option value="due">Due date</option>
@@ -1125,7 +1158,7 @@ function TaskWorkspace({
                                 onClick={() => setSortDir((d) => (d === "desc" ? "asc" : "desc"))}
                                 aria-label={sortDir === "desc" ? "Sort descending — switch to ascending" : "Sort ascending — switch to descending"}
                                 title={sortDir === "desc" ? "Sorted descending" : "Sorted ascending"}
-                                className="flex min-h-9 w-9 items-center justify-center border-l border-[var(--border)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
+                                className="flex min-h-10 w-11 items-center justify-center border-l border-[var(--border)] text-[var(--text)] transition-colors hover:bg-[var(--social-bg)] hover:text-[var(--text-h)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] sm:min-h-9 sm:w-9"
                             >
                                 {sortDir === "desc" ? (
                                     <svg {...iconProps} width={15} height={15} aria-hidden="true">

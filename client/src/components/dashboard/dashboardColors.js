@@ -1,28 +1,15 @@
 /**
- * Shared colour tokens for the dashboard, taken directly from the
- * MongoDB Atlas inspired palette in the Main.dc.html wireframe.
- * Centralised here so a palette change (e.g. dark mode later) only has
- * to happen in one place, instead of hunting through every component
- * for hex strings.
- *
- * Structural tokens (text, borders, the brand accent) point at the
- * same CSS custom properties index.css already defines for light vs
- * dark mode (the MongoDB Atlas theme — see AGENTS.md), so every
- * dashboard component built on these tokens follows the theme
- * automatically instead of staying stuck on light-mode hex values.
- * Only the fixed multi-colour accents used on the always-dark
- * gradient cards (Project progress, AI context) stay as literal hex —
- * those cards don't change background between themes, so their inner
- * colours don't need to either.
+ * Colour tokens shared by the dashboard. Structural tokens (text, borders, accent) map
+ * to the CSS variables in index.css, so they follow the light, dark and Vice themes
+ * automatically. Only the accents on the always-dark gradient cards (Project
+ * progress) are literal hex values, since those cards do not change with the theme.
  */
 export const DASHBOARD_COLORS = {
   textPrimary: 'var(--text-h)', // main headings, titles, task titles
   textMuted: 'var(--text)',     // secondary text, inactive tab labels
   textFaint: 'var(--text)',     // subtitles, timestamps, placeholder copy
-  // AI context panel's own palette (heading, text, label, track, link, gradient)
-  // now lives in index.css as --ai-ctx-* custom properties, since that card is
-  // the one place on the dashboard that needs an actual light/dark swap rather
-  // than a single fixed-always-dark look — see AIContextPanel.jsx.
+  // The AI prompts panel's palette lives in index.css as --ai-ctx-* (it swaps between
+    // light and dark).
   accentGreen: 'var(--accent)', // primary brand green — icons, borders, active states
   accentGreenBright: 'var(--accent-bright)', // brighter accent used for the first project progress bar
   accentBlue: '#5B8DEF',        // Portfolio Site progress bar (fixed, card bg never changes)

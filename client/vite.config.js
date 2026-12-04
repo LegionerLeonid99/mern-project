@@ -4,4 +4,29 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Vitest has the same API as Jest (describe/test/expect, vi.fn = jest.fn).
+  // Only *.spec.* files run here; the older *.test.js files use node:test.
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: ['./src/test/setup.js'],
+    include: ['src/**/*.spec.{js,jsx}'],
+    coverage: {
+      provider: 'v8',
+      include: [
+        'src/components/dashboard/**',
+        'src/utils/activityFeed.js',
+        'src/utils/mentionAlerts.js',
+        'src/utils/assignedTaskAlerts.js',
+        'src/utils/recentViews.js',
+        'src/utils/timeAgo.js',
+        'src/pages/Activity.jsx',
+        'src/pages/Invitations.jsx',
+        'src/pages/ProjectBoard.jsx',
+        'src/components/kanban/ProjectCalendar.jsx',
+        'src/components/TaskWorkspace.jsx',
+      ],
+      exclude: ['src/**/*.test.js', 'src/**/*.spec.*'],
+    },
+  },
 })

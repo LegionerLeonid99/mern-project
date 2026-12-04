@@ -54,6 +54,7 @@ const emailService = require('../services/emailService');
 
 // SPRINT 4 - Reuse project-specific member activity tracking.
 const { updateMemberActivity } = require('../utils/memberActivity');
+const { recordInvitationHistory } = require('../utils/invitationHistory');
 
 const router = express.Router({ mergeParams: true });
 
@@ -571,6 +572,19 @@ router.delete(
         ok: true,
         data: { cancelled: true, email },
       });
+
+      // SPRINT 6 - Keep a history row now that this invitation is leaving
+      // inviteDetails for good (checklist #12). An invitation that had
+      // already expired before anyone got round to cancelling it is history
+      // as "expired", not "cancelled" — cancelling it is just tidy-up, not
+      // what actually ended it.
+      if (existing) {
+        recordInvitationHistory({
+          project: req.project,
+          invitation: existing,
+          status: isInvitationExpired(existing.expiresAt) ? 'expired' : 'cancelled',
+        });
+      }
     } catch (error) {
       next(error);
     }

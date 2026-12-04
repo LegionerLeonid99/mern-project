@@ -1,20 +1,17 @@
 // client/src/pages/Invitations.jsx
-// SPRINT 3 - Secure project invitation management.
-//
-// Two tabs:
-//   Received - invitations sent to the signed-in user's email.
-//              They load automatically from the backend, and a
-//              private link can also be pasted to load one.
-//   Sent     - invitations sent from projects the user manages,
-//              with one-click Cancel invite support.
-//
-// Tokens only live in memory (a ref), never in browser storage.
+// Project invitations, in three tabs:
+//   Received - invitations to the signed-in user's email (loaded automatically; a private
+//              link can also be pasted).
+//   Sent     - invitations from projects the user manages, with Cancel invite.
+//   History  - resolved invitations, filterable by direction and date range.
+// Private tokens live in memory (a ref) only, never in browser storage.
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { authHeaders } from '../api/auth'
 import { cancelSentInvitation } from '../api/dashboard'
 import { FolderIcon } from '../components/dashboard/dashboardIcons'
 import useDialog from '../utils/useKanbanDialog.js'
+import { timeAgo } from '../utils/timeAgo.js'
 
 const API_URL = (
   import.meta.env.VITE_API_URL ||
@@ -53,24 +50,89 @@ function formatDate(value) {
   })
 }
 
-function timeAgo(isoDate) {
-  if (!isoDate) return 'recently'
-  const diffMs = Date.now() - new Date(isoDate).getTime()
-  const minutes = Math.floor(diffMs / 60000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`
-  const months = Math.floor(days / 30)
-  return `${months} month${months === 1 ? '' : 's'} ago`
-}
-
 function displayRole(role) {
   if (!role) return 'Not available'
   if (role.toLowerCase() === 'ui designer') return 'UI Designer'
   return role.replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+// History date-range filter: <input type="date"> uses local YYYY-MM-DD; toISODate()
+// fills the two fields from a quick-range preset.
+function toISODate(date) {
+  return date.toISOString().slice(0, 10)
+}
+
+const HISTORY_PRESETS = [
+  { key: '7days', label: 'Last 7 days', days: 7 },
+  { key: '30days', label: 'Last 30 days', days: 30 },
+  { key: 'month', label: 'This month' },
+  { key: 'all', label: 'All time' },
+]
+
+// The { from, to } a preset means today, or empty dates for 'all' (no filter). Fills the
+// date fields on a chip click and works out which chip the current dates match.
+function rangeForPreset(key) {
+  const today = new Date()
+  if (key === 'all') return { from: '', to: '' }
+  if (key === 'month') {
+    return {
+      from: toISODate(new Date(today.getFullYear(), today.getMonth(), 1)),
+      to: toISODate(today),
+    }
+  }
+  const preset = HISTORY_PRESETS.find((item) => item.key === key)
+  if (!preset?.days) return null
+  const from = new Date(today)
+  from.setDate(from.getDate() - (preset.days - 1))
+  return { from: toISODate(from), to: toISODate(today) }
+}
+
+function matchingPreset(from, to) {
+  return (
+    HISTORY_PRESETS.find((preset) => {
+      const range = rangeForPreset(preset.key)
+      return range && range.from === from && range.to === to
+    })?.key || null
+  )
+}
+
+const HISTORY_STATUS_STYLES = {
+  accepted: {
+    border: 'var(--accent-border)',
+    bg: 'var(--accent-bg)',
+    color: 'var(--accent)',
+    label: 'Accepted',
+  },
+  declined: {
+    border: 'var(--danger)',
+    bg: 'color-mix(in srgb, var(--danger) 12%, transparent)',
+    color: 'var(--danger)',
+    label: 'Declined',
+  },
+  cancelled: {
+    border: 'var(--border-strong)',
+    bg: 'var(--code-bg)',
+    color: 'var(--text)',
+    label: 'Cancelled',
+  },
+  expired: {
+    border: 'light-dark(#B45309, #FFA948)',
+    bg: 'color-mix(in srgb, light-dark(#B45309, #FFA948) 12%, transparent)',
+    color: 'light-dark(#B45309, #FFA948)',
+    label: 'Expired',
+  },
+}
+
+function HistoryStatusBadge({ status }) {
+  const style = HISTORY_STATUS_STYLES[status] || HISTORY_STATUS_STYLES.cancelled
+  return (
+    <span
+      className="rounded-full border px-3 py-1 text-xs font-semibold"
+      style={{ borderColor: style.border, background: style.bg, color: style.color }}
+    >
+      {style.label}
+    </span>
+  )
 }
 
 async function invitationRequest(path, options = {}) {
@@ -163,7 +225,7 @@ function PreviewProjectModal({
           onClose()
         }
       }}
-      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
     >
       <div className="flex items-center justify-between">
         <StatusBadge status={invitation.status} />
@@ -307,7 +369,7 @@ function SentInvitationRow({ invitation, onCancel, busy }) {
       <div className="min-w-0 flex-1">
         <p className="m-0 break-all text-[14px] font-semibold text-[var(--text-h)]">{invitation.email}</p>
         <p className="mt-0.5 text-[12.5px] text-[var(--text)]">
-          {invitation.projectName} · invited {timeAgo(invitation.invitedAt)}
+          {invitation.projectName} · invited {timeAgo(invitation.invitedAt, { long: true })}
           {invitation.expiresAt ? ` · expires ${formatDate(invitation.expiresAt)}` : ''}
         </p>
       </div>
@@ -333,6 +395,133 @@ function SentInvitationRow({ invitation, onCancel, busy }) {
   )
 }
 
+// One History row: nothing to action (already resolved), so the whole row is a button
+// that opens HistoryDetailModal.
+function HistoryInvitationRow({ entry, onOpen }) {
+  const byLine =
+    entry.direction === 'received'
+      ? `You joined as ${displayRole(entry.role)}`
+      : `Invited by ${entry.invitedBy || 'Project team'} · ${displayRole(entry.role)}`
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(entry)}
+      className="flex w-full items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5 text-left transition hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+    >
+      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-bg)] text-[var(--accent)]">
+        <FolderIcon />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-semibold text-[var(--text-h)]">{entry.projectName}</h3>
+          <HistoryStatusBadge status={entry.status} />
+        </div>
+
+        <p className="mt-1 break-all text-sm text-[var(--text)]">{byLine}</p>
+
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[var(--text)]">
+          <span>Invited: {formatDate(entry.invitedAt)}</span>
+          <span>
+            {entry.status === 'accepted' && 'Accepted: '}
+            {entry.status === 'declined' && 'Declined: '}
+            {entry.status === 'cancelled' && 'Cancelled: '}
+            {entry.status === 'expired' && 'Expired: '}
+            {formatDate(entry.resolvedAt)}
+          </span>
+        </div>
+      </div>
+    </button>
+  )
+}
+
+// Read-only detail view for a History row. Its own small modal rather than
+// PreviewProjectModal with buttons hidden: the invitation is resolved, so only Close applies.
+function HistoryDetailModal({ entry, onClose }) {
+  const dialogRef = useDialog()
+  const closeRef = useRef(null)
+
+  useEffect(() => {
+    closeRef.current?.focus()
+  }, [])
+
+  const details = [
+    ['Role', displayRole(entry.role)],
+    [entry.direction === 'received' ? 'Invited by' : 'Invited', entry.direction === 'received' ? (entry.invitedBy || 'Project team') : entry.email],
+    ['Invited', formatDate(entry.invitedAt)],
+    [
+      entry.status === 'accepted'
+        ? 'Accepted'
+        : entry.status === 'declined'
+          ? 'Declined'
+          : entry.status === 'cancelled'
+            ? 'Cancelled'
+            : 'Expired',
+      formatDate(entry.resolvedAt),
+    ],
+  ]
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="history-detail-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-6 text-left text-[var(--text-h)] shadow-xl backdrop:bg-black/50"
+    >
+      <div className="flex items-center justify-between">
+        <HistoryStatusBadge status={entry.status} />
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Close invitation history detail"
+          className="min-h-9 min-w-9 rounded-md px-3 py-1 text-xl text-[var(--text)] hover:bg-[var(--code-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          ×
+        </button>
+      </div>
+
+      <div className="mt-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--accent-bg)] text-[var(--accent)]">
+        <FolderIcon size={25} />
+      </div>
+
+      <h2 id="history-detail-title" className="mt-4 text-2xl font-semibold text-[var(--text-h)]">
+        {entry.projectName}
+      </h2>
+
+      <p className="mt-2 text-sm leading-6 text-[var(--text)]">
+        {entry.direction === 'received'
+          ? `You joined this project as ${displayRole(entry.role)}.`
+          : `${entry.email} was invited as ${displayRole(entry.role)}.`}
+      </p>
+
+      <dl className="mt-6 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-4">
+        {details.map(([label, value]) => (
+          <div key={label} className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <dt className="text-sm text-[var(--text)]">{label}</dt>
+            <dd className="text-right text-sm font-semibold text-[var(--text-h)]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <button
+        type="button"
+        onClick={onClose}
+        className={`${secondaryButton} mt-6 w-full`}
+      >
+        Close
+      </button>
+    </dialog>
+  )
+}
+
 function Invitations() {
   const [received, setReceived] = useState([])
   const [sent, setSent] = useState([])
@@ -349,6 +538,17 @@ function Invitations() {
   const [receivedError, setReceivedError] = useState('')
   const [loadingSent, setLoadingSent] = useState(true)
   const [sentError, setSentError] = useState('')
+
+  // History tab: resolved invitations (accepted, declined, cancelled, expired) with a
+  // direction and date-range filter. Received/Sent only show pending invites, which
+  // vanish once resolved, so they cannot be filtered by date.
+  const [history, setHistory] = useState([])
+  const [loadingHistory, setLoadingHistory] = useState(true)
+  const [historyError, setHistoryError] = useState('')
+  const [historyDirection, setHistoryDirection] = useState('all')
+  const [historyFrom, setHistoryFrom] = useState('')
+  const [historyTo, setHistoryTo] = useState('')
+  const [historyDetail, setHistoryDetail] = useState(null)
 
   const [loadingPreview, setLoadingPreview] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -406,6 +606,46 @@ function Invitations() {
     fetchInvitations()
     return () => controller.abort()
   }, [activeTab])
+
+  // History has its own filter params, so it refetches whenever they change.
+  const loadHistory = useCallback((signal) => {
+    setLoadingHistory(true)
+    setHistoryError('')
+    const params = new URLSearchParams()
+    if (historyDirection !== 'all') params.set('direction', historyDirection)
+    if (historyFrom) params.set('from', historyFrom)
+    if (historyTo) params.set('to', historyTo)
+    const query = params.toString()
+    return invitationRequest(`/api/invitations/history${query ? `?${query}` : ''}`, { signal })
+      .then((data) => {
+        if (!signal?.aborted) setHistory(Array.isArray(data) ? data : [])
+      })
+      .catch((err) => {
+        if (!signal?.aborted) setHistoryError(err.message)
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoadingHistory(false)
+      })
+  }, [historyDirection, historyFrom, historyTo])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) loadHistory(controller.signal)
+    })
+    return () => controller.abort()
+  }, [loadHistory])
+
+  // Which quick-range chip (if any) matches the current dates; derived, not stored, so it
+  // stays right after a reload or a hand-typed date.
+  const activeHistoryPreset = historyFrom || historyTo ? matchingPreset(historyFrom, historyTo) : 'all'
+
+  function applyHistoryPreset(key) {
+    const range = rangeForPreset(key)
+    if (!range) return
+    setHistoryFrom(range.from)
+    setHistoryTo(range.to)
+  }
 
   async function handleLoadInvitation(event) {
     event.preventDefault()
@@ -522,7 +762,8 @@ function Invitations() {
 
   const pendingSent = sent.filter((item) => item.status === 'pending').length
   const expiredSent = sent.filter((item) => item.status === 'expired').length
-  const currentInvitations = activeTab === 'received' ? received : sent
+  const currentInvitations =
+    activeTab === 'received' ? received : activeTab === 'sent' ? sent : history
   const searchTerm = search.trim().toLowerCase()
 
   const visibleInvitations = currentInvitations
@@ -538,10 +779,28 @@ function Invitations() {
     })
 
   return (
-    <main className="layout-container mx-auto w-full max-w-6xl px-6 py-8 md:px-8">
-      <p className="text-sm font-medium text-[var(--text)]">Invitations</p>
-      <h1 className="mt-3 text-3xl font-semibold text-[var(--text-h)]">Invitations</h1>
-      <p className="mt-2 text-[var(--text)]">
+    <main className="layout-container mx-auto w-full max-w-6xl p-4 md:p-6">
+      {/* Same h1 size as the other pages (Activity, TaskWorkspace, Prompts, TaskArchive). */}
+      <nav aria-label="Invitations breadcrumb">
+        <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
+          <li className="flex items-center gap-1.5">
+            <a
+              href="#home"
+              className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            >
+              Home
+            </a>
+            <span aria-hidden="true">/</span>
+          </li>
+          <li>
+            <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+              Invitations
+            </span>
+          </li>
+        </ol>
+      </nav>
+      <h1 className="!m-0 !mt-3 !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">Invitations</h1>
+      <p className="mt-1 text-xs text-[var(--text)]">
         Someone has to say yes before you're added to a project — review what you're being asked to
         join below.
       </p>
@@ -572,10 +831,11 @@ function Invitations() {
         </div>
       )}
 
-      <div role="tablist" aria-label="Invitation type" className="mt-6 flex gap-6 border-b border-[var(--border)]">
+      <div role="tablist" aria-label="Invitation type" className="mt-6 flex gap-4 overflow-x-auto border-b border-[var(--border)] sm:gap-6">
         {[
           { key: 'received', label: `Received (${received.length})` },
           { key: 'sent', label: `Sent (${sent.length})` },
+          { key: 'history', label: `History (${history.length})` },
         ].map((tab, index, tabs) => {
           const selectTab = (nextTab) => {
             setActiveTab(nextTab.key)
@@ -631,7 +891,7 @@ function Invitations() {
           {activeTab === 'received' && (
             <form
               onSubmit={handleLoadInvitation}
-              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6"
+              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-6"
             >
               <h2 className="text-2xl font-semibold text-[var(--text-h)]">Have an invitation link?</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--text)]">
@@ -679,6 +939,40 @@ function Invitations() {
               className={`${inputStyle} min-w-0 flex-1`}
             />
 
+            {/* History-only controls: direction and date range, always visible. */}
+            {activeTab === 'history' && (
+              <>
+                <select
+                  aria-label="Filter by direction"
+                  value={historyDirection}
+                  onChange={(event) => setHistoryDirection(event.target.value)}
+                  className={inputStyle}
+                >
+                  <option value="all">All</option>
+                  <option value="received">Received</option>
+                  <option value="sent">Sent</option>
+                </select>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="Invited after"
+                    value={historyFrom}
+                    onChange={(event) => setHistoryFrom(event.target.value)}
+                    className={inputStyle}
+                  />
+                  <span className="text-xs text-[var(--text)]">to</span>
+                  <input
+                    type="date"
+                    aria-label="Invited before"
+                    value={historyTo}
+                    onChange={(event) => setHistoryTo(event.target.value)}
+                    className={inputStyle}
+                  />
+                </div>
+              </>
+            )}
+
             <select
               aria-label="Sort invitations"
               value={sortOrder}
@@ -690,11 +984,30 @@ function Invitations() {
             </select>
           </div>
 
-          {(activeTab === 'received' ? loadingReceived : loadingSent) ? (
+          {activeTab === 'history' && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {HISTORY_PRESETS.map((preset) => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => applyHistoryPreset(preset.key)}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                    activeHistoryPreset === preset.key
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]'
+                      : 'border-[var(--border-strong)] text-[var(--text)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(activeTab === 'received' ? loadingReceived : activeTab === 'sent' ? loadingSent : loadingHistory) ? (
             <p className="mt-6 text-sm text-[var(--text)]">Loading invitations...</p>
-          ) : (activeTab === 'received' ? receivedError : sentError) ? (
+          ) : (activeTab === 'received' ? receivedError : activeTab === 'sent' ? sentError : historyError) ? (
             <div role="alert" className="mt-6 rounded-lg border border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] p-4 text-sm text-[var(--danger)]">
-              {activeTab === 'received' ? receivedError : sentError}
+              {activeTab === 'received' ? receivedError : activeTab === 'sent' ? sentError : historyError}
             </div>
           ) : visibleInvitations.length === 0 ? (
             <div className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--code-bg)] px-6 py-12 text-center">
@@ -703,15 +1016,25 @@ function Invitations() {
                   ? 'No matching invitations'
                   : activeTab === 'received'
                     ? 'No received invitations'
-                    : 'No sent invitations'}
+                    : activeTab === 'sent'
+                      ? 'No sent invitations'
+                      : 'No invitation history yet'}
               </p>
               <p className="mt-2 text-sm text-[var(--text)]">
                 {searchTerm
                   ? 'Try a different search.'
                   : activeTab === 'received'
                     ? 'Pending invitations for your account will appear here automatically.'
-                    : 'Invitations sent from projects you are authorised to manage will appear here.'}
+                    : activeTab === 'sent'
+                      ? 'Invitations sent from projects you are authorised to manage will appear here.'
+                      : 'Invitations that have been accepted, declined, cancelled or expired will show up here once there are some.'}
               </p>
+            </div>
+          ) : activeTab === 'history' ? (
+            <div className="mt-6 flex flex-col gap-3">
+              {visibleInvitations.map((entry) => (
+                <HistoryInvitationRow key={entry.id} entry={entry} onOpen={setHistoryDetail} />
+              ))}
             </div>
           ) : activeTab === 'received' ? (
             <div className="mt-6 flex flex-col gap-3">
@@ -778,6 +1101,10 @@ function Invitations() {
                 <span className="opacity-80">Expired sent invitations</span>
                 <strong>{loadingSent || sentError ? '—' : expiredSent}</strong>
               </div>
+              <div className="flex justify-between gap-2">
+                <span className="opacity-80">History entries</span>
+                <strong>{loadingHistory || historyError ? '—' : history.length}</strong>
+              </div>
             </div>
           </div>
 
@@ -805,6 +1132,10 @@ function Invitations() {
           onAccept={handleAccept}
           onDecline={handleDecline}
         />
+      )}
+
+      {historyDetail && (
+        <HistoryDetailModal entry={historyDetail} onClose={() => setHistoryDetail(null)} />
       )}
     </main>
   )

@@ -259,10 +259,23 @@ function MemberProfile({
       <div className="member-profile-container">
 
         {/* ---- Section: Breadcrumb ---- */}
+        {/* Home / Projects / <ProjectName> / Members / <member name> — same
+            5-level trail every other project-scoped page follows, one level
+            deeper than the plain Members page itself since this view is
+            scoped to one member within it. */}
         <nav
           className="member-profile-breadcrumb"
           aria-label="Breadcrumb"
         >
+          <a href="#home" className="member-profile-breadcrumb-link">Home</a>
+
+          <span
+            className="member-profile-breadcrumb-divider"
+            aria-hidden="true"
+          >
+            /
+          </span>
+
           <a href="#projects" className="member-profile-breadcrumb-link">Projects</a>
 
           <span

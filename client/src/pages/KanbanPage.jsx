@@ -661,7 +661,7 @@ function ProjectKanban({
         aria-label={`${projectName} Kanban`}
         aria-busy={!loadError}
       >
-        <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} />
+        <KanbanHeading projectName={projectName} showBreadcrumb={showBreadcrumb} view={view} />
         {loadError ? (
           <div>
             <p role="alert" className="my-3 text-sm">
@@ -707,6 +707,7 @@ function ProjectKanban({
       <KanbanHeading
         projectName={projectName}
         showBreadcrumb={showBreadcrumb}
+        view={view}
         currentUserRole={currentUserRole}
         githubRepo={githubRepo}
         mobileProjectSwitcher={

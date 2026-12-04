@@ -186,10 +186,19 @@ function ProjectRoleBadge({ role }) {
 export function KanbanHeading({
   projectName,
   showBreadcrumb,
+  // 'calendar' when reached via the project sidebar's Calendar tab
+  // (#kanban?view=calendar — see Menu.jsx's projectNavItems), otherwise
+  // the board itself. Adds a trailing "Calendar" crumb and swaps the
+  // heading to match, the same way every other project-scoped page's
+  // heading matches its own breadcrumb's last crumb (Members, Prompt
+  // Library, Archived Tasks). The plain board view intentionally has no
+  // 4th crumb — the project IS the board, nothing more specific to name.
+  view = 'board',
   currentUserRole,
   githubRepo = null,
   mobileProjectSwitcher,
 }) {
+  const onCalendar = view === 'calendar';
   return (
     <header className="mb-6 space-y-3">
       {(showBreadcrumb || currentUserRole || githubRepo?.fullName) && (
@@ -199,6 +208,15 @@ export function KanbanHeading({
               <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-xs text-[var(--text)]">
                 <li>
                   <a
+                    href="#home"
+                    className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    Home
+                  </a>
+                </li>
+                <li aria-hidden="true">/</li>
+                <li>
+                  <a
                     href="#projects"
                     className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                   >
@@ -206,11 +224,30 @@ export function KanbanHeading({
                   </a>
                 </li>
                 <li aria-hidden="true">/</li>
-                <li>
-                  <span aria-current="page" className="font-semibold text-[var(--text-h)]">
-                    {projectName || 'Project'}
-                  </span>
-                </li>
+                {onCalendar ? (
+                  <>
+                    <li>
+                      <a
+                        href="#kanban"
+                        className="rounded-sm hover:text-[var(--text-h)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        {projectName || 'Project'}
+                      </a>
+                    </li>
+                    <li aria-hidden="true">/</li>
+                    <li>
+                      <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+                        Calendar
+                      </span>
+                    </li>
+                  </>
+                ) : (
+                  <li>
+                    <span aria-current="page" className="font-semibold text-[var(--text-h)]">
+                      {projectName || 'Project'}
+                    </span>
+                  </li>
+                )}
               </ol>
             </nav>
           )}
@@ -235,10 +272,12 @@ export function KanbanHeading({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="!m-0 [overflow-wrap:anywhere] !text-2xl !font-bold !tracking-tight text-[var(--text-h)] sm:!text-[28px]">
-            {projectName || 'Project'}
+            {onCalendar ? 'Calendar' : projectName || 'Project'}
           </h1>
           <p className="mt-1 text-xs text-[var(--text)]">
-            Organise project tasks, track deadlines, and see work move through each stage.
+            {onCalendar
+              ? "This project's scheduled tasks and upcoming deadlines."
+              : 'Organise project tasks, track deadlines, and see work move through each stage.'}
           </p>
         </div>
         {mobileProjectSwitcher}

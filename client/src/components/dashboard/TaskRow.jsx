@@ -1,53 +1,21 @@
-import { DASHBOARD_COLORS } from './dashboardColors';
 import { openTaskOnBoard } from '../../utils/taskLinks';
 
 /**
- * A single row in the "For you" feed — covers the "Task Row Context"
- * user story (MVP). Kept as its own component because the same row
- * shape is reused across all three tabs (Assigned to me / Mentions /
- * Recently viewed) and across four different row kinds (tasks,
- * comments/mentions, replies, and now visit-log entries), just with
- * different data and icon colours passed in.
+ * One row of the "For you" feed, shared by all three tabs (Assigned to me, Mentions,
+ * Recently viewed); only the data and icon colours differ.
  *
- * metaLabel ("Task", "Comment", "Mention", "Reply", "Project") and
- * dueStatus are both optional rather than hardcoded, because only
- * actual task rows have a due date. metaProject is also optional now —
- * a "Recently viewed" row for a project itself (not a task inside one)
- * has nothing to put there, so the meta line falls back to just
- * metaLabel on its own rather than printing a dangling "·".
+ * - metaLabel, metaProject, dueStatus and avatarInitials are optional. A project
+ *   visit has no project or actor, and only tasks have a due date.
+ * - showBorder lets the parent drop the divider on the last row.
+ * - With a taskId and projectId a click opens that task on the board
+ *   (utils/taskLinks.js); a commentId also scrolls to that comment.
+ * - isNew shows a "New" pill (text, not colour alone) above the timestamp. It clears
+ *   only when the row is opened: onOpen lets the parent persist that and update
+ *   its own state at once.
  *
- * avatarInitials is optional too: visit-log rows in "Recently viewed"
- * show only a timestamp, no avatar, so the avatar chip is skipped
- * entirely rather than rendering an empty circle.
- *
- * showBorder lets the parent (ForYouSection) skip the border on the
- * last row in each list, matching the wireframe exactly rather than
- * relying on a CSS :last-child rule that could silently stop matching
- * if the markup structure changes later.
- *
- * When a row carries a real taskId + projectId, clicking it goes straight
- * to that task on the Kanban board (selects its project and auto-opens
- * its edit modal — see utils/taskLinks.js) instead of the generic
- * #tasksitems/#projects page link. A mention row also carries a
- * commentId, which scrolls to and highlights that exact comment once the
- * task's modal opens, rather than just landing on the task in general.
- *
- * isNew (set on "Assigned to me" rows via utils/assignedTaskAlerts.js, and
- * on "Mentions" rows via utils/mentionAlerts.js — see ForYouSection.jsx)
- * renders a small "New" pill stacked above the timestamp/avatar column: a
- * labeled badge, not a bare colour dot, so it still reads without relying
- * on colour alone. Deliberately its own stacked column rather than sitting
- * inline next to the title — putting it in the title row (which has its
- * own `flex: '1 1 auto'`) pushed the pill to the title line's top edge
- * while the timestamp/avatar stayed vertically centered in the whole row,
- * visibly higher than them.
- *
- * isNew only clears once the row is actually opened, not on the next
- * poll/reload — onOpen (optional) is ForYouSection's hook for that: it
- * fires right alongside the openTaskOnBoard() navigation below, so the
- * parent can both persist the acknowledgment (markAssignedTaskOpened /
- * markMentionOpened) and update its own isNew state immediately, rather
- * than waiting for the next fetch to notice.
+ * The row is a fixed 80px (border-box, divider included) so the "New" pill or a long
+ * meta line never makes it taller than the placeholder and empty-state rows in
+ * ForYouSection, which use the same h-20.
  */
 export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, metaProject, dueStatus, dueStatusColor, timestamp, avatarInitials, showBorder, ariaLabel, taskId, projectId, commentId, isNew = false, onOpen }) {
   const isTaskLink = metaLabel !== 'Project' && !!taskId && !!projectId;
@@ -57,7 +25,7 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
     <a
       href={targetHash}
       aria-label={ariaLabel}
-      style={{ display: 'block' }}
+      className="block"
       onClick={(event) => {
         if (!isTaskLink) return;
         event.preventDefault();
@@ -65,56 +33,44 @@ export default function TaskRow({ icon, iconBg, iconColor, title, metaLabel, met
         openTaskOnBoard({ id: taskId, projectId, projectName: metaProject, commentId });
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 8px', borderBottom: showBorder ? `1px solid ${DASHBOARD_COLORS.rowBorder}` : 'none', borderRadius: 8 }}>
-        <span style={{ width: 34, height: 34, borderRadius: 8, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+      <div
+        className={`box-border flex h-20 items-center gap-[clamp(10px,3vw,16px)] rounded-lg px-2 py-3.5 ${showBorder ? 'border-b border-[var(--border)]' : ''}`}
+      >
+        {/* iconBg / iconColor are per-row data, so they stay inline. */}
+        <span className="flex size-[34px] flex-none items-center justify-center rounded-lg" style={{ background: iconBg }}>
           {icon({ size: 15, color: iconColor })}
         </span>
-        <div style={{ flex: '1 1 auto', minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {title}
-          </p>
-          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        <div className="min-w-0 flex-auto">
+          <p className="m-0 truncate text-sm font-semibold text-[var(--text-h)]">{title}</p>
+          <p className="m-0 mt-0.5 truncate text-[12.5px] text-[var(--text)]">
             {metaLabel}
             {metaProject && <> · {metaProject}</>}
             {dueStatus && (
               <>
                 {' · '}
-                {/* dueStatusColor is only passed for the overdue case
-                    ("due yesterday") — every other due status stays the
-                    same neutral grey as the rest of the line. */}
-                <span style={{ color: dueStatusColor || DASHBOARD_COLORS.textFaint, fontWeight: dueStatusColor ? 600 : 400 }}>
+                {/* dueStatusColor is only passed for overdue tasks. */}
+                <span className={dueStatusColor ? 'font-semibold' : 'font-normal'} style={dueStatusColor ? { color: dueStatusColor } : undefined}>
                   {dueStatus}
                 </span>
               </>
             )}
           </p>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flex: 'none' }}>
+        <div className="flex flex-none flex-col items-end gap-1">
           {isNew && (
-            <span
-              style={{
-                fontSize: 10,
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: 0.3,
-                color: DASHBOARD_COLORS.accentGreen,
-                background: 'var(--accent-bg)',
-                borderRadius: 999,
-                padding: '1px 6px',
-              }}
-            >
+            <span className="rounded-full bg-[var(--accent-bg)] px-1.5 py-px text-[10px] font-bold tracking-[0.3px] text-[var(--accent)] uppercase">
               New
             </span>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 12, color: DASHBOARD_COLORS.textFaint, whiteSpace: 'nowrap' }}>{timestamp}</span>
-            {/* Two-letter initials stand in for a real avatar image, which
-                doesn't exist yet — there's no user/profile-photo data to
-                pull from at this stage. Only rendered when provided: the
-                "Recently viewed" visit-log rows have no actor, so they
-                show just the timestamp. */}
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs whitespace-nowrap text-[var(--text)]">{timestamp}</span>
+            {/* Initials stand in for an avatar image (none exists). Omitted when not given:
+                visit-log rows have no actor. */}
             {avatarInitials && (
-              <span title={avatarInitials} style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--accent-bg)', border: '1px solid var(--accent-border)', color: 'var(--accent)', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+              <span
+                title={avatarInitials}
+                className="flex size-7 flex-none items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent)]"
+              >
                 {avatarInitials}
               </span>
             )}

@@ -12,6 +12,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
+const InvitationHistory = require('../models/InvitationHistory');
 
 const { requireAuth } = require('../middleware/auth');
 const { hasPermission } = require('../middleware/projectPermissions');
@@ -21,6 +22,7 @@ const {
   isValidInvitationToken,
   isInvitationExpired,
 } = require('../utils/invitationTokens');
+const { recordInvitationHistory } = require('../utils/invitationHistory');
 
 const router = express.Router();
 
@@ -275,6 +277,110 @@ router.get('/received', async (req, res, next) => {
   }
 });
 
+// SPRINT 6 - Invitation history (checklist #12): what happened to
+// invitations that are no longer pending, with a date-range filter on when
+// they were originally sent.
+// GET /api/invitations/history?direction=all|received|sent&from=&to=
+//
+// direction 'received' = invitations that were sent TO this account's
+// email; 'sent' = invitations sent FROM any project this account currently
+// has invite_members permission in (same scoping GET /sent above already
+// uses) — not just ones this exact account sent, matching how /sent
+// already shows every invite in a project you can manage, not only your
+// own. 'all' (default) is both, de-duplicated.
+router.get('/history', async (req, res, next) => {
+  try {
+    const email = req.user.email.trim().toLowerCase();
+    const actorId = String(req.user._id);
+
+    const direction = ['received', 'sent'].includes(req.query.direction)
+      ? req.query.direction
+      : 'all';
+
+    // invitedAt range filter — same field the Sent/Received tabs already
+    // sort by, so "last 30 days" here means the same thing it would on
+    // those tabs. 'to' is inclusive through the end of that calendar day.
+    const invitedAtFilter = {};
+    const fromDate = req.query.from ? new Date(req.query.from) : null;
+    if (fromDate && !Number.isNaN(fromDate.getTime())) {
+      invitedAtFilter.$gte = fromDate;
+    }
+    const toDate = req.query.to ? new Date(req.query.to) : null;
+    if (toDate && !Number.isNaN(toDate.getTime())) {
+      const endOfDay = new Date(toDate);
+      endOfDay.setHours(23, 59, 59, 999);
+      invitedAtFilter.$lte = endOfDay;
+    }
+
+    const queries = [];
+
+    if (direction === 'received' || direction === 'all') {
+      const query = { email };
+      if (Object.keys(invitedAtFilter).length) query.invitedAt = invitedAtFilter;
+      queries.push(InvitationHistory.find(query).lean());
+    }
+
+    if (direction === 'sent' || direction === 'all') {
+      // Same permission scoping as GET /sent: every project where this
+      // account currently has invite_members, not just projects it owns.
+      const projects = await Project.find(
+        { 'members.userId': actorId },
+        '_id members',
+      ).lean();
+
+      const managedProjectIds = projects
+        .filter((project) => {
+          const member = (project.members || []).find(
+            (item) => String(item.userId) === actorId,
+          );
+          return member && hasPermission(member.role, 'invite_members');
+        })
+        .map((project) => String(project._id));
+
+      if (managedProjectIds.length) {
+        const query = { projectId: { $in: managedProjectIds } };
+        if (Object.keys(invitedAtFilter).length) query.invitedAt = invitedAtFilter;
+        queries.push(InvitationHistory.find(query).lean());
+      }
+    }
+
+    const rows = (await Promise.all(queries)).flat();
+
+    // 'all' can double-count a project you invited yourself into (rare,
+    // but possible) — de-dupe by _id rather than assume it can't happen.
+    const seen = new Set();
+    const invitations = rows
+      .filter((row) => {
+        const id = String(row._id);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .map((row) => ({
+        id: String(row._id),
+        projectId: row.projectId,
+        projectName: row.projectName,
+        email: row.email,
+        role: row.role,
+        invitedAt: row.invitedAt,
+        invitedBy: row.invitedByName || row.invitedByEmail || 'Project team',
+        resolvedAt: row.resolvedAt,
+        status: row.status,
+        // Which tab this row would have belonged to while it was pending —
+        // drives the "You joined as..." vs "Invited by..." line client-side.
+        direction: row.email === email ? 'received' : 'sent',
+      }));
+
+    invitations.sort(
+      (a, b) => new Date(b.invitedAt || 0) - new Date(a.invitedAt || 0),
+    );
+
+    res.json({ ok: true, data: invitations });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // SPRINT 3 - Securely preview an invitation.
 // POST /api/invitations/:projectId/preview
 //
@@ -490,6 +596,28 @@ router.post('/:projectId/decline', async (req, res, next) => {
         : hashInvitationToken(token),
     };
 
+    // SPRINT 6 - Fetched (not just matched) before the pull below so there's
+    // a snapshot of the invitation to write to history (checklist #12) once
+    // it's gone from inviteDetails. select('+...') re-includes invitedBy's
+    // sibling tokenHash field is NOT needed here, only invitedBy/role/invitedAt.
+    const matchedProject = await Project.findOne({
+      _id: projectId,
+      archived: { $ne: true },
+
+      // Do not decline invitations for projects
+      // the authenticated user has already joined.
+      'members.userId': { $ne: actorId },
+      'members.email': { $ne: email },
+
+      inviteDetails: {
+        $elemMatch: invitationMatch,
+      },
+    });
+
+    const invitationSnapshot = matchedProject?.inviteDetails.find(
+      (item) => item.email === email,
+    );
+
     // SPRINT 3 - Atomically consume the invitation.
     //
     // Remove the invitation from both the legacy invites
@@ -523,6 +651,16 @@ router.post('/:projectId/decline', async (req, res, next) => {
         ok: false,
         error:
           'This invitation is invalid, expired or does not belong to your account.',
+      });
+    }
+
+    // SPRINT 6 - Keep a history row now that this invitation is leaving
+    // inviteDetails for good (checklist #12).
+    if (matchedProject && invitationSnapshot) {
+      recordInvitationHistory({
+        project: matchedProject,
+        invitation: invitationSnapshot,
+        status: 'declined',
       });
     }
 

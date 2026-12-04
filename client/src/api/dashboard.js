@@ -5,7 +5,12 @@
 
 import { API_BASE, authHeaders } from './auth';
 
-async function api(path = '', options = {}) {
+// `raw: true` returns the whole { ok, data, ...extra } envelope instead of
+// just `data` — for the one caller (fetchRecentActivity) that needs an
+// extra top-level field alongside the array. Every other caller here wants
+// just the data, so that stays the default rather than updating every
+// call site to unwrap `.data` itself.
+async function api(path = '', options = {}, { raw = false } = {}) {
   let response;
   try {
     response = await fetch(`${API_BASE}/api/dashboard${path}`, {
@@ -23,7 +28,7 @@ async function api(path = '', options = {}) {
     throw new Error('The server returned an unexpected response.');
   }
   if (!response.ok || !json.ok) throw new Error(json.error || 'The request failed.');
-  return json.data;
+  return raw ? json : json.data;
 }
 
 // GET /api/dashboard/my-tasks
@@ -36,10 +41,24 @@ export function fetchMyTaskStats() {
 // projectId is optional; omit it (or pass '') for activity across every
 // project the signed-in user belongs to — Activity.jsx's "Project" filter
 // is the only caller that passes one.
-export function fetchRecentActivity(limit = 30, projectId = '') {
+//
+// Returns the entries array as before (RecentActivity.jsx's Array.isArray
+// check and .map are unaffected), but with `viewerRole` and
+// `viewerActivityKinds` attached as extra properties on that same array —
+// the signed-in user's role on the filtered project, and which activity
+// kinds that role can see there (see ACTIVITY_VISIBILITY in
+// server/middleware/projectPermissions.js). Both are null when no single
+// project is filtered, or when the viewer has no role restriction to
+// report. Only Activity.jsx reads them; everything else keeps treating
+// the return value as a plain array.
+export async function fetchRecentActivity(limit = 30, projectId = '') {
   const query = new URLSearchParams({ limit: String(limit) });
   if (projectId) query.set('projectId', projectId);
-  return api(`/activity?${query.toString()}`);
+  const json = await api(`/activity?${query.toString()}`, {}, { raw: true });
+  const data = Array.isArray(json.data) ? json.data : [];
+  data.viewerRole = json.viewerRole ?? null;
+  data.viewerActivityKinds = json.viewerActivityKinds ?? null;
+  return data;
 }
 
 // GET /api/dashboard/mentions — backs ForYouSection.jsx's "Mentions" tab:

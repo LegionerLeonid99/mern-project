@@ -5,17 +5,9 @@ import { CheckListIcon, ClockIcon, FolderIcon, PlusIcon } from './dashboardIcons
 import { DASHBOARD_COLORS } from './dashboardColors';
 
 /**
- * What a signed-in user with zero projects sees instead of the normal
- * dashboard. The regular dashboard (stat cards, For you, AI context,
- * project progress, upcoming deadlines, activity) is all built around
- * having at least one project to pull data from — showing it empty or
- * full of zeroes to a brand-new account is confusing rather than
- * helpful, so this replaces it with a single, focused "create your
- * first project" call to action instead.
- *
- * MainContent decides whether to render this or the normal dashboard
- * (see the hasProjects check there); this component only renders the
- * empty-state body, not the WelcomeStrip above it.
+ * What a signed-in user with no projects sees instead of the dashboard: one call to
+ * action to create a first project. MainContent decides when to render it (the
+ * hasProjects check); the WelcomeStrip above is not part of it.
  */
 const HIGHLIGHTS = [
   { icon: CheckListIcon, title: 'Track tasks on a Kanban board', text: 'Move work through stages, assign it, and set deadlines.' },
@@ -27,9 +19,8 @@ export default function FirstTimeDashboard({ onProjectCreated }) {
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
 
-  // Mirrors Projects.jsx's handleCreate: throws on failure so the dialog
-  // can show the message itself, and tells MainContent a project now
-  // exists so it can switch away from this empty state.
+  // Mirrors Projects.jsx handleCreate: throw on failure so the dialog shows the
+    // message, and tell MainContent a project now exists.
   const handleCreate = async (fields) => {
     const created = await api('', { method: 'POST', body: JSON.stringify(fields) });
     setShowCreate(false);
@@ -39,19 +30,19 @@ export default function FirstTimeDashboard({ onProjectCreated }) {
   };
 
   return (
-    <div style={{ margin: '0 clamp(20px, 4vw, 56px) 40px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 28, padding: '48px 24px', textAlign: 'center' }}>
+    <div className="mx-[clamp(20px,4vw,56px)] mb-10 flex flex-col items-center gap-7 px-6 py-12 text-center">
       <div
         aria-hidden="true"
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56, borderRadius: 14, background: 'var(--accent-bg)' }}
+        className="flex size-14 items-center justify-center rounded-[14px] bg-[var(--accent-bg)]"
       >
         <FolderIcon size={26} color={DASHBOARD_COLORS.accentGreen} strokeWidth={1.8} />
       </div>
 
       <div>
-        <h2 style={{ margin: '0 0 8px', fontSize: 22, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary }}>
+        <h2 className="m-0 mb-2 text-[22px] font-semibold text-[var(--text-h)]">
           Let's get your first project started
         </h2>
-        <p style={{ margin: 0, maxWidth: 440, fontSize: 14.5, lineHeight: 1.6, color: DASHBOARD_COLORS.textMuted }}>
+        <p className="m-0 max-w-[440px] text-[14.5px] leading-[1.6] text-[var(--text)]">
           Your dashboard fills in once you have a project, tasks, and a team to work with. Create one to get going.
         </p>
       </div>
@@ -59,29 +50,29 @@ export default function FirstTimeDashboard({ onProjectCreated }) {
       <button
         type="button"
         onClick={() => setShowCreate(true)}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 8, border: 'none', background: 'var(--accent)', color: 'var(--bg)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
+        className="flex cursor-pointer items-center gap-2 rounded-lg bg-[var(--accent)] px-[18px] py-2.5 text-sm font-semibold text-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       >
         <PlusIcon size={14} color="var(--bg)" />
         Create a project
       </button>
 
       {error && (
-        <p role="alert" style={{ margin: 0, fontSize: 13, color: DASHBOARD_COLORS.accentRed }}>
+        <p role="alert" className="m-0 text-[13px] text-[var(--danger)]">
           {error}
         </p>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 20, width: '100%', maxWidth: 760, marginTop: 12, textAlign: 'left' }}>
+      <div className="mt-3 grid w-full max-w-[760px] grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-5 text-left">
         {HIGHLIGHTS.map(({ icon: Icon, title, text }) => (
-          <div key={title} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 18, borderRadius: 10, border: `1px solid ${DASHBOARD_COLORS.border}` }}>
+          <div key={title} className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--border)] p-[18px]">
             <div
               aria-hidden="true"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 8, background: 'var(--accent-bg)' }}
+              className="flex size-8 items-center justify-center rounded-lg bg-[var(--accent-bg)]"
             >
               <Icon size={16} color={DASHBOARD_COLORS.accentGreen} />
             </div>
-            <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: DASHBOARD_COLORS.textPrimary }}>{title}</p>
-            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: DASHBOARD_COLORS.textMuted }}>{text}</p>
+            <p className="m-0 text-[13.5px] font-semibold text-[var(--text-h)]">{title}</p>
+            <p className="m-0 text-[13px] leading-normal text-[var(--text)]">{text}</p>
           </div>
         ))}
       </div>
