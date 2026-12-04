@@ -44,6 +44,16 @@ export default defineConfig({
         'src/pages/ProjectBoard.jsx',
         'src/components/kanban/ProjectCalendar.jsx',
         'src/components/TaskWorkspace.jsx',
+
+        // SPRINT 6 - Include membership and profile coverage.
+        'src/components/members/**',
+        'src/components/profile/**',
+        'src/pages/Members.jsx',
+        'src/pages/MemberProfile.jsx',
+        'src/pages/MyProfile.jsx',
+        'src/api/membersApi.js',
+        'src/api/profile.js',
+        'src/components/UserAvatar.jsx',
       ],
       exclude: ['src/**/*.test.js', 'src/**/*.spec.*'],
     },
