@@ -212,14 +212,13 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | Variable | Notes |
 |---|---|
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | From your GitHub OAuth app, see [Sign in with GitHub](#sign-in-with-github-optional) |
+| `GITHUB_OAUTH_SCOPE` | `read:user user:email` | OAuth scopes requested from GitHub during sign-in |
 
 ### Client (optional)
 
 | Variable | Default | Notes |
 |---|---|---|
 | `VITE_API_BASE_URL` | `http://localhost:5001` | Put it in `client/.env` only if the API runs somewhere else |
-
-> ⭐ **TO FINISH (Daniil):** check this table against what you built for sign in, GitHub and emails, and add any variable I missed.
 
 ---
 
@@ -292,7 +291,14 @@ Email and password sign in works without this. To add the GitHub button:
 3. Copy the client ID and a new client secret into `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `server/.env`.
 4. Restart the server.
 
-> ⭐ **TO FINISH (Daniil):** check these steps, and say whether the "Import GitHub Issues" button needs a personal access token for private repositories.
+
+## Daniil's important GitHub Issues Button note:
+
+The Import GitHub Issues button (client/src/components/ImportGithubModal.jsx) opens a modal where:
+
+1. Public repositories can be imported without a token.
+2. Private repositories require a personal access token (entered in the optional token field in the modal, or via GitHub OAuth sign-in). 
+3. The token is used 3 once for that import (Authorization: Bearer <token> in server/utils/githubImport.js) and is never stored.
 
 ---
 
@@ -488,7 +494,13 @@ The decisions each of us made that a new developer should know about.
 
 ### Daniil
 
-> ⭐ **TO FINISH (Daniil):** your assumptions here (sign in, sessions, email, shortcuts, GitHub import).
+- **Each account allows one active browser session at a time.** When you sign in from a second browser, the server detects the conflict and lets you switch or replace the session.
+- **Recent logins are stored only in `localStorage`.** The browser saves your recent login cards locally (`g10.recentLogins`) so other users' accounts are never shown from the server.
+- **Password reset emails use `nodemailer` over SMTP.** The server requires SMTP settings in `.env` and has no development fallback when email sending is not configured.
+- **The notifications feed uses existing activity records.** The `/api/dashboard` endpoints aggregate `Activity` entries and track unread items with the `notificationsSeenAt` field on the user.
+- **Keyboard shortcuts are disabled on auth pages.** Global shortcuts work across the main workspace, but turn off on `#login` and `#signup` so they do not block text input.
+- **GitHub imports target accessible repositories.** The import feature reads public repositories or repositories available with the configured credentials.
+- **GitLab CI/CD checks every push and merge request.** The `.gitlab-ci.yml` pipeline runs `client:lint`, `server:syntax`, `server:test`, `client:test`, and `client:build` automatically.
 
 ---
 
@@ -516,7 +528,13 @@ The main tools and the reason for each are in [Stack](#stack). Here are the link
 
 I used React and Express for the Projects page, the Prompt Library and the Task Archive. I used Mongoose for the `Project` and `ProjectPreference` models, and `node:test` so the route tests run with fake models and no database.
 
-> ⭐ **TO FINISH (Laurat, Fontaine, Aiysha, Daniil):** add a short line each. Which library did you add for your area, what does it do, and why that one and not another?
+> ⭐ **TO FINISH (Laurat, Fontaine, Aiysha):** add a short line each. Which library did you add for your area, what does it do, and why that one and not another?
+
+
+### Daniil
+
+I added nodemailer (^10.6.1, updated to ^10.6.2) in server/package.json. It sends emails (such as password reset emails) from the Node.js server over SMTP.
+It is the standard, zero-dependency Node.js email library and works directly with any SMTP server without needing a paid third-party API service.
 
 ---
 
