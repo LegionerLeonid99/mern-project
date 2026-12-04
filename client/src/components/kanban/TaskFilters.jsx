@@ -153,9 +153,7 @@ export default function TaskFilters({
       >
         <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--code-bg)]">
           <div className="flex h-11 items-center gap-3 px-3 py-0">
-            <h2 className="!m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
-              Filters
-            </h2>
+            <h2 className="kanban-section-label">Filters</h2>
             <button
               type="button"
               aria-expanded={expanded}

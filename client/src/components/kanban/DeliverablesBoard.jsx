@@ -320,9 +320,7 @@ export default function DeliverablesBoard({ anchors, onSave, busy = false, canEd
       className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--code-bg)]"
     >
       <div className="flex h-11 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-0 md:h-auto md:py-1.5">
-        <h2 className="!m-0 !text-[11px] !font-semibold uppercase !tracking-[0.6px] !leading-normal">
-          Final Deliverables
-        </h2>
+        <h2 className="kanban-section-label">Final Deliverables</h2>
 
         <ul className="hidden flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--text)] sm:flex">
           {anchors.map((group) => (

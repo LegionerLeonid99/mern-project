@@ -160,11 +160,7 @@ function ProjectCalendar({
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="w-full md:w-auto">
-          <h2
-            id={headingId}
-            className="!m-0 !text-base !font-semibold !tracking-normal"
-            aria-live="polite"
-          >
+          <h2 id={headingId} className="kanban-section-title" aria-live="polite">
             {monthLabel}
           </h2>
           <button

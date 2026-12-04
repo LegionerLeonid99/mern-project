@@ -288,6 +288,23 @@
   color: var(--text-h);
 }
 
+.kanban-section-label,
+.kanban-section-title {
+  margin: 0;
+  font-weight: 600;
+}
+.kanban-section-label {
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.kanban-section-title {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  letter-spacing: normal;
+}
+
 /* Hairlines separate surfaces; stronger borders identify interactive controls. */
 :is(.prototype-kanban, .prototype-dialog) :is(input:not([type='checkbox']), select, textarea),
 :is(.prototype-kanban, .prototype-dialog) button:not(.kanban-primary):not([aria-pressed='true']) {

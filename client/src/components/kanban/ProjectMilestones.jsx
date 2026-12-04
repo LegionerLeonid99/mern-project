@@ -535,7 +535,7 @@ function ProjectMilestones({ projectId, tasks, members, canEdit = false }) {
         className={`${items.length > 0 ? 'mb-1.5' : 'mb-4'} flex items-center justify-between gap-3`}
       >
         <div>
-          <h2 className="!m-0 !text-base !font-semibold !tracking-normal">Milestones</h2>
+          <h2 className="kanban-section-title">Milestones</h2>
           {status === 'success' && (
             <p className="text-sm tabular-nums text-[var(--text)]">
               {achievedCount} of {items.length} milestones achieved
