@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=70",
-    "test:ci": "node --test --experimental-test-coverage --test-coverage-lines=70 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml"
+    "test:ci": "node --test --experimental-test-coverage --test-coverage-lines=70 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml",
+    "test:integration": "node --test --test-concurrency=1 \"tests-integration/*.integration.js\""
   },
   "keywords": [],
   "author": "",
@@ -20,5 +21,8 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.12.1",
     "nodemailer": "^10.6.2"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^11.4.0"
   }
 }
