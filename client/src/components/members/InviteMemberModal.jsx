@@ -126,7 +126,7 @@ function InviteMemberModal({
         aria-modal="true"
         aria-labelledby="invite-member-title"
         onKeyDown={handleKeyDown}
-        className="kardex-invite-modal w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
+        className="kardex-invite-modal max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-6 shadow-[var(--shadow)]"
       >
         {/* Invitation dialog heading */}
         <h2
