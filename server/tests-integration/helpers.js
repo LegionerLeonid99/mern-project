@@ -124,5 +124,14 @@ module.exports = {
   signIn,
   startClient,
   waitFor,
-  models: { User, Project, ProjectPreference, ActivityLog, InvitationHistory },
+  models: {
+    User,
+    Project,
+    ProjectPreference,
+    ActivityLog,
+    InvitationHistory,
+    get Task() {
+      return mongoose.models.KanbanTask;
+    },
+  },
 };
