@@ -1719,6 +1719,163 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
     },
   );
 
+  await t.test('rejects an invalid project ID on the task list', async () => {
+    const response = await request('invalid', '/tasks');
+    assert.deepEqual(response, { status: 400, data: { error: 'Invalid project ID.' } });
+  });
+
+  await t.test('returns 404 for a well-formed project ID that does not exist', async () => {
+    const response = await request('f'.repeat(24), '/tasks');
+    assert.deepEqual(response, { status: 404, data: { error: 'Project not found.' } });
+  });
+
+  for (const [resource, method, path, error] of [
+    ['task', 'PATCH', '/tasks/invalid', 'Invalid task ID.'],
+    ['milestone', 'DELETE', '/milestones/invalid', 'Invalid milestone ID.'],
+    ['comment', 'DELETE', `${anotherTaskPath}/invalid`, 'Invalid comment ID.'],
+    [
+      'prompt record',
+      'DELETE',
+      `/tasks/${other._id}/prompt-records/invalid`,
+      'Invalid prompt record ID.',
+    ],
+  ]) {
+    await t.test(`rejects a malformed ${resource} ID`, async () => {
+      assert.deepEqual(await request(alpha, path, method), { status: 400, data: { error } });
+    });
+  }
+
+  await t.test('comment lookup returns 404 for a malformed project ID', async () => {
+    const response = await request('invalid', anotherTaskPath);
+    assert.deepEqual(response, { status: 404, data: { error: 'Project not found.' } });
+  });
+
+  await t.test(
+    'a project member cannot fetch a task’s comments under a different project',
+    async () => {
+      const response = await request(beta, anotherTaskPath);
+      assert.deepEqual(response, {
+        status: 404,
+        data: { error: 'Task not found in this project.' },
+      });
+    },
+  );
+
+  await t.test('rejects overlapping mentions in a comment', async () => {
+    const mention = { memberId: member.email, start: 0 };
+    const response = await request(alpha, anotherTaskPath, 'POST', {
+      text: `@${member.name}`,
+      mentions: [mention, mention],
+    });
+    assert.deepEqual(response, {
+      status: 400,
+      data: { error: 'Comment mentions cannot overlap.' },
+    });
+  });
+
+  await t.test(
+    'editing a comment returns 404 if it disappears before the write',
+    async (context) => {
+      const createdComment = await request(alpha, anotherTaskPath, 'POST', { text: 'Original.' });
+      assert.equal(createdComment.status, 201);
+      const removeComment = kanbanModels.TaskComment.findOneAndDelete;
+      context.mock.method(kanbanModels.TaskComment, 'findOneAndUpdate', async (query) => {
+        await removeComment(query);
+        return null;
+      });
+
+      const response = await request(
+        alpha,
+        `${anotherTaskPath}/${createdComment.data.id}`,
+        'PATCH',
+        {
+          text: 'Revised.',
+        },
+      );
+      assert.deepEqual(response, {
+        status: 404,
+        data: { error: 'Editable comment not found.' },
+      });
+    },
+  );
+
+  await t.test('task creation rejects an assignee outside the project', async () => {
+    const response = await request(alpha, '/tasks', 'POST', {
+      title: 'Invalid assignment',
+      assigneeUserId: 'nonmember@example.com',
+    });
+    assert.deepEqual(response, {
+      status: 400,
+      data: { error: 'The assignee must be a registered member of this project.' },
+    });
+  });
+
+  await t.test(
+    'reassignment returns 409 without overwriting a concurrent reassignment',
+    async (context) => {
+      const task = await kanbanModels.Task.create({
+        projectId: alpha,
+        title: 'Concurrent assignment',
+        assigneeUserId: member.email,
+      });
+      const updateTask = kanbanModels.Task.findOneAndUpdate;
+      context.mock.method(kanbanModels.Task, 'findOneAndUpdate', async (query, update, options) => {
+        await updateTask(
+          { _id: task._id, projectId: alpha },
+          {
+            $set: { assigneeUserId: authorMember.email },
+          },
+        );
+        return updateTask(query, update, options);
+      });
+
+      const response = await request(alpha, `/tasks/${task._id}`, 'PATCH', {
+        assigneeUserId: otherMember.email,
+      });
+      assert.deepEqual(response, {
+        status: 409,
+        data: {
+          error:
+            'The task has changed or is no longer available to you. Refresh the board and try again.',
+        },
+      });
+      const stored = await kanbanModels.Task.findOne({ _id: task._id }).lean();
+      assert.equal(stored.assigneeUserId, authorMember.email);
+    },
+  );
+
+  await t.test(
+    'a Mongoose validation error returns 400 with the validation message',
+    async (context) => {
+      const failure = new mongoose.Error.ValidationError();
+      failure.addError(
+        'title',
+        new mongoose.Error.ValidatorError({ message: 'Title is required.' }),
+      );
+      context.mock.method(kanbanModels.Task, 'create', async () => {
+        throw failure;
+      });
+
+      const response = await request(alpha, '/tasks', 'POST', { title: 'Contract test' });
+      assert.deepEqual(response, { status: 400, data: { error: failure.message } });
+    },
+  );
+
+  await t.test(
+    'an unexpected project lookup failure returns 500 without database details',
+    async (context) => {
+      context.mock.method(Project, 'findById', async () => {
+        throw new Error('Internal project storage failure');
+      });
+
+      const response = await request(alpha, '/tasks');
+      assert.deepEqual(response, {
+        status: 500,
+        data: { error: 'Could not save or load Kanban data. Please try again.' },
+      });
+    },
+  );
+
   ready = false;
   assert.equal((await request('a', '/tasks')).status, 503);
   assert.equal((await request('a', '/milestones')).status, 503);
