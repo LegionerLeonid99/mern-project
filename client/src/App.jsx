@@ -116,6 +116,7 @@ function App() {
   const [page, setPage] = useState(() => resolvePageKey(prefs.defaultLandingPage))
   const [switchState, setSwitchState] = useState({ phase: 'idle', name: '' })
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [switchEpoch, setSwitchEpoch] = useState(0)
 
   // Derived state for the page transition: whenever the resolved route changes we
   // re-key the wrapper around <Page /> (forcing a fresh mount so the CSS enter
@@ -139,6 +140,11 @@ function App() {
       }
       setSwitchState({ phase: nextPhase, name: detail.name || '' })
       if (nextPhase === 'phase-in') {
+        // A different account is now active: go to the dashboard and remount the page so
+        // nothing from the previous account's page (board, tasks, members...) lingers.
+        // Changing route already remounts the page; only force a remount when already on Home.
+        if (window.location.hash !== '#home') window.location.hash = '#home'
+        else setSwitchEpoch((n) => n + 1)
         phaseInTimer = window.setTimeout(() => {
           setSwitchState({ phase: 'idle', name: '' })
         }, 400)
@@ -324,7 +330,7 @@ function App() {
           {/* Keyed wrapper re-mounts on route change so the enter transition replays
               on the standalone auth screens too (transitions pref / reduced motion
               are honoured purely in CSS via the <html> data attributes). */}
-          <div key={pageView.key} className={`flex w-full flex-col items-stretch ${pageTransitionClass}`}>
+          <div key={`${pageView.key}:${switchEpoch}`} className={`flex w-full flex-col items-stretch ${pageTransitionClass}`}>
             <Page />
           </div>
         </main>
@@ -355,7 +361,7 @@ function App() {
           <main id="main-content" tabIndex={-1} className={`flex min-w-0 flex-1 flex-col items-stretch justify-start focus:outline-none ${selfPaddedPages.has(page) ? '' : 'gap-6 p-4 md:p-6'}`}>
             {/* Keyed wrapper: fresh mount per route change replays the CSS page-enter
                 animation; layout classes keep pages stretching exactly as before. */}
-            <div key={pageView.key} className={`flex min-w-0 flex-1 flex-col items-stretch ${pageTransitionClass}`}>
+            <div key={`${pageView.key}:${switchEpoch}`} className={`flex min-w-0 flex-1 flex-col items-stretch ${pageTransitionClass}`}>
               <Page />
             </div>
           </main>
