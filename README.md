@@ -21,6 +21,7 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 15. [Branching and workflow](#branching-and-workflow)
 16. [Known limitations](#known-limitations)
 17. [Team](#team)
+18. [AI use](#ai-use)
 
 ---
 
@@ -77,7 +78,7 @@ cm6311-group-10/
 │       ├── components/      Shared UI, with folders for kanban, members, invitations,
 │       │                    dashboard, notifications, profile and ui
 │       ├── api/             Functions that call the server (auth, projects, prompts, tasks, ...)
-│       ├── utils/           Plain helper functions, each with its own test file
+│       ├── utils/           Plain helper functions and hooks, with tests next to them
 │       ├── styles/          Page CSS
 │       └── test/            Vitest setup and fetch mock
 ├── server/                  Express 5 API
@@ -85,11 +86,11 @@ cm6311-group-10/
 │   ├── routes/              One router per area (auth, projects, members, invitations, ...)
 │   ├── kanban/              Kanban router, models and rules (tasks, comments, milestones, prompt records)
 │   ├── models/              Mongoose models (User, Project, ProjectPreference, ActivityLog, ...)
-│   ├── middleware/          Sign-in check and role permissions
+│   ├── middleware/          Sign-in, database and project checks, and role permissions
 │   ├── services/            Email service
 │   ├── jobs/                Reminder email job
 │   ├── utils/               Helpers (mailer, tokens, GitHub import, ...)
-│   ├── scripts/             One-off migration scripts
+│   ├── scripts/             One-off maintenance scripts and an API smoke test
 │   ├── tests/               Unit tests (node:test)
 │   ├── tests-integration/   Integration tests against a real MongoDB
 │   └── seed.js              Demo data
@@ -187,7 +188,7 @@ Create `server/.env` from `server/.env.example`. The server reads it on start, s
 | `EMAIL_REMINDER_INTERVAL_MS` | No | `900000` (15 minutes). How often the reminder job runs |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | No | Only for GitHub sign in |
 | `GITHUB_OAUTH_SCOPE` | No | Default `read:user user:email`. The OAuth scopes requested from GitHub during sign in |
-| `VITE_API_BASE_URL`, `VITE_API_URL` | No | In `client/.env`, only if the API is not at `http://localhost:5001`. Set both |
+| `VITE_API_BASE_URL`, `VITE_API_URL` | No | In `client/.env`, only if the API is not at `http://localhost:5001`. Either one works, and `VITE_API_BASE_URL` wins if both are set |
 
 ---
 
@@ -265,25 +266,25 @@ The decisions we made as a team that a new developer should know about, grouped 
 
 ### Projects, archive and Prompt Library
 
-- The Prompt Library has no collection of its own. It only reads the Kanban tasks and their prompt records, so there is one source of truth and nothing to keep in sync.
-- Order and favourites are per person. They are saved in the `ProjectPreference` collection, one row per person and project, with a unique index. Before this there was one shared order number on each project, and a plain member could not reorder at all.
-- Permissions are checked on the server and the client only hides buttons. Each prompt and archived task comes with `canDelete` / `canRestore`, worked out from the person's role, so the page never shows a button that would not work.
-- The Prompt Library only shows prompts from projects you are a member of. The server finds your projects by your email, then loads the prompts from those projects. Archived projects are included, because their prompts are still worth finding.
-- Archiving a project does not delete it. It just sets `archived` and `archivedAt`, and archiving twice keeps the first date. Restoring puts the project back at the bottom of the active list. The trade-off is that archived projects pile up, because they cannot be deleted yet.
-- Archived tasks are hidden, not removed. The Task Archive's Archive button moves every Done task off the board in one go, and a single task can be restored later. The board and dashboard counts skip archived tasks.
-- Deleting an archived task is permanent and also removes its prompt records and comments. It only works on archived tasks, so a task on the board can never be deleted from the archive page.
-- A project keeps a small copy of each member's name and email (and fallback task numbers). This makes the lists fast, and the trade-off is that a changed name is not updated everywhere automatically.
-- The invite list on a project repeats the emails in `inviteDetails`. `invites` is a quick "already invited?" check, and `inviteDetails` (which has the role) is the source of truth.
-- Role names are written in several places (the Project schema, the permissions map and the client list). A test checks that they agree.
+- **The Prompt Library has no collection of its own.** It only reads the Kanban tasks and their prompt records, so there is one source of truth and nothing to keep in sync.
+- **Order and favourites are per person.** They are saved in the `ProjectPreference` collection, one row per person and project, with a unique index. Before this there was one shared order number on each project, and a plain member could not reorder at all.
+- **Permissions are checked on the server and the client only hides buttons.** Each prompt and archived task comes with `canDelete` / `canRestore`, worked out from the person's role, so the page never shows a button that would not work.
+- **The Prompt Library only shows prompts from projects you are a member of.** The server finds your projects by your email, then loads the prompts from those projects. Archived projects are included, because their prompts are still worth finding.
+- **Archiving a project does not delete it.** It just sets `archived` and `archivedAt`, and archiving twice keeps the first date. Restoring puts the project back at the bottom of the active list. The trade-off is that archived projects pile up, because they cannot be deleted yet.
+- **Archived tasks are hidden, not removed.** The Task Archive's Archive button moves every Done task off the board in one go, and a single task can be restored later. The board and dashboard counts skip archived tasks.
+- **Deleting an archived task is permanent and also removes its prompt records and comments.** It only works on archived tasks, so a task on the board can never be deleted from the archive page.
+- **A project keeps a small copy of each member's name and email (and fallback task numbers).** This makes the lists fast, and the trade-off is that a changed name is not updated everywhere automatically.
+- **The invite list on a project repeats the emails in `inviteDetails`.** `invites` is a quick "already invited?" check, and `inviteDetails` (which has the role) is the source of truth.
+- **Role names are written in several places (the Project schema, the permissions map and the client list).** A test checks that they agree.
 
 ### Dashboard, activity and email delivery
 
-- **Activity is its own append-only collection, not an array on Project or Task.** Task moves/edits and project-join events are both "things that happened," not an attribute of any single document, so they live in ActivityLog with a projectId reference rather than being embedded. Embedding would mean an unbounded array on the Project document and awkward cross-project queries (e.g. "all activity across my projects").
+- **Activity is its own append-only collection, not an array on Project or Task.** Task moves/edits and project-join events are both "things that happened," not an attribute of any single document, so they live in ActivityLog with a projectId reference rather than being embedded. Embedding would mean an unbounded array on the Project document and awkward cross-project queries (for example "all activity across my projects").
 - **Project name and task title are copied onto each activity row at write time, not looked up at read time.** A later project rename or task-title edit doesn't rewrite history, and the feed never needs an extra join per row. The trade-off: a renamed project won't retroactively update old activity text.
-- The feed's verb is a closed set of values (created, moved, marked_done, updated_description, joined_project, handed_off, assigned) rather than a free-text string, so the phrase-builder on the client can safely switch on known values and a new event type can't silently go unrendered.
-- **Whether a row reads as "you" or "they" is computed per viewer at read time (the "mine" flag), never stored.** The same joined_project row has to read as "You accepted the invitation to X" for the person who joined and "Inviter added accepter to X" for everyone else — storing a fixed value on write would be wrong for every viewer except the one who triggered it.
-- **Activity visibility is role-based and enforced on the server, not just hidden on the client.** An observer only sees membership events, never task moves — visibility is filtered server-side by role, and looked up per project, since the same person can hold a different role on two different projects.
-- **There is no notifications collection.** The notification bell derives everything live from data that already exists elsewhere — mentions, pending invitations, upcoming/overdue deadlines, and activity-log rows — and "unread" is just "timestamp is after the user's last-seen time." The trade-off is a slightly heavier read on every bell load, in exchange for never having two copies of the same fact to keep in sync.
+- **The feed's verb is a closed set of values (created, moved, marked_done, updated_description, joined_project, handed_off, assigned) rather than a free-text string, so the phrase-builder on the client can safely switch on known values and a new event type can't silently go unrendered.**
+- **Whether a row reads as "you" or "they" is computed per viewer at read time (the "mine" flag), never stored.** The same joined_project row has to read as "You accepted the invitation to X" for the person who joined and "Inviter added accepter to X" for everyone else. Storing a fixed value on write would be wrong for every viewer except the one who triggered it.
+- **Activity visibility is role-based and enforced on the server, not just hidden on the client.** An observer only sees membership events, never task moves. Visibility is filtered server-side by role, and looked up per project, since the same person can hold a different role on two different projects.
+- **There is no notifications collection.** The notification bell derives everything live from data that already exists elsewhere (mentions, pending invitations, upcoming/overdue deadlines and activity-log rows), and "unread" is just "timestamp is after the user's last-seen time." The trade-off is a slightly heavier read on every bell load, in exchange for never having two copies of the same fact to keep in sync.
 - **Email sending has three modes, chosen by one environment variable: a built-in Local Dev Inbox (no real credentials needed), Gmail SMTP (App Password), or generic SMTP.** This means the whole team can run and test invite/notification emails locally without anyone owning real mail credentials, and only the deployed/demo environment needs a real provider configured.
 - **Sending an email never throws or crashes the route that triggered it.** Sending an invite or notification email is treated as fire-and-forget, the same pattern used for activity logging: a mail-delivery failure is logged and reported back, not allowed to break task/project mutations that happen to also trigger an email.
 
@@ -291,7 +292,7 @@ The decisions we made as a team that a new developer should know about, grouped 
 
 - **Task assignees and milestone reviewers are stored as lowercase email addresses and must be eligible project members.** Project membership is keyed by email, so using the same identifier avoids an extra lookup when matching people to tasks. Legacy task assignments stored as user IDs are still recognised, including in the Personal Calendar. The trade-off is that a changed email has to be copied to these fields: changing an account email updates linked memberships and matching task assignments, but milestone reviewer assignments may need to be updated separately.
 - **Task comments and prompt records store the author's user ID instead, because authorship decides who can edit them and an ID never changes.** Comment editing is restricted to the author, while the project owner can delete comments. Published Prompt Library records can be edited by the project owner, or by the author if they still have permission to create tasks. Editing a task's current briefing follows the task's own permissions.
-- The Kanban client uses the project's permissions to decide which actions it offers, but the API independently authorises every action, so hiding a button is never the only protection. Automated HTTP tests cover the server-side permission rules across five viewer roles, and client unit tests check the reassignment rule against the same role permissions.
+- **The Kanban client uses the project's permissions to decide which actions it offers, but the API independently authorises every action, so hiding a button is never the only protection.** Automated HTTP tests cover the server-side permission rules across five viewer roles, and client unit tests check the reassignment rule against the same role permissions.
 - **Each task can have at most one current AI briefing (inLibrary = false, enforced by a unique index).** A normal save keeps the briefing on the task card, and publishing a record to the Prompt Library requires the explicit "Save to Prompt Library" action, so unfinished prompts are never published by accident.
 - **Task due dates and milestone target dates are stored as calendar dates (YYYY-MM-DD), not exact times, because a deadline is a day rather than a moment.** Both calendar views place tasks on their saved dates, and the browser's local date decides whether an item is due today or overdue.
 - **When a reassignment changes the assignee, the API makes the write conditional on the assignee it has just read.** If another request changes the assignee between that read and the write, the API returns 409 Conflict instead of silently overwriting the newer assignment.
@@ -314,15 +315,14 @@ The decisions we made as a team that a new developer should know about, grouped 
 - **Outdated member requests are cancelled or ignored.** When users switch projects or open another member's profile, previous requests are prevented from overwriting the current view. This reduces the risk of displaying incorrect member information or tasks.
 - **Membership and profile interfaces use reusable components.** Role badges, member tables, invitation dialogs, profile forms and avatar components are separated into reusable files. This improves maintainability, reduces repeated interface code and allows components to be tested independently.
 
-### Sign in, sessions, shortcuts, GitHub import and CI/CD
+### Sign in, sessions, shortcuts and GitHub import
 
 - **Each account allows one active browser session at a time.** When you sign in from a second browser, the server detects the conflict and lets you switch or replace the session.
 - **Recent logins are stored only in `localStorage`.** The browser saves your recent login cards locally (`g10.recentLogins`) so other users' accounts are never shown from the server.
 - **Password reset emails go through the same email service as all other emails.** Outside production, the API also returns the reset token in its response, so a reset can be tested without real email. In production only the email is sent.
-- **The notifications feed uses existing activity records.** The `/api/dashboard` endpoints aggregate `Activity` entries and track unread items with the `notificationsSeenAt` field on the user.
+- **The notifications feed uses existing activity records.** The `/api/dashboard` endpoints aggregate `ActivityLog` entries and track unread items with the `notificationsSeenAt` field on the user.
 - **Keyboard shortcuts are disabled on auth pages.** Global shortcuts work across the main workspace, but turn off on `#login` and `#signup` so they do not block text input.
 - **GitHub imports target accessible repositories.** The import feature reads public repositories or repositories available with the configured credentials. A token is used once for that import and is never stored.
-- **GitLab CI/CD checks every push and merge request.** The `.gitlab-ci.yml` pipeline runs `client:lint`, `server:syntax`, `server:test`, `server:integration`, `client:test`, `client:test:node` and `client:build` automatically.
 
 ---
 
@@ -350,7 +350,7 @@ Test results show on the **Tests** tab of each merge request. Run `npm run check
 
 - `main` is protected and holds production-ready code only. Each sprint is merged from `development` into `main` and tagged as a release (v1.0.0 for Sprint 1 up to v6.0.0 for Sprint 6).
 - `development` is the active branch. All feature work is merged here first.
-- Each person works on their own branch, named by sprint and person (for example `Sprint5-Gustas`), and opens a merge request into `development` that links its issue with `Closes #...`.
+- Each person works on their own branch, named by sprint and person (for example `Sprint5-Gustas`), and opens a merge request into `development`.
 - Another team member reviews and approves every merge request, and the pipeline must pass, before it is merged.
 - Commit messages say what changed and why, in the style `feat: ...`, `fix: ...`, `test: ...`, `docs: ...`, `chore: ...`.
 
@@ -377,4 +377,6 @@ Test results show on the **Tests** tab of each merge request. Run `npm run check
 | Daniil | Sign in, navigation, keyboard shortcuts, GitHub import, email service, notifications and CI/CD |
 | Laurat | Dashboard, activity, real email delivery and integration tests |
 
-AI tools were used to help write some of the code. Each person ran, tested and changed the code they used and can explain it.
+## AI use
+
+We agreed as a group to use AI coding assistants (including Claude Code) during development, for example to draft and refactor code, write tests and draft documentation and planning notes (the password reset plan and spec in `docs/superpowers/` were written this way). `AGENTS.md` is the shared instruction file the assistants work from. AI output was never merged unchecked. Each person ran, tested and changed the code they used and can explain it.
