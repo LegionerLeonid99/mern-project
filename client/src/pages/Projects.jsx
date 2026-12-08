@@ -258,9 +258,11 @@ export default function Projects() {
     recordProjectVisit(id, picked?.name);
     // Show the new "last visited" straight away instead of waiting for the server.
     setProjects((current) => current.map((p) => (p.id === id ? { ...p, lastVisitedAt: new Date().toISOString() } : p)));
-    if (goToBoard) {
+        if (goToBoard) {
       setSelectedId(null); // close the popup so it is not still open when we come back
-      setBoardId(id);
+      // Go to the Kanban route so the header and sidebar say Kanban Board.
+      // recordProjectVisit above already saved the project as the active one.
+            window.location.assign('#kanban');
     }
   };
 

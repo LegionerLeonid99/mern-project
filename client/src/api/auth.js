@@ -105,7 +105,7 @@ function deleteSavedAccountByEmail(email) {
   writeSavedTo(window.sessionStorage, filterOut(readSavedFrom(window.sessionStorage)));
 }
 
-export function saveSession(session, remember = true) {
+export function saveSession(session, remember = true, { silent = false } = {}) {
   try {
     window.localStorage.removeItem(SESSION_KEY);
     window.sessionStorage.removeItem(SESSION_KEY);
@@ -119,7 +119,7 @@ export function saveSession(session, remember = true) {
     // ignore storage errors (private mode, quota)
   }
   // Notify reactive listeners (App guard, Header, Menu, Preferences) in the same tab.
-  if (typeof window !== 'undefined') {
+  if (!silent && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('sessionchange', { detail: session }));
   }
 }
@@ -228,18 +228,20 @@ export function removeSavedAccount(email) {
 
 // Swap the active browser session to another saved account and reset project selection
 // so the incoming user does not inherit the previous user's active project context.
-export function switchAccount(email) {
+// `silent` skips the change events so a caller that fires them once itself avoids every
+// listener refetching several times in a row.
+export function switchAccount(email, { silent = false } = {}) {
   const normalized = normalizeEmail(email);
   const match = getSavedAccounts().find((entry) => normalizeEmail(entry?.user?.email) === normalized);
   if (!match) return null;
-  saveSession({ user: match.user, token: match.token }, match.remember);
+  saveSession({ user: match.user, token: match.token }, match.remember, { silent });
   try {
     window.localStorage.removeItem('activeProjectId');
     window.localStorage.removeItem('activeProjectName');
   } catch {
     // ignore storage errors
   }
-  if (typeof window !== 'undefined') {
+  if (!silent && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('activeprojectchange'));
     window.dispatchEvent(new Event('projectschange'));
   }
@@ -262,7 +264,7 @@ export async function verifyAndSwitchAccount(email) {
   try {
     const browserId = getBrowserId();
     // Hold the transition overlay briefly so the switch feels intentional rather than flickering.
-    const minDelay = new Promise((resolve) => setTimeout(resolve, 450));
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 150));
     const verifyRequest = (async () => {
       let response;
       try {
@@ -305,20 +307,23 @@ export async function verifyAndSwitchAccount(email) {
     }
 
     const freshUser = verification.user;
-    const switched = switchAccount(email);
+    const switched = switchAccount(email, { silent: true });
     if (!switched) {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('userswitch', { detail: { phase: 'idle' } }));
       }
       return { ok: false, notFound: true, email };
     }
-    saveSession({ user: freshUser, token: target.token }, target.remember);
+    saveSession({ user: freshUser, token: target.token }, target.remember, { silent: true });
 
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('projectschange'));
+      // One notification each (App goes to #home first; sessionchange refreshes the shell),
+      // instead of the several overlapping ones that made every listener refetch repeatedly.
       window.dispatchEvent(
         new CustomEvent('userswitch', { detail: { phase: 'phase-in', email, name: freshUser.name } })
       );
+      window.dispatchEvent(new CustomEvent('activeprojectchange'));
+      window.dispatchEvent(new CustomEvent('sessionchange', { detail: getSession() }));
     }
     return { ok: true, user: freshUser };
   } catch (error) {
