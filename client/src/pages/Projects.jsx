@@ -262,7 +262,7 @@ export default function Projects() {
       setSelectedId(null); // close the popup so it is not still open when we come back
       // Go to the Kanban route so the header and sidebar say Kanban Board.
       // recordProjectVisit above already saved the project as the active one.
-      window.location.hash = '#kanban';
+            window.location.assign('#kanban');
     }
   };
 
