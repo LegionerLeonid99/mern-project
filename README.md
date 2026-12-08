@@ -14,13 +14,14 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 8. [Sign in with GitHub](#sign-in-with-github-optional)
 9. [Test accounts and user roles](#test-accounts-and-user-roles)
 10. [Testing](#testing)
-11. [Requirements](#requirements)
-12. [Important assumptions](#important-assumptions)
-13. [Architecture and design patterns](#architecture-and-design-patterns)
-14. [CI/CD pipeline](#cicd-pipeline)
-15. [Branching and workflow](#branching-and-workflow)
-16. [Known limitations](#known-limitations)
-17. [Team](#team)
+11. [Available scripts](#available-scripts)
+12. [Requirements](#requirements)
+13. [Important assumptions](#important-assumptions)
+14. [Architecture and design patterns](#architecture-and-design-patterns)
+15. [CI/CD pipeline](#cicd-pipeline)
+16. [Branching and workflow](#branching-and-workflow)
+17. [Known limitations](#known-limitations)
+18. [Team](#team)
 
 ---
 
@@ -215,16 +216,18 @@ The **Import GitHub Issues** button (`client/src/components/ImportGithubModal.js
 
 After `node seed.js`, every seeded account has the password `password123`. The simplest one to use is `demo@example.com` / `password123`, the owner of a demo project. You can also sign up with a new account. These accounts are for development only.
 
-Every member of a project has a role, and the server checks it on every request, so hiding a button in the client is never the only protection. The rules are in `server/middleware/projectPermissions.js`.
+Every member of a project has a role, and the server checks permissions on protected project requests, so hiding a button in the client is never the only protection. The rules are in `server/middleware/projectPermissions.js`.
 
 | Role | What the role can do |
 |---|---|
 | **Owner** | All Project Manager permissions, plus changing member roles, archiving the project and deleting the project. The creator of a project becomes its owner |
-| **Project Manager** | All contributor permissions, plus editing and deleting any task, inviting and removing permitted members, and editing project details. Only an Owner can invite another Project Manager |
+| **Project Manager** | All contributor permissions, plus editing and deleting any task, inviting and removing permitted members, and editing project details. Only an Owner can invite another Project Manager. A Project Manager cannot remove the Owner or other Project Managers |
 | **Contributor roles** (Member, Senior Developer, Junior Developer, Designer, UI Designer, Tester) | View projects, members and tasks, create tasks, edit and delete their own tasks, assign tasks and edit deliverable links |
-| **Observer** | View the project, members and tasks. Cannot change anything |
+| **Observer** | View the project, members and tasks. Cannot change anything. In the activity feed an Observer only sees membership events (who joined or left), never task moves |
 
 The legacy Developer role is still recognised and has the same permissions as the contributor roles.
+
+A member who still has assigned tasks cannot be removed until those tasks are reassigned.
 
 ---
 
@@ -250,6 +253,39 @@ npm run build
 The integration tests use `mongodb-memory-server`, which downloads a MongoDB binary the first time they run, so the first run needs internet. To use your own MongoDB, set `TEST_MONGO_URI` (the pipeline does this with a `mongo:7` service). From the repository root, `npm run check` runs the client lint, the server tests with coverage and the client build.
 
 Manual tests, with steps, expected results, results and screenshots, are on the [Manual Testing](https://git.cardiff.ac.uk/c23120649/cm6311-group-10/-/wikis/Examples-of-Manual-Testing) page.
+
+---
+
+## Available scripts
+
+Run these from the folder shown in the comment at the start of each block.
+
+```bash
+# Repository root
+npm run dev               # Start the server and the client together (dev.sh)
+npm run lint              # Client ESLint
+npm test                  # Server unit tests with coverage
+npm run build             # Client production build
+npm run check             # Lint, server tests and build in one go
+
+# client/
+npm run dev               # Start the Vite dev server
+npm run build             # Production build
+npm run preview           # Serve the production build locally
+npm run lint              # ESLint
+npm test                  # Vitest and React Testing Library, run once
+npm run test:node         # Kanban helper tests with node:test
+npm run test:coverage     # Vitest with a coverage report
+
+# server/
+node index.js             # Start the API
+node seed.js              # Add the demo data
+npm test                  # Unit tests
+npm run test:coverage     # Unit tests, fails below 70% of lines
+npm run test:integration  # Integration tests against a real MongoDB
+```
+
+The pipeline also uses `test:ci`, `lint:ci` and `test:integration:ci`, which write the reports that GitLab shows.
 
 ---
 
@@ -280,7 +316,7 @@ The decisions we made as a team that a new developer should know about, grouped 
 
 - **Activity is its own append-only collection, not an array on Project or Task.** Task moves/edits and project-join events are both "things that happened," not an attribute of any single document, so they live in ActivityLog with a projectId reference rather than being embedded. Embedding would mean an unbounded array on the Project document and awkward cross-project queries (for example "all activity across my projects").
 - **Project name and task title are copied onto each activity row at write time, not looked up at read time.** A later project rename or task-title edit doesn't rewrite history, and the feed never needs an extra join per row. The trade-off: a renamed project won't retroactively update old activity text.
-- **The feed's verb is a closed set of values (created, moved, marked_done, updated_description, joined_project, handed_off, assigned) rather than a free-text string, so the phrase-builder on the client can safely switch on known values and a new event type can't silently go unrendered.**
+- **The feed's verb is a closed set of values, not free text.** The values are created, moved, marked_done, updated_description, joined_project, handed_off and assigned, so the phrase-builder on the client can safely switch on known values and a new event type can't silently go unrendered.
 - **Whether a row reads as "you" or "they" is computed per viewer at read time (the "mine" flag), never stored.** The same joined_project row has to read as "You accepted the invitation to X" for the person who joined and "Inviter added accepter to X" for everyone else. Storing a fixed value on write would be wrong for every viewer except the one who triggered it.
 - **Activity visibility is role-based and enforced on the server, not just hidden on the client.** An observer only sees membership events, never task moves. Visibility is filtered server-side by role, and looked up per project, since the same person can hold a different role on two different projects.
 - **There is no notifications collection.** The notification bell derives everything live from data that already exists elsewhere (mentions, pending invitations, upcoming/overdue deadlines and activity-log rows), and "unread" is just "timestamp is after the user's last-seen time." The trade-off is a slightly heavier read on every bell load, in exchange for never having two copies of the same fact to keep in sync.
@@ -316,7 +352,9 @@ The decisions we made as a team that a new developer should know about, grouped 
 
 ### Sign in, sessions, shortcuts and GitHub import
 
-- **Each account allows one active browser session at a time.** When you sign in from a second browser, the server detects the conflict and lets you switch or replace the session.
+- **Each account allows one active browser session at a time.** The session is stored on the user (the `activeSession*` fields) with a hashed browser ID, so a second browser gets a "log out from the other browser first" error and the login page offers a different account instead. We chose this so a forgotten or stolen sign-in cannot run next to yours. The trade-off is that someone who forgets to log out is locked out of other browsers until that session ends or expires. Sessions without "remember me" also end when the server restarts, which ties them to one API process.
+- **A password reset does not sign you in.** It signs out every active session, sends a security alert email and takes you to the login page to use the new password. Signing in straight from the link would turn a forwarded or leaked reset email into a ready session. The trade-off is one extra step for the person resetting.
+- **Switching to a saved account checks its token with the server first.** The browser keeps up to five saved accounts. If a saved token has expired, that account is removed and you go to the login page with the email filled in. After a successful switch the app goes to the dashboard and reloads the page, so nothing from the previous account stays on screen. The trade-off is that saved tokens live in this browser, so it should only be used on your own computer.
 - **Recent logins are stored only in `localStorage`.** The browser saves your recent login cards locally (`g10.recentLogins`) so other users' accounts are never shown from the server.
 - **Password reset emails go through the same email service as all other emails.** Outside production, the API also returns the reset token in its response, so a reset can be tested without real email. In production only the email is sent.
 - **The notifications feed uses existing activity records.** The `/api/dashboard` endpoints aggregate `ActivityLog` entries and track unread items with the `notificationsSeenAt` field on the user.
@@ -357,10 +395,11 @@ Test results show on the **Tests** tab of each merge request. Run `npm run check
 
 ## Known limitations
 
-- The screens for Projects, Prompt Library, Task Archive, Archived, Dashboard and Preferences are covered by server unit and integration tests and by tests of their helper and API code, but not by page-level UI tests. Other pages (Login, Sign up, Members, Invitations and more) have page tests.
+- The screens for Projects, Prompt Library, Task Archive, Archived and Preferences, and the Home page wrapper, are covered by server unit and integration tests and by tests of their helper and API code, but not by page-level UI tests. The dashboard components and other pages (Login, Sign up, Members, Invitations and more) do have tests.
 - Archived projects cannot be deleted yet, only restored.
 - Favourite projects are not shown in the sidebar yet.
 - Role names are written in more than one place (a test checks that they agree).
+- Session-only sign-ins are tied to one API process, which suits a single server but would need a shared session store before running several instances behind a load balancer.
 - Kanban card dragging is disabled at viewport widths below 768 px. Users with editing permission can still move a task by changing its status in the task dialog.
 - Changing an account email updates matching task assignments but leaves existing milestone reviewer assignments tied to the old email. If a milestone requires review, an eligible reviewer must be reassigned before the milestone can be confirmed or its confirmation withdrawn.
 
@@ -371,7 +410,7 @@ Test results show on the **Tests** tab of each merge request. Run `npm run check
 | Person | Area |
 |---|---|
 | Gustas | Projects page, Archived projects, Prompt Library, Task Archive |
-| Aiysha | Members, roles, invitations and user profiles |
+| Aiysha | Members page, role-based access control, member invitations, member profiles, My Profile and account settings |
 | Fontaine | Kanban board, Project Calendar, Milestones, Personal Calendar and prompt records |
 | Daniil | Sign in, navigation, keyboard shortcuts, GitHub import, email service, notifications and CI/CD |
 | Laurat | Dashboard, activity, real email delivery and integration tests |
