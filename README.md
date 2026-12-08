@@ -21,7 +21,6 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 15. [Branching and workflow](#branching-and-workflow)
 16. [Known limitations](#known-limitations)
 17. [Team](#team)
-18. [AI use](#ai-use)
 
 ---
 
