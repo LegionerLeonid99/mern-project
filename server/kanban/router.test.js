@@ -1369,7 +1369,7 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
   );
 
   await t.test(
-    'current briefing is shared with viewers and kept outside the Library and mirror',
+    'current briefing is shared with viewers, kept outside the Library, and counted as logged',
     async () => {
       const fields = {
         briefing: 'Current task briefing.',
@@ -1403,11 +1403,15 @@ test('HTTP CRUD, project scoping, context timestamps, deliverables, milestones a
       );
       assert.equal(
         (await request(alpha, '/tasks')).data.find(({ _id }) => _id === first._id).context,
-        '',
+        'Current task briefing.',
       );
       assert.equal(
         (await request(alpha, currentBriefingPath, 'PUT', { briefing: null })).status,
         204,
+      );
+      assert.equal(
+        (await request(alpha, '/tasks')).data.find(({ _id }) => _id === first._id).context,
+        '',
       );
     },
   );
