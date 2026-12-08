@@ -7,19 +7,20 @@ A Kanban board for AI-assisted dev teams that keeps each task's prompt, tool, an
 1. [Quick links](#quick-links)
 2. [What the app does](#what-the-app-does)
 3. [Stack](#stack)
-4. [Setup and running the project](#setup-and-running-the-project)
-5. [Environment variables](#environment-variables)
-6. [Email](#email)
-7. [Sign in with GitHub](#sign-in-with-github-optional)
-8. [Test accounts and user roles](#test-accounts-and-user-roles)
-9. [Testing](#testing)
-10. [Requirements](#requirements)
-11. [Important assumptions](#important-assumptions)
-12. [Architecture and design patterns](#architecture-and-design-patterns)
-13. [CI/CD pipeline](#cicd-pipeline)
-14. [Branching and workflow](#branching-and-workflow)
-15. [Known limitations](#known-limitations)
-16. [Team](#team)
+4. [Project structure](#project-structure)
+5. [Setup and running the project](#setup-and-running-the-project)
+6. [Environment variables](#environment-variables)
+7. [Email](#email)
+8. [Sign in with GitHub](#sign-in-with-github-optional)
+9. [Test accounts and user roles](#test-accounts-and-user-roles)
+10. [Testing](#testing)
+11. [Requirements](#requirements)
+12. [Important assumptions](#important-assumptions)
+13. [Architecture and design patterns](#architecture-and-design-patterns)
+14. [CI/CD pipeline](#cicd-pipeline)
+15. [Branching and workflow](#branching-and-workflow)
+16. [Known limitations](#known-limitations)
+17. [Team](#team)
 
 ---
 
@@ -63,6 +64,40 @@ Every library, its version and the reason we chose it is on the [Libraries used]
 | [GitLab](https://about.gitlab.com) (Cardiff) | Version control, merge requests, issues, CI/CD and the wiki | Required for the module |
 
 The reasoning, the two alternative stacks we considered (Angular with NestJS and PostgreSQL, and Vue with Django and SQLite) and our learning plan are on the [Tech Stack and Learning Plan](https://git.cardiff.ac.uk/c23120649/cm6311-group-10/-/wikis/Group-10-Wiki) page.
+
+---
+
+## Project structure
+
+```text
+cm6311-group-10/
+├── client/                  React 19 + Vite single page app
+│   └── src/
+│       ├── pages/           One file per screen (Projects, Prompts, Archived, Members, ...)
+│       ├── components/      Shared UI, with folders for kanban, members, invitations,
+│       │                    dashboard, notifications, profile and ui
+│       ├── api/             Functions that call the server (auth, projects, prompts, tasks, ...)
+│       ├── utils/           Plain helper functions, each with its own test file
+│       ├── styles/          Page CSS
+│       └── test/            Vitest setup and fetch mock
+├── server/                  Express 5 API
+│   ├── index.js             Starts the server and mounts the routers
+│   ├── routes/              One router per area (auth, projects, members, invitations, ...)
+│   ├── kanban/              Kanban router, models and rules (tasks, comments, milestones, prompt records)
+│   ├── models/              Mongoose models (User, Project, ProjectPreference, ActivityLog, ...)
+│   ├── middleware/          Sign-in check and role permissions
+│   ├── services/            Email service
+│   ├── jobs/                Reminder email job
+│   ├── utils/               Helpers (mailer, tokens, GitHub import, ...)
+│   ├── scripts/             One-off migration scripts
+│   ├── tests/               Unit tests (node:test)
+│   ├── tests-integration/   Integration tests against a real MongoDB
+│   └── seed.js              Demo data
+├── docs/                    C4 diagrams (.png and .drawio) and the Atlas setup guide
+├── .gitlab-ci.yml           CI/CD pipeline
+├── package.json, dev.sh     Root scripts (dev, lint, test, build, check)
+└── AGENTS.md                What every file does and which exports it has
+```
 
 ---
 
@@ -226,9 +261,9 @@ Our requirements are the GitLab [issues](https://git.cardiff.ac.uk/c23120649/cm6
 
 ## Important assumptions
 
-The decisions each of us made that a new developer should know about.
+The decisions we made as a team that a new developer should know about, grouped by area of the app.
 
-### Gustas (Projects page, Archived projects, Prompt Library, Task Archive)
+### Projects, archive and Prompt Library
 
 - The Prompt Library has no collection of its own. It only reads the Kanban tasks and their prompt records, so there is one source of truth and nothing to keep in sync.
 - Order and favourites are per person. They are saved in the `ProjectPreference` collection, one row per person and project, with a unique index. Before this there was one shared order number on each project, and a plain member could not reorder at all.
@@ -241,7 +276,7 @@ The decisions each of us made that a new developer should know about.
 - The invite list on a project repeats the emails in `inviteDetails`. `invites` is a quick "already invited?" check, and `inviteDetails` (which has the role) is the source of truth.
 - Role names are written in several places (the Project schema, the permissions map and the client list). A test checks that they agree.
 
-### Laurat (Dashboard, activity, real email delivery)
+### Dashboard, activity and email delivery
 
 - **Activity is its own append-only collection, not an array on Project or Task.** Task moves/edits and project-join events are both "things that happened," not an attribute of any single document, so they live in ActivityLog with a projectId reference rather than being embedded. Embedding would mean an unbounded array on the Project document and awkward cross-project queries (e.g. "all activity across my projects").
 - **Project name and task title are copied onto each activity row at write time, not looked up at read time.** A later project rename or task-title edit doesn't rewrite history, and the feed never needs an extra join per row. The trade-off: a renamed project won't retroactively update old activity text.
@@ -252,7 +287,7 @@ The decisions each of us made that a new developer should know about.
 - **Email sending has three modes, chosen by one environment variable: a built-in Local Dev Inbox (no real credentials needed), Gmail SMTP (App Password), or generic SMTP.** This means the whole team can run and test invite/notification emails locally without anyone owning real mail credentials, and only the deployed/demo environment needs a real provider configured.
 - **Sending an email never throws or crashes the route that triggered it.** Sending an invite or notification email is treated as fire-and-forget, the same pattern used for activity logging: a mail-delivery failure is logged and reported back, not allowed to break task/project mutations that happen to also trigger an email.
 
-### Fontaine (Kanban board, Personal Calendar, milestones, prompt records)
+### Kanban board, calendars and prompt records
 
 - **Task assignees and milestone reviewers are stored as lowercase email addresses and must be eligible project members.** Project membership is keyed by email, so using the same identifier avoids an extra lookup when matching people to tasks. Legacy task assignments stored as user IDs are still recognised, including in the Personal Calendar. The trade-off is that a changed email has to be copied to these fields: changing an account email updates linked memberships and matching task assignments, but milestone reviewer assignments may need to be updated separately.
 - **Task comments and prompt records store the author's user ID instead, because authorship decides who can edit them and an ID never changes.** Comment editing is restricted to the author, while the project owner can delete comments. Published Prompt Library records can be edited by the project owner, or by the author if they still have permission to create tasks. Editing a task's current briefing follows the task's own permissions.
@@ -262,7 +297,7 @@ The decisions each of us made that a new developer should know about.
 - **When a reassignment changes the assignee, the API makes the write conditional on the assignee it has just read.** If another request changes the assignee between that read and the write, the API returns 409 Conflict instead of silently overwriting the newer assignment.
 - **Successful actions usually use toasts.** Errors are shown where the user can fix them, on the task card or inside the dialog, because a toast can be hidden behind an open dialog and dismisses itself after a few seconds. Some operations also show an error toast, but the inline message stays visible after it closes.
 
-### Aiysha (Members, roles, invitations, user profiles)
+### Members, roles, invitations and profiles
 
 - **Roles belong to individual projects rather than user accounts.** A user can be an Owner in one project and an Observer in another. This allows teams to assign responsibilities independently without giving users unnecessary access across other projects.
 - **Permissions are managed through reusable server-side middleware.** The permission map in projectPermissions.js defines which actions each role can perform. Routes reuse these checks instead of implementing separate permission rules, reducing duplication and making future permission changes easier to maintain.
@@ -279,7 +314,7 @@ The decisions each of us made that a new developer should know about.
 - **Outdated member requests are cancelled or ignored.** When users switch projects or open another member's profile, previous requests are prevented from overwriting the current view. This reduces the risk of displaying incorrect member information or tasks.
 - **Membership and profile interfaces use reusable components.** Role badges, member tables, invitation dialogs, profile forms and avatar components are separated into reusable files. This improves maintainability, reduces repeated interface code and allows components to be tested independently.
 
-### Daniil (Sign in, sessions, email service, shortcuts, GitHub import, CI/CD)
+### Sign in, sessions, shortcuts, GitHub import and CI/CD
 
 - **Each account allows one active browser session at a time.** When you sign in from a second browser, the server detects the conflict and lets you switch or replace the session.
 - **Recent logins are stored only in `localStorage`.** The browser saves your recent login cards locally (`g10.recentLogins`) so other users' accounts are never shown from the server.
@@ -293,15 +328,7 @@ The decisions each of us made that a new developer should know about.
 
 ## Architecture and design patterns
 
-The C4 diagrams are in `docs/`. The patterns we used, where and why are on the [Design Patterns](https://git.cardiff.ac.uk/c23120649/cm6311-group-10/-/wikis/Design-Patterns) page.
-
-![C4 context](docs/C4-1-Context_gp10.png)
-
-![C4 containers](docs/C4-2-Containers_gp10.png)
-
-![C4 components, request path](docs/C4-3a-Components-Request-Path_gp10.png)
-
-![C4 components, email and external](docs/C4-3b-Components-Email-External_gp10.png)
+The C4 diagrams (context, containers and components) are on the [C4 Diagrams](https://git.cardiff.ac.uk/c23120649/cm6311-group-10/-/wikis/C4-Diagrams) wiki page. The `.png` and editable `.drawio` files are in `docs/`. The patterns we used, where and why are on the [Design Patterns](https://git.cardiff.ac.uk/c23120649/cm6311-group-10/-/wikis/Design-Patterns) page.
 
 ---
 
