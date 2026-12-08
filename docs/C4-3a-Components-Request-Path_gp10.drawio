@@ -1,0 +1,137 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="C4 Components 3a" name="C4 Components 3a">
+    <mxGraphModel dx="2583" dy="1597" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="1600" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontColor=#333333;" value="&lt;font style=&quot;font-size:20px&quot;&gt;&lt;b&gt;[Component] KARDEX – API Application (3a: request path)&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;C4 Level 3a: how a request from the browser passes through the Express API to the database&lt;/font&gt;" vertex="1">
+          <mxGeometry height="60" width="820" x="260" y="14" as="geometry" />
+        </mxCell>
+        <mxCell id="note" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontColor=#555555;fontSize=11;rounded=1;strokeColor=#BBBBBB;fillColor=#FAFAFA;spacing=8;" value="&lt;b&gt;Note:&lt;/b&gt; Selected dependencies are shown. Emails and outside systems are in diagram 3b. Promo code routes (/api/codes) are omitted for clarity." vertex="1">
+          <mxGeometry height="70" width="470" x="1010" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="spa" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#23A2D9;strokeColor=#0E7DAD;" value="&lt;font style=&quot;font-size:14px&quot;&gt;&lt;b&gt;Single-Page Application&lt;/b&gt;&lt;/font&gt;&lt;div&gt;[Container: React 19, Vite]&lt;/div&gt;&lt;br&gt;&lt;div&gt;&lt;font style=&quot;font-size:11px&quot;&gt;Pages for projects, the Kanban board, calendars, Prompt Library, members and dashboard.&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="120" width="280" x="600" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="boundary" parent="1" style="rounded=1;fontSize=11;whiteSpace=wrap;html=1;dashed=1;arcSize=4;fillColor=none;strokeColor=#666666;fontColor=#333333;labelBackgroundColor=none;align=left;verticalAlign=bottom;spacing=10;dashPattern=8 4;" value="&lt;b&gt;API Application&lt;/b&gt;&lt;br&gt;[Container: Node.js, Express 5]" vertex="1">
+          <mxGeometry height="1000" width="1230" x="260" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="app" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Express app &amp;amp; global routes&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express 5]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Applies CORS and JSON parsing, mounts every router, handles errors centrally, and serves /api/tasks, /api/users and /ping.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;server/index.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="140" width="300" x="590" y="300" as="geometry" />
+        </mxCell>
+        <mxCell id="auth" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Auth middleware&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express middleware, jsonwebtoken]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Checks the JWT (sign-in token) and the browser session, attaches the signed-in user, and blocks protected routes for signed-out users.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;server/middleware/auth.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="140" width="300" x="1010" y="300" as="geometry" />
+        </mxCell>
+        <mxCell id="group" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EAF5FC;strokeColor=#9CCBEA;fontColor=#333333;align=left;verticalAlign=top;spacingLeft=10;spacingTop=4;arcSize=4;fontSize=11;" value="&lt;b&gt;Feature routers&lt;/b&gt;" vertex="1">
+          <mxGeometry height="230" width="1180" x="285" y="500" as="geometry" />
+        </mxCell>
+        <mxCell id="r_auth" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Auth &amp;amp; Profile routes&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express Router]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Sign-up, sign-in, GitHub sign-in, password reset and profile settings.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;routes/authRoutes.js, routes/profileRoutes.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="175" width="180" x="300" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="r_mem" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Members &amp;amp; Invitations routes&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express Router]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Members, role changes, hashed invitation tokens and invitation history.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;routes/memberRoutes.js, routes/invitationRoutes.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="175" width="180" x="495" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="r_pa" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Prompt Library &amp;amp; Task Archive routes&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express Router]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Lists published prompt records; archives, restores and permanently deletes tasks.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;routes/promptRoutes.js, allPromptsRoutes.js, taskArchiveRoutes.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="175" width="180" x="690" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="r_dash" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Dashboard routes&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express Router]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Task counts, tasks due, invitations, notifications and the role-filtered activity feed.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;routes/dashboardRoutes.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="175" width="180" x="885" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="r_proj" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Project routes&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express Router]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Project create, rename, archive and delete, per-user order and favourites, GitHub issue import.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;routes/projectRoutes.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="175" width="180" x="1080" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="r_kan" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Kanban router&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express Router]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Handles project tasks, comments, prompt records, milestones, deliverables and Personal Calendar queries.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;kanban/router.js, kanban/routes/&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="175" width="180" x="1275" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="rbac" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Project permissions (role-based access control)&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Express middleware]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;One permissions map for the ten project roles, plus project membership checks.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;middleware/projectPermissions.js, middleware/projectAccess.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="140" width="320" x="300" y="830" as="geometry" />
+        </mxCell>
+        <mxCell id="log" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Activity logger&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: JavaScript module]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Appends activity events; a logging failure never breaks the request.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;utils/activityLog.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="140" width="240" x="1130" y="830" as="geometry" />
+        </mxCell>
+        <mxCell id="models" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;" value="&lt;font style=&quot;font-size:13px&quot;&gt;&lt;b&gt;Mongoose models&lt;/b&gt;&lt;/font&gt;&lt;div&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Mongoose 9]&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Schemas and validation for users, projects, tasks, prompt records, milestones, invitations and activity.&lt;/font&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:9px&quot;&gt;&lt;i&gt;models/, kanban/models.js&lt;/i&gt;&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="150" width="360" x="560" y="1060" as="geometry" />
+        </mxCell>
+        <mxCell id="db" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;rounded=0;labelBackgroundColor=none;fillColor=#23A2D9;fontColor=#ffffff;align=center;strokeColor=#0E7DAD;size=15;verticalAlign=top;spacingTop=6;verticalAlign=middle;spacingTop=0;" value="&lt;font style=&quot;font-size:14px&quot;&gt;&lt;b&gt;KARDEX Database&lt;/b&gt;&lt;/font&gt;&lt;div&gt;[Container: MongoDB]&lt;/div&gt;&lt;br&gt;&lt;div&gt;&lt;font style=&quot;font-size:11px&quot;&gt;Users, projects, tasks, prompt records and more.&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="140" width="260" x="610" y="1330" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="spa" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;" target="app" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Makes API calls to&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;text-align:center&quot;&gt;[JSON over HTTP]&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="app" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="auth" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Resolves the&lt;br&gt;signed-in user with&lt;/b&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="app" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.3855932203389831;entryY=0;" target="group" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Mounts feature routers&lt;/b&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="group" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=0.1483050847457627;exitY=1;entryX=0.5;entryY=0;" target="rbac" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Check project permissions with&lt;br&gt;(all except Auth &amp;amp; Profile routes)&lt;/b&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="group" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=0.3855932203389831;exitY=1;entryX=0.5;entryY=0;" target="models" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Read and write data with&lt;/b&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" x="0.1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="r_proj" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.2;entryY=0;" target="log" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Records project&lt;br&gt;events with&lt;/b&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="r_kan" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.8;entryY=0;" target="log" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Records task&lt;br&gt;events with&lt;/b&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="log" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=1;entryY=0.5;" target="models" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Writes events with&lt;/b&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1250" y="1135" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="models" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="db" value="&lt;div style=&quot;text-align:center&quot;&gt;&lt;b&gt;Reads from and writes to&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;text-align:center&quot;&gt;[MongoDB driver]&lt;/div&gt;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_box" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#999999;" value="" vertex="1">
+          <mxGeometry height="292" width="380" x="1100" y="1300" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_title" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=13;fontColor=#333333;" value="&lt;b&gt;Legend&lt;/b&gt;" vertex="1">
+          <mxGeometry height="24" width="200" x="1112" y="1306" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_s0" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#23A2D9;strokeColor=#0E7DAD;fontSize=10;" value="Container" vertex="1">
+          <mxGeometry height="32" width="96" x="1112" y="1336" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_d0" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontColor=#333333;" value="&lt;b&gt;Container&lt;/b&gt;: a separately running part of KARDEX" vertex="1">
+          <mxGeometry height="36" width="248" x="1220" y="1334" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_s1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fontColor=#ffffff;align=center;arcSize=10;fillColor=#63BEF2;strokeColor=#1A6FA8;strokeWidth=2.5;fontSize=10;" value="Component" vertex="1">
+          <mxGeometry height="32" width="96" x="1112" y="1378" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_d1" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontColor=#333333;" value="&lt;b&gt;Component&lt;/b&gt;: a part inside a container, such as a router or module" vertex="1">
+          <mxGeometry height="36" width="248" x="1220" y="1376" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_s2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EAF5FC;strokeColor=#9CCBEA;fontColor=#333333;arcSize=4;fontSize=10;" value="Group" vertex="1">
+          <mxGeometry height="32" width="96" x="1112" y="1420" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_d2" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontColor=#333333;" value="&lt;b&gt;Group&lt;/b&gt;: related components shown together" vertex="1">
+          <mxGeometry height="36" width="248" x="1220" y="1418" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_s3" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;rounded=0;labelBackgroundColor=none;fillColor=#23A2D9;fontColor=#ffffff;align=center;strokeColor=#0E7DAD;size=15;verticalAlign=top;spacingTop=6;verticalAlign=middle;spacingTop=0;size=6;fontSize=10;" value="Database" vertex="1">
+          <mxGeometry height="32" width="96" x="1112" y="1462" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_d3" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontColor=#333333;" value="&lt;b&gt;Database&lt;/b&gt;: a container that stores data" vertex="1">
+          <mxGeometry height="36" width="248" x="1220" y="1460" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_s4" parent="1" style="rounded=1;fontSize=11;whiteSpace=wrap;html=1;dashed=1;arcSize=4;fillColor=none;strokeColor=#666666;fontColor=#333333;labelBackgroundColor=none;align=center;verticalAlign=middle;spacing=10;dashPattern=8 4;fontSize=10;" value="Boundary" vertex="1">
+          <mxGeometry height="32" width="96" x="1112" y="1504" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_d4" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontColor=#333333;" value="&lt;b&gt;Boundary&lt;/b&gt;: everything inside belongs to the API Application container" vertex="1">
+          <mxGeometry height="36" width="248" x="1220" y="1502" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_s5" edge="1" parent="1" style="endArrow=blockThin;html=1;fontSize=11;fontColor=#404040;strokeWidth=1;endFill=1;strokeColor=#828282;rounded=0;labelBackgroundColor=#ffffff;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1112" y="1562" as="sourcePoint" />
+            <mxPoint x="1208" y="1562" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg_d5" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontColor=#333333;" value="&lt;b&gt;Relationship&lt;/b&gt;: read in the direction of the arrow; [brackets] show the technology" vertex="1">
+          <mxGeometry height="36" width="248" x="1220" y="1544" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
