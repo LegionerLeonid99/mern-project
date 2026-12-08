@@ -358,7 +358,7 @@ Test results show on the **Tests** tab of each merge request. Run `npm run check
 
 ## Known limitations
 
-- The Projects, Prompt Library, Task Archive, Archived, Dashboard and Preferences pages have no page tests yet. Their logic helpers are tested, and other pages (Login, Sign up, Members, Invitations and more) have page tests.
+- The screens for Projects, Prompt Library, Task Archive, Archived, Dashboard and Preferences are covered by server unit and integration tests and by tests of their helper and API code, but not by page-level UI tests. Other pages (Login, Sign up, Members, Invitations and more) have page tests.
 - Archived projects cannot be deleted yet, only restored.
 - Favourite projects are not shown in the sidebar yet.
 - Role names are written in more than one place (a test checks that they agree).
