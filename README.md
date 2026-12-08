@@ -376,7 +376,3 @@ Test results show on the **Tests** tab of each merge request. Run `npm run check
 | Fontaine | Kanban board, Project Calendar, Milestones, Personal Calendar and prompt records |
 | Daniil | Sign in, navigation, keyboard shortcuts, GitHub import, email service, notifications and CI/CD |
 | Laurat | Dashboard, activity, real email delivery and integration tests |
-
-## AI use
-
-We agreed as a group to use AI coding assistants (including Claude Code) during development, for example to draft and refactor code, write tests and draft documentation and planning notes (the password reset plan and spec in `docs/superpowers/` were written this way). `AGENTS.md` is the shared instruction file the assistants work from. AI output was never merged unchecked. Each person ran, tested and changed the code they used and can explain it.
