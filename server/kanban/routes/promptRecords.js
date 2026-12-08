@@ -87,16 +87,22 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
     );
   }
 
-  // The dashboard mirror tracks the latest Library record, so saving a current briefing leaves it alone.
+  // The dashboard mirror ("AI Prompts logged") tracks what is logged on the task: the current
+  // briefing if there is one, otherwise the latest Library record. Publishing to the Library is
+  // not required for a prompt to count as logged.
   async function syncTaskPromptMirror(scope) {
-    const [latest] = await promptRecordsNewestFirst(scope);
+    const [latest, current] = await Promise.all([
+      promptRecordsNewestFirst(scope).then((records) => records[0]),
+      TaskPromptRecord.findOne({ ...scope, inLibrary: false }).lean(),
+    ]);
+    const source = current?.briefing ? current : latest;
     await Task.findOneAndUpdate(
       { _id: scope.taskId, projectId: scope.projectId },
       {
         $set: {
-          context: latest?.briefing || '',
-          contextTool: latest?.tool || null,
-          contextUpdatedAt: latest ? latest.updatedAt || latest.createdAt || new Date() : null,
+          context: source?.briefing || '',
+          contextTool: source?.tool || null,
+          contextUpdatedAt: source ? source.updatedAt || source.createdAt || new Date() : null,
         },
       },
       { new: false, runValidators: true },
@@ -144,7 +150,6 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
             authorId: String(req.user._id),
             authorName: req.user.name,
           });
-      await syncTaskPromptMirror(req.promptRecordScope);
       if (current) {
         // A briefing updated while publishing belongs to the new editor's save.
         await TaskPromptRecord.findOneAndDelete({
@@ -153,6 +158,7 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
           updatedAt: current.updatedAt,
         });
       }
+      await syncTaskPromptMirror(req.promptRecordScope);
       res.status(duplicate ? 200 : 201).json(promptRecordResponse(record, req));
     });
 
@@ -197,6 +203,7 @@ function registerPromptRecords(router, { Task, TaskPromptRecord }) {
             .json({ error: 'The task already has a different current briefing.' });
         }
       }
+      await syncTaskPromptMirror(req.promptRecordScope);
       res.status(204).end();
     },
   );
