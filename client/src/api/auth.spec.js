@@ -27,6 +27,7 @@ import {
   updateSessionUser,
   verifyAndSwitchAccount,
   verifyEmail,
+  verifySessionStillActive,
 } from './auth.js';
 import { callOf, mockFetch } from '../test/fetchMock.js';
 
@@ -215,6 +216,46 @@ describe('fetchMe', () => {
     saveSession({ token: 't', user: ana }, true);
     mockFetch({ status: 500, body: { ok: false, error: 'Boom' } });
     await expect(fetchMe()).rejects.toThrow('Boom');
+    expect(getSession()).not.toBeNull();
+  });
+});
+
+describe('verifySessionStillActive', () => {
+  test('does nothing when nobody is signed in', async () => {
+    const fetchFn = mockFetch({ body: { ok: true } });
+    expect(await verifySessionStillActive()).toBe(true);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  test('keeps the session while the server still accepts it', async () => {
+    saveSession({ token: 't', user: ana }, true);
+    mockFetch({ body: { ok: true, data: { user: ana } } });
+    const changed = listen('sessionchange');
+    expect(await verifySessionStillActive()).toBe(true);
+    expect(getSession()).not.toBeNull();
+    expect(changed.handler).not.toHaveBeenCalled();
+    changed.stop();
+  });
+
+  test('a 401 (signed in again elsewhere in this browser) removes only this sign-in', async () => {
+    saveSession({ token: 'replaced', user: ana }, false);
+    mockFetch({ status: 401, body: { ok: false, error: 'Please sign in first.' } });
+    const changed = listen('sessionchange');
+    changed.handler.mockClear();
+    expect(await verifySessionStillActive()).toBe(false);
+    expect(getSession()).toBeNull();
+    expect(changed.handler).toHaveBeenCalledTimes(1);
+    // The saved account stays, so the newer tab's account list is not emptied.
+    expect(getSavedAccounts().some((entry) => entry.user.email === ana.email)).toBe(true);
+    changed.stop();
+  });
+
+  test('network and server errors never sign anyone out', async () => {
+    saveSession({ token: 't', user: ana }, true);
+    mockFetch({ status: 500, body: { ok: false, error: 'Boom' } });
+    expect(await verifySessionStillActive()).toBe(true);
+    mockFetch({ throws: new Error('offline') });
+    expect(await verifySessionStillActive()).toBe(true);
     expect(getSession()).not.toBeNull();
   });
 });

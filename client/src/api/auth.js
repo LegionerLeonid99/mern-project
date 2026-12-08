@@ -417,6 +417,30 @@ export async function fetchMe({ signal } = {}) {
   }
 }
 
+// Quietly checks that this tab's sign-in is still valid. A sign-in stops being valid when the
+// same account signs in again in the same browser (for example in another tab): the server keeps
+// one sign-in per browser, so the older tab is signed out. On a 401 this removes only this tab's
+// stored sign-in (not the saved accounts, which the newer tab has just refreshed), fires
+// 'sessionchange' and returns false. Network or server errors never sign anyone out (returns true).
+export async function verifySessionStillActive({ signal } = {}) {
+  if (!getSession()?.token) return true;
+  try {
+    await request('/me', { signal });
+    return true;
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    if (error.status !== 401) return true;
+    try {
+      window.localStorage.removeItem(SESSION_KEY);
+      window.sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent('sessionchange', { detail: null }));
+    return false;
+  }
+}
+
 // POST /api/auth/forgot-password -> { sent: true, emailSent, devFallback, resetToken? }
 export async function forgotPassword(email) {
   return request('/forgot-password', { method: 'POST', body: { email: email.trim().toLowerCase() } });

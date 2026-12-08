@@ -1,7 +1,7 @@
 /**
  * server/tests-integration/auth.integration.js
  * Integration test of sign up, sign in and account security against a real (in-memory) MongoDB:
- * register, sign in by email or username, /me, the one-browser-at-a-time session lock, logout,
+ * register, sign in by email or username, /me, one sign-in per browser (several browsers at once), logout,
  * email verification and password reset. Checks what is really stored (hashed passwords,
  * single-use tokens, revoked sessions), which the fake-model tests cannot.
  * Run from server/: npm run test:integration
@@ -70,7 +70,7 @@ test('the response and /me never contain the password hash or session fields', a
   for (const body of [res.body, me.body]) {
     const text = JSON.stringify(body);
     assert.ok(!text.includes('passwordHash'));
-    assert.ok(!text.includes('activeSession'));
+    assert.ok(!text.includes('sessions'));
   }
 });
 
@@ -120,12 +120,11 @@ test('login needs both fields', async () => {
 test('login records the time and stores an active session on the user', async () => {
   await register({}, BROWSER);
   const res = await login({ email: 'ana@example.com', password: PASSWORD, remember: true }, BROWSER);
-  const stored = await models.User.findOne({ email: 'ana@example.com' })
-    .select('+activeSessionId +activeSessionExpiresAt +activeSessionRemembered')
-    .lean();
-  assert.ok(stored.activeSessionId);
-  assert.equal(stored.activeSessionRemembered, true);
-  assert.ok(stored.activeSessionExpiresAt > new Date());
+  const stored = await models.User.findOne({ email: 'ana@example.com' }).select('+sessions').lean();
+  assert.equal(stored.sessions.length, 1, 'signing in again in the same browser replaces the register sign-in');
+  assert.ok(stored.sessions[0].sessionId);
+  assert.equal(stored.sessions[0].remembered, true);
+  assert.ok(stored.sessions[0].expiresAt > new Date());
   assert.ok(stored.lastLoginAt);
   assert.ok(res.body.data.token);
 });
@@ -146,31 +145,67 @@ test('logout ends the session, so the old token stops working', async () => {
   assert.equal(out.status, 200);
 
   assert.equal((await client.request('GET', '/api/auth/me', { headers: bearer(token) })).status, 401);
-  const stored = await models.User.findOne({ email: 'ana@example.com' }).select('+activeSessionId').lean();
-  assert.equal(stored.activeSessionId, null);
+  const stored = await models.User.findOne({ email: 'ana@example.com' }).select('+sessions').lean();
+  assert.deepEqual(stored.sessions, []);
 });
 
-// ---------- one browser at a time ----------
+// ---------- one sign-in per browser, several browsers at once ----------
 
-test('a second browser cannot sign in while the first is active', async () => {
+const meFrom = (token, browserId) =>
+  client.request('GET', '/api/auth/me', { headers: bearer(token, { 'X-Browser-Id': browserId }) });
+
+test('a second browser can sign in while the first is still signed in', async () => {
   await register({}, { 'X-Browser-Id': 'browser-A' });
   const first = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-A' });
-  assert.equal(first.status, 200);
-
   const second = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-B' });
-  assert.equal(second.status, 409);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+
+  // Both browsers keep working at the same time.
+  assert.equal((await meFrom(first.body.data.token, 'browser-A')).status, 200);
+  assert.equal((await meFrom(second.body.data.token, 'browser-B')).status, 200);
+  const stored = await models.User.findOne({ email: 'ana@example.com' }).select('+sessions').lean();
+  assert.equal(stored.sessions.length, 2);
 });
 
-test('the same browser can sign in again, and another browser can after logout', async () => {
+test('signing in again in the same browser signs out the older tab but not other browsers', async () => {
   await register({}, { 'X-Browser-Id': 'browser-A' });
-  const again = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-A' });
-  assert.equal(again.status, 200);
+  const tabOne = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-A' });
+  const otherBrowser = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-B' });
+  const tabTwo = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-A' });
+  assert.equal(tabTwo.status, 200);
 
-  await client.request('POST', '/api/auth/logout', {
-    headers: bearer(again.body.data.token, { 'X-Browser-Id': 'browser-A' }),
+  assert.equal((await meFrom(tabOne.body.data.token, 'browser-A')).status, 401, 'tab 1 is signed out');
+  assert.equal((await meFrom(tabTwo.body.data.token, 'browser-A')).status, 200, 'tab 2 is signed in');
+  assert.equal((await meFrom(otherBrowser.body.data.token, 'browser-B')).status, 200, 'other browser unaffected');
+  const stored = await models.User.findOne({ email: 'ana@example.com' }).select('+sessions').lean();
+  assert.equal(stored.sessions.length, 2, 'one entry per browser');
+});
+
+test('logging out one browser leaves the account signed in on the others', async () => {
+  await register({}, { 'X-Browser-Id': 'browser-A' });
+  const a = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-A' });
+  const b = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-B' });
+
+  const out = await client.request('POST', '/api/auth/logout', {
+    headers: bearer(a.body.data.token, { 'X-Browser-Id': 'browser-A' }),
   });
-  const other = await login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': 'browser-B' });
-  assert.equal(other.status, 200);
+  assert.equal(out.status, 200);
+  assert.equal((await meFrom(a.body.data.token, 'browser-A')).status, 401);
+  assert.equal((await meFrom(b.body.data.token, 'browser-B')).status, 200);
+});
+
+test('two sign-ins at the same moment from different browsers both survive', async () => {
+  await register({}, { 'X-Browser-Id': 'browser-A' });
+  const [a, b, c] = await Promise.all(
+    ['browser-A', 'browser-B', 'browser-C'].map((id) =>
+      login({ email: 'ana@example.com', password: PASSWORD }, { 'X-Browser-Id': id })
+    )
+  );
+  for (const res of [a, b, c]) assert.equal(res.status, 200);
+  assert.equal((await meFrom(a.body.data.token, 'browser-A')).status, 200);
+  assert.equal((await meFrom(b.body.data.token, 'browser-B')).status, 200);
+  assert.equal((await meFrom(c.body.data.token, 'browser-C')).status, 200);
 });
 
 test("a token only works from the browser it was issued to", async () => {
@@ -240,9 +275,12 @@ test('forgot password gives the same answer for unknown accounts (no account enu
   assert.equal(unknown.body.data.resetToken, undefined);
 });
 
-test('reset password changes the password, revokes sessions and the token works once', async () => {
+test('reset password changes the password, signs out every browser and the token works once', async () => {
   const reg = await register({}, BROWSER);
   const oldToken = reg.body.data.token;
+  const otherBrowser = { 'X-Browser-Id': 'browser-other' };
+  const otherSignIn = await login({ email: 'ana@example.com', password: PASSWORD }, otherBrowser);
+  assert.equal(otherSignIn.status, 200);
   const forgot = await client.request('POST', '/api/auth/forgot-password', { body: { email: 'ana@example.com' } });
   const resetToken = forgot.body.data.resetToken;
   assert.ok(resetToken, 'a development reset token should be returned');
@@ -262,6 +300,11 @@ test('reset password changes the password, revokes sessions and the token works 
   assert.equal(done.body.data.token, undefined); // a reset never signs you in
 
   assert.equal((await client.request('GET', '/api/auth/me', { headers: bearer(oldToken, BROWSER) })).status, 401);
+  assert.equal(
+    (await client.request('GET', '/api/auth/me', { headers: bearer(otherSignIn.body.data.token, otherBrowser) })).status,
+    401,
+    'a reset signs out every browser'
+  );
   assert.equal((await login({ email: 'ana@example.com', password: PASSWORD }, BROWSER)).status, 401);
   assert.equal((await login({ email: 'ana@example.com', password: 'NewPassword2@' }, BROWSER)).status, 200);
 

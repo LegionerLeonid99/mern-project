@@ -650,12 +650,8 @@ router.patch('/password', async (req, res) => {
           resetPasswordToken: null,
           resetPasswordExpires: null,
 
-          // Invalidate existing account sessions.
-          activeSessionId: null,
-          activeSessionBrowserHash: null,
-          activeSessionExpiresAt: null,
-          activeSessionBootId: null,
-          activeSessionRemembered: false,
+          // Invalidate every existing sign-in for the account (all browsers).
+          sessions: [],
         },
       },
       {

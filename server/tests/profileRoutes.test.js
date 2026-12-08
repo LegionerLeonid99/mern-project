@@ -347,7 +347,7 @@ test('profile: does not expose passwords or reset tokens', async (t) => {
     );
 
     assert.equal(
-      Object.hasOwn(result.body.data, 'activeSessionId'),
+      Object.hasOwn(result.body.data, 'sessions'),
       false
     );
   });
@@ -996,9 +996,9 @@ test('password security: clears existing password reset tokens', async (t) => {
   });
 });
 
-test('password security: clears existing account session details', async (t) => {
+test('password security: clears every existing sign-in for the account', async (t) => {
   await withServer(t, async ({ request, user }) => {
-    assert.ok(user.activeSessionId);
+    assert.equal(user.sessions.length, 1);
 
     const result = await request('/password', 'PATCH', {
       currentPassword: CURRENT_PASSWORD,
@@ -1008,11 +1008,7 @@ test('password security: clears existing account session details', async (t) => 
 
     assert.equal(result.status, 200);
 
-    assert.equal(user.activeSessionId, null);
-    assert.equal(user.activeSessionBrowserHash, null);
-    assert.equal(user.activeSessionExpiresAt, null);
-    assert.equal(user.activeSessionBootId, null);
-    assert.equal(user.activeSessionRemembered, false);
+    assert.deepEqual(user.sessions, []);
   });
 });
 
@@ -1047,7 +1043,7 @@ test('password security: rejects the previous session after changing password', 
 
 test('password security: failed changes preserve the existing session', async (t) => {
   await withServer(t, async ({ request, user }) => {
-    const originalSession = user.activeSessionId;
+    const originalSession = user.sessions[0].sessionId;
 
     const result = await request('/password', 'PATCH', {
       currentPassword: 'IncorrectPassword',
@@ -1056,7 +1052,7 @@ test('password security: failed changes preserve the existing session', async (t
     });
 
     assert.equal(result.status, 403);
-    assert.equal(user.activeSessionId, originalSession);
+    assert.equal(user.sessions[0].sessionId, originalSession);
 
     const profile = await request();
 
@@ -1254,12 +1250,12 @@ for (const field of ['currentPassword', 'newPassword', 'confirmPassword']) {
 
 test('password: handles database update failure', async (t) => {
   await withServer(t, async ({ request, user }) => {
-    const session = user.activeSessionId;
+    const session = user.sessions[0].sessionId;
     User.findOneAndUpdate.mock.mockImplementation(async () => { throw new Error('Simulated password update failure'); });
     const result = await request('/password', 'PATCH', { currentPassword: CURRENT_PASSWORD, newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD });
     assert.equal(result.status, 500);
     assert.equal(result.body.error, 'Unable to change your password. Please try again.');
-    assert.equal(user.activeSessionId, session);
+    assert.equal(user.sessions[0].sessionId, session);
   });
 });
 

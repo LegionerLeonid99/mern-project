@@ -53,60 +53,124 @@ function readBrowserId(req) {
   return '';
 }
 
-function isUserSessionActive(user, { now = new Date(), bootId = BOOT_ID } = {}) {
-  if (!user?.activeSessionId) return false;
-  if (
-    user.activeSessionExpiresAt &&
-    new Date(user.activeSessionExpiresAt).getTime() <= now.getTime()
-  ) {
-    return false;
-  }
-  return user.activeSessionRemembered === true || user.activeSessionBootId === bootId;
+// Most browsers/devices an account can be signed in on at once. When it is exceeded the
+// oldest sign-ins are dropped, so a stray session can never pile up without limit.
+const MAX_SESSIONS = 10;
+
+// A stored sign-in is live while it has not expired and, unless "Remember me" was ticked,
+// was issued by this server process (see BOOT_ID above).
+function isSessionLive(session, { now = new Date(), bootId = BOOT_ID } = {}) {
+  if (!session?.sessionId) return false;
+  if (session.expiresAt && new Date(session.expiresAt).getTime() <= now.getTime()) return false;
+  return session.remembered === true || session.bootId === bootId;
 }
 
-function canBrowserStartSession(user, browserId, opts = {}) {
-  if (!isUserSessionActive(user, opts)) return true;
-  if (!browserId || !user.activeSessionBrowserHash) return false;
-  return hashBrowserId(browserId) === user.activeSessionBrowserHash;
+function findLiveSession(user, sessionId, opts = {}) {
+  if (!sessionId) return null;
+  const sessions = Array.isArray(user?.sessions) ? user.sessions : [];
+  const match = sessions.find((session) => session?.sessionId === sessionId);
+  return match && isSessionLive(match, opts) ? match : null;
 }
 
-function bindUserSession(user, { remember = false, browserId = '', now = new Date(), bootId = BOOT_ID } = {}) {
+/**
+ * Builds a new sign-in for a browser and its signed token, without touching the user.
+ * The stored entry is keyed by the hash of the browser id; a request with no browser id
+ * (a script) gets a random hash so it can never collide with a real browser.
+ */
+function createUserSession(user, { remember = false, browserId = '', now = new Date(), bootId = BOOT_ID } = {}) {
   const sessionId = crypto.randomUUID();
   const browserHash = hashBrowserId(browserId);
   const ttlMs = remember ? REMEMBER_TTL_MS : SESSION_ONLY_TTL_MS;
-
-  user.activeSessionId = sessionId;
-  user.activeSessionBrowserHash = browserHash || hashBrowserId(crypto.randomUUID());
-  user.activeSessionExpiresAt = new Date(now.getTime() + ttlMs);
-  user.activeSessionBootId = bootId;
-  user.activeSessionRemembered = Boolean(remember);
-
-  const token = signToken(user, {
-    remember: Boolean(remember),
+  const session = {
     sessionId,
-    browserHash,
-  });
-
-  return { sessionId, browserHash, token };
+    browserHash: browserHash || hashBrowserId(crypto.randomUUID()),
+    expiresAt: new Date(now.getTime() + ttlMs),
+    bootId,
+    remembered: Boolean(remember),
+  };
+  const token = signToken(user, { remember: Boolean(remember), sessionId, browserHash });
+  return { session, sessionId, browserHash, token };
 }
 
-function clearUserSession(user) {
+// Adds a sign-in to an in-memory list: drops the same browser's older entry, expired
+// and dead entries, and the oldest ones beyond MAX_SESSIONS.
+function withNewSession(sessions, session, opts = {}) {
+  const kept = (Array.isArray(sessions) ? sessions : [])
+    .map((entry) => (typeof entry?.toObject === 'function' ? entry.toObject() : entry))
+    .filter((entry) => entry.browserHash !== session.browserHash && isSessionLive(entry, opts));
+  return [...kept.slice(-(MAX_SESSIONS - 1)), session];
+}
+
+/**
+ * Signs the user in on one browser (used when the document is saved afterwards, e.g. on
+ * register). Other browsers stay signed in; this browser's previous sign-in is replaced.
+ */
+function bindUserSession(user, options = {}) {
+  const created = createUserSession(user, options);
+  user.sessions = withNewSession(user.sessions, created.session, options);
+  return { sessionId: created.sessionId, browserHash: created.browserHash, token: created.token };
+}
+
+/**
+ * MongoDB update (an aggregation pipeline) that adds a sign-in atomically: it replaces the
+ * same browser's entry, drops expired ones, keeps at most MAX_SESSIONS, and sets any extra
+ * fields. Use it with findOneAndUpdate(..., { updatePipeline: true }) so two sign-ins
+ * happening at the same moment cannot overwrite each other.
+ */
+function addSessionUpdate(session, extraFields = {}, { now = new Date() } = {}) {
+  return [
+    {
+      $set: {
+        ...extraFields,
+        sessions: {
+          $concatArrays: [
+            {
+              $slice: [
+                {
+                  $filter: {
+                    input: { $ifNull: ['$sessions', []] },
+                    as: 'entry',
+                    cond: {
+                      $and: [
+                        { $ne: ['$$entry.browserHash', session.browserHash] },
+                        { $gt: ['$$entry.expiresAt', now] },
+                      ],
+                    },
+                  },
+                },
+                -(MAX_SESSIONS - 1),
+              ],
+            },
+            [{ $literal: session }],
+          ],
+        },
+      },
+    },
+  ];
+}
+
+/**
+ * Signs out. With a sessionId only that browser's sign-in is removed (logout); without one
+ * every sign-in is removed (password change or reset).
+ */
+function clearUserSession(user, sessionId) {
   if (!user) return;
-  user.activeSessionId = null;
-  user.activeSessionBrowserHash = null;
-  user.activeSessionExpiresAt = null;
-  user.activeSessionBootId = null;
-  user.activeSessionRemembered = false;
+  if (!sessionId) {
+    user.sessions = [];
+    return;
+  }
+  const sessions = Array.isArray(user.sessions) ? user.sessions : [];
+  user.sessions = sessions.filter((entry) => entry?.sessionId !== sessionId);
 }
 
 function validateActiveSessionForRequest(user, payload, req, opts = {}) {
-  if (!isUserSessionActive(user, opts)) return false;
-  if (!payload?.sid || payload.sid !== user.activeSessionId) return false;
+  const session = findLiveSession(user, payload?.sid, opts);
+  if (!session) return false;
   const reqBrowserId = readBrowserId(req);
   if (payload.bh) {
     if (!reqBrowserId) return false;
     const reqHash = hashBrowserId(reqBrowserId);
-    if (reqHash !== payload.bh || reqHash !== user.activeSessionBrowserHash) return false;
+    if (reqHash !== payload.bh || reqHash !== session.browserHash) return false;
   } else if (reqBrowserId) {
     return false;
   }
@@ -192,8 +256,7 @@ function tokenFromRequest(req) {
  * @param {Model} User - Mongoose User model
  * @returns {Function} Express middleware
  */
-const SESSION_SELECT =
-  '+activeSessionId +activeSessionBrowserHash +activeSessionExpiresAt +activeSessionBootId +activeSessionRemembered';
+const SESSION_SELECT = '+sessions';
 
 function attachUser(User) {
   return async function attachUserMiddleware(req, res, next) {
@@ -208,11 +271,7 @@ function attachUser(User) {
         const user = await User.findById(payload.sub).select(SESSION_SELECT).lean();
         if (user && validateActiveSessionForRequest(user, payload, req)) {
           const safeUser = { ...user };
-          delete safeUser.activeSessionId;
-          delete safeUser.activeSessionBrowserHash;
-          delete safeUser.activeSessionExpiresAt;
-          delete safeUser.activeSessionBootId;
-          delete safeUser.activeSessionRemembered;
+          delete safeUser.sessions;
           req.user = safeUser;
         }
       } catch {
@@ -249,9 +308,12 @@ module.exports = {
   getJwtSecret,
   hashBrowserId,
   readBrowserId,
-  isUserSessionActive,
-  canBrowserStartSession,
+  MAX_SESSIONS,
+  isSessionLive,
+  findLiveSession,
+  createUserSession,
   bindUserSession,
+  addSessionUpdate,
   clearUserSession,
   validateActiveSessionForRequest,
 };

@@ -28,7 +28,8 @@ import ForgotPassword from './pages/ForgotPassword'
 import OAuthCallback from './pages/OAuthCallback'
 import ResetPassword from './pages/ResetPassword'
 import VerifyEmail from './pages/VerifyEmail'
-import { getSession } from './api/auth'
+import { getSession, verifySessionStillActive } from './api/auth'
+import { showToast } from './utils/toast'
 import { fetchCodeStatus, getCodeSessionId } from './api/codes'
 import { DESKTOP_BREAKPOINT_QUERY } from './utils/platform'
 import { getPreferences, savePreferences, usePreferences } from './utils/preferences'
@@ -221,6 +222,36 @@ function App() {
       window.removeEventListener('storage', onStorage)
     }
   }, [prefs.defaultLandingPage])
+
+  // Signing in again in the same browser (for example in a second tab) replaces this tab's
+  // sign-in on the server. Check when the tab regains focus and once a minute, so an older tab
+  // signs itself out and goes to the login page instead of showing errors.
+  useEffect(() => {
+    let cancelled = false
+    const check = async () => {
+      if (document.visibilityState === 'hidden' || !getSession()?.token) return
+      try {
+        const stillActive = await verifySessionStillActive()
+        if (!stillActive && !cancelled) {
+          showToast('You were signed out because this account was signed in again in this browser.', 'info')
+        }
+      } catch {
+        // A cancelled or failed check never signs anyone out.
+      }
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check()
+    }
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', onVisible)
+    const timer = window.setInterval(check, 60000)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.clearInterval(timer)
+    }
+  }, [])
 
   useEffect(() => {
     if (chromePages.has(page)) return undefined

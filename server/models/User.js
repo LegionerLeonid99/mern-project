@@ -121,14 +121,25 @@ const userSchema = new mongoose.Schema(
     lastLoginAt: { type: Date, default: null },
 
     /**
-     * Single-browser active session lock. Kept out of normal queries and toPublic()
-     * so other browsers cannot log in while an active session exists.
+     * Active sign-ins, one per browser (a browser is identified by the hash of its
+     * X-Browser-Id). Several browsers or devices can be signed in at once; signing in
+     * again in the SAME browser replaces that browser's entry, which signs out its
+     * older tabs. Kept out of normal queries and toPublic().
      */
-    activeSessionId: { type: String, default: null, select: false },
-    activeSessionBrowserHash: { type: String, default: null, select: false },
-    activeSessionExpiresAt: { type: Date, default: null, select: false },
-    activeSessionBootId: { type: String, default: null, select: false },
-    activeSessionRemembered: { type: Boolean, default: false, select: false },
+    sessions: {
+      type: [
+        {
+          _id: false,
+          sessionId: { type: String, required: true },
+          browserHash: { type: String, required: true },
+          expiresAt: { type: Date, required: true },
+          bootId: { type: String, default: null },
+          remembered: { type: Boolean, default: false },
+        },
+      ],
+      default: [],
+      select: false,
+    },
 
     /**
      * Password-reset token (SHA-256 hash of the single-use random token) and

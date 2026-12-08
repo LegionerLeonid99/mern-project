@@ -44,9 +44,11 @@ const {
   getJwtSecret,
   hashBrowserId,
   readBrowserId,
-  isUserSessionActive,
-  canBrowserStartSession,
+  MAX_SESSIONS,
+  findLiveSession,
+  createUserSession,
   bindUserSession,
+  addSessionUpdate,
   clearUserSession,
   validateActiveSessionForRequest,
 } = require('../middleware/auth');
@@ -413,67 +415,98 @@ test('oauth handle & avatar URL normalization and toPublic privacy', () => {
   assert.equal(pub.picture, undefined);
 });
 
-// --- Single-browser exclusive active session tests ---
+// --- One sign-in per browser; several browsers or devices at once ---
 
-test('toPublic: never includes activeSession lock fields', () => {
+test('toPublic: never includes the sessions list', () => {
   const user = makeUser({
-    activeSessionId: 'sid-123',
-    activeSessionBrowserHash: 'hash-abc',
-    activeSessionExpiresAt: new Date(Date.now() + 60_000),
-    activeSessionBootId: BOOT_ID,
-    activeSessionRemembered: true,
+    sessions: [
+      {
+        sessionId: 'sid-123',
+        browserHash: 'hash-abc',
+        expiresAt: new Date(Date.now() + 60_000),
+        bootId: BOOT_ID,
+        remembered: true,
+      },
+    ],
   });
   const pub = user.toPublic();
-  assert.equal(pub.activeSessionId, undefined);
-  assert.equal(pub.activeSessionBrowserHash, undefined);
-  assert.equal(pub.activeSessionExpiresAt, undefined);
-  assert.equal(pub.activeSessionBootId, undefined);
-  assert.equal(pub.activeSessionRemembered, undefined);
+  assert.equal(pub.sessions, undefined);
+  assert.equal(JSON.stringify(pub).includes('sid-123'), false);
 });
 
-test('session lock: blocks a different browser, allows same browser, unlocks after clearUserSession', () => {
+test('sessions: different browsers stay signed in together; the same browser replaces its own sign-in', () => {
   const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
   const browserA = 'browser-a-uuid';
   const browserB = 'browser-b-uuid';
 
-  assert.equal(canBrowserStartSession(user, browserA), true);
-  assert.equal(canBrowserStartSession(user, browserB), true);
+  const first = bindUserSession(user, { remember: true, browserId: browserA });
+  const other = bindUserSession(user, { remember: true, browserId: browserB });
+  assert.equal(user.sessions.length, 2);
+  assert.ok(findLiveSession(user, first.sessionId));
+  assert.ok(findLiveSession(user, other.sessionId));
 
-  const { token } = bindUserSession(user, { remember: true, browserId: browserA });
-  assert.ok(token);
-  assert.equal(isUserSessionActive(user), true);
-  assert.equal(canBrowserStartSession(user, browserA), true);
-  assert.equal(canBrowserStartSession(user, browserB), false);
-  assert.equal(canBrowserStartSession(user, ''), false);
+  // Signing in again in browser A (for example in a second tab) replaces A's earlier sign-in only.
+  const again = bindUserSession(user, { remember: true, browserId: browserA });
+  assert.equal(user.sessions.length, 2);
+  assert.equal(findLiveSession(user, first.sessionId), null);
+  assert.ok(findLiveSession(user, again.sessionId));
+  assert.ok(findLiveSession(user, other.sessionId), "browser B must stay signed in");
+
+  const oldPayload = verifyToken(first.token);
+  const reqA = { headers: { 'x-browser-id': browserA } };
+  assert.equal(validateActiveSessionForRequest(user, oldPayload, reqA), false, 'the older tab is signed out');
+  assert.equal(validateActiveSessionForRequest(user, verifyToken(again.token), reqA), true);
+  assert.equal(
+    validateActiveSessionForRequest(user, verifyToken(other.token), { headers: { 'x-browser-id': browserB } }),
+    true
+  );
+});
+
+test('sessions: expired and non-remembered pre-restart sign-ins are dropped; remembered ones survive restart', () => {
+  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
+  const now = new Date('2026-11-24T12:00:00.000Z');
+
+  // A non-remembered sign-in from an earlier boot is not live after a restart.
+  const lost = bindUserSession(user, { remember: false, browserId: 'browser-a', now, bootId: 'old-boot-id' });
+  assert.equal(findLiveSession(user, lost.sessionId, { now, bootId: BOOT_ID }), null);
+
+  // A remembered sign-in survives a restart.
+  const kept = bindUserSession(user, { remember: true, browserId: 'browser-b', now, bootId: 'old-boot-id' });
+  assert.ok(findLiveSession(user, kept.sessionId, { now, bootId: BOOT_ID }));
+
+  // After 31 days it has expired.
+  const afterExpiry = new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000);
+  assert.equal(findLiveSession(user, kept.sessionId, { now: afterExpiry, bootId: BOOT_ID }), null);
+
+  // Binding a new sign-in prunes the dead ones.
+  bindUserSession(user, { remember: true, browserId: 'browser-c', now: afterExpiry });
+  assert.equal(user.sessions.length, 1);
+});
+
+test('sessions: the list is capped and the oldest sign-ins are dropped first', () => {
+  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
+  const first = bindUserSession(user, { remember: true, browserId: 'browser-0' });
+  for (let i = 1; i <= MAX_SESSIONS; i += 1) {
+    bindUserSession(user, { remember: true, browserId: `browser-${i}` });
+  }
+  assert.equal(user.sessions.length, MAX_SESSIONS);
+  assert.equal(findLiveSession(user, first.sessionId), null);
+});
+
+test('clearUserSession: with a session id signs out one browser; without one signs out all', () => {
+  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
+  const a = bindUserSession(user, { remember: true, browserId: 'browser-a' });
+  const b = bindUserSession(user, { remember: true, browserId: 'browser-b' });
+
+  clearUserSession(user, a.sessionId);
+  assert.equal(findLiveSession(user, a.sessionId), null);
+  assert.ok(findLiveSession(user, b.sessionId));
 
   clearUserSession(user);
-  assert.equal(isUserSessionActive(user), false);
-  assert.equal(canBrowserStartSession(user, browserB), true);
+  assert.equal(user.sessions.length, 0);
 });
 
-test('session lock: expired or non-remembered pre-restart session does not block another browser; remembered survives restart', () => {
-  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
-  const browserA = 'browser-a-uuid';
-  const browserB = 'browser-b-uuid';
-
-  // Non-remembered session from an earlier boot does not block after restart.
-  bindUserSession(user, { remember: false, browserId: browserA, bootId: 'old-boot-id' });
-  assert.equal(isUserSessionActive(user, { bootId: BOOT_ID }), false);
-  assert.equal(canBrowserStartSession(user, browserB, { bootId: BOOT_ID }), true);
-
-  // Remembered session survives restart and keeps blocking browser B until expired.
-  const now = new Date('2026-11-24T12:00:00.000Z');
-  bindUserSession(user, { remember: true, browserId: browserA, now, bootId: 'old-boot-id' });
-  assert.equal(isUserSessionActive(user, { now, bootId: BOOT_ID }), true);
-  assert.equal(canBrowserStartSession(user, browserB, { now, bootId: BOOT_ID }), false);
-
-  // After expiry, browser B is allowed again.
-  const afterExpiry = new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000);
-  assert.equal(isUserSessionActive(user, { now: afterExpiry, bootId: BOOT_ID }), false);
-  assert.equal(canBrowserStartSession(user, browserB, { now: afterExpiry, bootId: BOOT_ID }), true);
-});
-
-test('validateActiveSessionForRequest: enforces sid and X-Browser-Id, rejects copied JWT or logged-out session', () => {
+test('validateActiveSessionForRequest: enforces sid and X-Browser-Id, rejects a copied JWT', () => {
   const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
   const browserA = 'browser-a-uuid';
   const browserB = 'browser-b-uuid';
@@ -493,7 +526,7 @@ test('validateActiveSessionForRequest: enforces sid and X-Browser-Id, rejects co
   assert.equal(validateActiveSessionForRequest(user, payload, { headers: {} }), false);
 
   // After logout (clearUserSession), even browser A's token is rejected.
-  clearUserSession(user);
+  clearUserSession(user, payload.sid);
   assert.equal(validateActiveSessionForRequest(user, payload, reqA), false);
 
   // Non-browser scripts (no browserId) get no bh claim and validate when sid matches and no X-Browser-Id is sent.
@@ -503,8 +536,22 @@ test('validateActiveSessionForRequest: enforces sid and X-Browser-Id, rejects co
   assert.equal(validateActiveSessionForRequest(user, scriptPayload, { headers: {} }), true);
   // Replaying a script token with an X-Browser-Id header is rejected.
   assert.equal(validateActiveSessionForRequest(user, scriptPayload, { headers: { 'x-browser-id': browserA } }), false);
-  // A browser cannot log in while the non-browser session is active.
-  assert.equal(canBrowserStartSession(user, browserA), false);
+});
+
+test('addSessionUpdate: builds one atomic pipeline update that replaces only the same browser', () => {
+  const user = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0' });
+  const { session } = createUserSession(user, { remember: true, browserId: 'browser-a' });
+  const now = new Date();
+  const update = addSessionUpdate(session, { lastLoginAt: now }, { now });
+
+  assert.ok(Array.isArray(update), 'a pipeline update is an array of stages');
+  const set = update[0].$set;
+  assert.equal(set.lastLoginAt, now);
+  const [kept, added] = set.sessions.$concatArrays;
+  assert.deepEqual(added, [{ $literal: session }]);
+  const condition = kept.$slice[0].$filter.cond.$and;
+  assert.deepEqual(condition[0], { $ne: ['$$entry.browserHash', session.browserHash] });
+  assert.equal(kept.$slice[1], -(MAX_SESSIONS - 1));
 });
 
 // --- Additional security & regression tests ---
@@ -755,21 +802,22 @@ test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, a
     assert.equal(shortPwRes.statusCode, 400);
     assert.equal(dbQueried, false);
 
-    // 5. POST /reset-password returns 409 if locked by another browser without burning token
+    // 5. POST /reset-password works even when the account is signed in on another browser,
+    //    and revokes every sign-in (no 409 "already signed in" any more).
     const lockedUser = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk' });
     bindUserSession(lockedUser, { remember: true, browserId: 'browser-a' });
     User.findOne = () => ({ select: async () => lockedUser });
-    let updateCalled = false;
-    User.findOneAndUpdate = async () => {
-      updateCalled = true;
+    let revokedSet = null;
+    User.findOneAndUpdate = async (filter, update) => {
+      revokedSet = update.$set;
       return lockedUser;
     };
     const resetLockedRes = await runAuthRoute('POST', '/reset-password', {
       headers: { 'x-browser-id': 'browser-b' },
       body: { token: 'valid-token', password: 'Newpassword123!' },
     });
-    assert.equal(resetLockedRes.statusCode, 409);
-    assert.equal(updateCalled, false);
+    assert.equal(resetLockedRes.statusCode, 200);
+    assert.deepEqual(revokedSet.sessions, []);
 
     // 6. POST /reset-password returns 400 if atomic findOneAndUpdate returns null (race lost)
     User.findOneAndUpdate = async () => null;
@@ -779,26 +827,56 @@ test('authRoutes: forgot-password, reset-password, login, oauth/exchange, /me, a
     });
     assert.equal(resetRaceRes.statusCode, 400);
 
-    // 7. POST /login returns 409 if atomic findOneAndUpdate returns null (concurrent login race)
+    // 7. POST /login signs in on top of another browser's sign-in (no 409), using one atomic
+    //    pipeline update, and still returns a token. If the account vanished meanwhile it is a 401.
     const loginUser = makeUser({ _id: '64f0a0a0a0a0a0a0a0a0a0a0', email: 'alice@cardiff.ac.uk' });
     await loginUser.setPassword('password123');
+    bindUserSession(loginUser, { remember: true, browserId: 'browser-other' });
     User.findOne = () => ({ select: async () => loginUser });
-    User.findOneAndUpdate = async () => null;
-    const loginRaceRes = await runAuthRoute('POST', '/login', {
+    let loginUpdate = null;
+    let loginOptions = null;
+    User.findOneAndUpdate = async (filter, update, options) => {
+      loginUpdate = update;
+      loginOptions = options;
+      return loginUser;
+    };
+    const loginOtherRes = await runAuthRoute('POST', '/login', {
       headers: { 'x-browser-id': 'browser-a' },
       body: { email: 'alice@cardiff.ac.uk', password: 'password123' },
     });
-    assert.equal(loginRaceRes.statusCode, 409);
+    assert.equal(loginOtherRes.statusCode, 200);
+    assert.ok(loginOtherRes.body.data.token);
+    assert.ok(Array.isArray(loginUpdate), 'login stores the sign-in with a pipeline update');
+    assert.equal(loginOptions.updatePipeline, true);
+    const storedSession = loginUpdate[0].$set.sessions.$concatArrays[1][0].$literal;
+    assert.equal(storedSession.browserHash, hashBrowserId('browser-a'));
+    assert.equal(verifyToken(loginOtherRes.body.data.token).sid, storedSession.sessionId);
 
-    // 8. POST /oauth/exchange returns 409 if atomic findOneAndUpdate returns null
+    User.findOneAndUpdate = async () => null;
+    const loginGoneRes = await runAuthRoute('POST', '/login', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { email: 'alice@cardiff.ac.uk', password: 'password123' },
+    });
+    assert.equal(loginGoneRes.statusCode, 401);
+
+    // 8. POST /oauth/exchange also signs in without a 409; a vanished account is a 400.
     const exCode = createExchangeCode({ userId: '64f0a0a0a0a0a0a0a0a0a0a0', user: loginUser.toPublic() });
     User.findById = () => ({ select: async () => loginUser });
-    User.findOneAndUpdate = async () => null;
-    const exchangeRaceRes = await runAuthRoute('POST', '/oauth/exchange', {
+    User.findOneAndUpdate = async () => loginUser;
+    const exchangeRes = await runAuthRoute('POST', '/oauth/exchange', {
       headers: { 'x-browser-id': 'browser-a' },
       body: { code: exCode },
     });
-    assert.equal(exchangeRaceRes.statusCode, 409);
+    assert.equal(exchangeRes.statusCode, 200);
+    assert.ok(exchangeRes.body.data.token);
+
+    const goneCode = createExchangeCode({ userId: '64f0a0a0a0a0a0a0a0a0a0a0', user: loginUser.toPublic() });
+    User.findOneAndUpdate = async () => null;
+    const exchangeGoneRes = await runAuthRoute('POST', '/oauth/exchange', {
+      headers: { 'x-browser-id': 'browser-a' },
+      body: { code: goneCode },
+    });
+    assert.equal(exchangeGoneRes.statusCode, 400);
   } finally {
     User.findOne = origFindOne;
     User.findById = origFindById;
@@ -902,8 +980,7 @@ test('authRoutes: username rules on /register, username login lookup, and no aut
     assert.equal(resetRes.statusCode, 200);
     assert.equal(resetRes.body.data.reset, true);
     assert.equal(resetRes.body.data.token, undefined);
-    assert.equal(resetSet.activeSessionId, null);
-    assert.equal(resetSet.activeSessionRemembered, false);
+    assert.deepEqual(resetSet.sessions, []);
 
     // 5. POST /reset-password enforces password strength BEFORE any database lookup.
     let weakDbQueried = false;

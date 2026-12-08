@@ -164,7 +164,7 @@ async function withServer(t, check, options = {}) {
       picture: VALID_PICTURE,
       passwordHash: 'private-password-hash',
       resetPasswordToken: 'private-reset-token',
-      activeSessionId: 'private-session-id',
+      sessions: [{ sessionId: 'private-session-id' }],
     },
     {
       _id: OTHER_USER_ID,
@@ -1248,7 +1248,7 @@ test('member profile: does not expose private session information', async (t) =>
     assert.equal(
       Object.hasOwn(
         result.body.data,
-        'activeSessionId'
+        'sessions'
       ),
       false
     );

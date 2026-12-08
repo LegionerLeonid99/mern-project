@@ -30,12 +30,12 @@ const { isSmtpConfigured } = require('../utils/mailer');
 const emailService = require('../services/emailService');
 const {
   requireAuth,
+  tokenFromRequest,
   SESSION_SELECT,
-  BOOT_ID,
-  hashBrowserId,
   readBrowserId,
-  canBrowserStartSession,
+  createUserSession,
   bindUserSession,
+  addSessionUpdate,
   clearUserSession,
 } = require('../middleware/auth');
 const {
@@ -52,9 +52,6 @@ const {
 
 const router = express.Router();
 
-const OTHER_BROWSER_ERROR =
-  'This account is already signed in on another browser. Please log out from that browser first.';
-
 function requireBrowserIdIfOrigin(req) {
   const browserId = readBrowserId(req);
   if (req.headers?.origin && !browserId) {
@@ -66,18 +63,6 @@ function requireBrowserIdIfOrigin(req) {
 // Escapes user text for use inside a RegExp (username matching must be exact).
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function sessionLockFilter(browserHash, now = new Date()) {
-  const orClauses = [
-    { activeSessionId: null },
-    { activeSessionExpiresAt: { $lte: now } },
-    { activeSessionRemembered: { $ne: true }, activeSessionBootId: { $ne: BOOT_ID } },
-  ];
-  if (browserHash) {
-    orClauses.push({ activeSessionBrowserHash: browserHash });
-  }
-  return { $or: orClauses };
 }
 
 // Maps Mongoose errors to a readable message + status.
@@ -190,13 +175,13 @@ router.post('/register', requireDbReady, async (req, res) => {
  * @returns {Object} 200 { ok: true, data: { user: UserPublic, token: string } }
  * @throws {400} Missing email or password
  * @throws {401} Invalid credentials (same message for both unknown account and wrong password)
- * @throws {409} Account is already signed in on another browser
  * @throws {500} Unexpected server error
  * @description Authenticates a user. The email field accepts an email address or a username:
  *   values containing "@" are looked up as emails, everything else as handles (case-insensitive).
- *   Finds the user selecting the passwordHash and activeSession fields. Verifies password via
- *   user.checkPassword(), checks single-browser exclusivity via canBrowserStartSession(), binds
- *   the session to the requesting browser, updates lastLoginAt, and returns public profile and fresh JWT.
+ *   Verifies the password via user.checkPassword(), then signs the user in on the requesting
+ *   browser. Other browsers and devices stay signed in; if this browser was already signed in
+ *   (for example in another tab) its earlier sign-in is replaced, so that tab is signed out.
+ *   Updates lastLoginAt and returns the public profile and a fresh JWT.
  */
 router.post('/login', requireDbReady, async (req, res) => {
   const { email, password, remember } = req.body || {};
@@ -205,7 +190,7 @@ router.post('/login', requireDbReady, async (req, res) => {
   }
   const browserId = requireBrowserIdIfOrigin(req);
 
-  // passwordHash and activeSession* have select:false, so ask for them explicitly here.
+  // passwordHash and sessions have select:false, so ask for them explicitly here.
   // Only real emails are email-shaped (local part, domain, dot). Users often
   // type their username social-style with a leading '@' ("@lola"), so an
   // identifier that is not email-shaped is a username lookup, with any
@@ -228,43 +213,30 @@ router.post('/login', requireDbReady, async (req, res) => {
   }
 
   const now = new Date();
-  if (!canBrowserStartSession(user, browserId, { now })) {
-    throw httpError(409, OTHER_BROWSER_ERROR);
-  }
-
-  const { token } = bindUserSession(user, { remember: remember === true, browserId, now });
-  const browserHash = hashBrowserId(browserId);
-  const updatedUser = await User.findOneAndUpdate(
-    { _id: user._id, ...sessionLockFilter(browserHash, now) },
-    {
-      $set: {
-        activeSessionId: user.activeSessionId,
-        activeSessionBrowserHash: user.activeSessionBrowserHash,
-        activeSessionExpiresAt: user.activeSessionExpiresAt,
-        activeSessionBootId: user.activeSessionBootId,
-        activeSessionRemembered: user.activeSessionRemembered,
-        lastLoginAt: now,
-      },
-    },
-    { returnDocument: 'after' }
-  );
-  if (!updatedUser) {
-    throw httpError(409, OTHER_BROWSER_ERROR);
-  }
   // remember=true from the "stay signed in for 30 days" tick box → the token is
   // exempt from the boot-binding check and survives future server restarts.
+  const { session, token } = createUserSession(user, { remember: remember === true, browserId, now });
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: user._id },
+    addSessionUpdate(session, { lastLoginAt: now }, { now }),
+    { returnDocument: 'after', updatePipeline: true }
+  );
+  if (!updatedUser) {
+    // The account was deleted between the password check and the update.
+    throw httpError(401, 'Email or password is not correct.');
+  }
   res.json({ ok: true, data: { user: updatedUser.toPublic(), token } });
 });
 
 /**
  * @route POST /api/auth/logout
- * @description Revokes the signed-in user's active browser session so the account
- *   can be signed in from another browser.
+ * @description Signs the current browser out: removes only this browser's sign-in, so the
+ *   account stays signed in on its other browsers and devices.
  */
 router.post('/logout', requireAuth, requireDbReady, async (req, res) => {
   const user = await User.findById(req.user._id).select(SESSION_SELECT);
   if (user) {
-    clearUserSession(user);
+    clearUserSession(user, tokenFromRequest(req)?.sid);
     await user.save();
   }
   res.json({ ok: true, data: { loggedOut: true } });
@@ -421,13 +393,12 @@ router.post('/resend-verification', requireDbReady, async (req, res) => {
  * @param {Object} res - Express response object
  * @returns {Object} 200 { ok: true, data: { user: UserPublic, reset: true } }
  * @description Finds user by hashed token + future expiry. Validates password strength.
- *   Calls user.setPassword(), clears reset token/expiry (single-use), and REVOKES any active
- *   browser session for the account instead of signing this browser in. The client must send
- *   the user back to the login page and sign in with the new password (no auto-login after reset).
+ *   Calls user.setPassword(), clears reset token/expiry (single-use), and REVOKES every active
+ *   sign-in for the account (on all browsers) instead of signing this browser in. The client must
+ *   send the user back to the login page and sign in with the new password (no auto-login after reset).
  *   Added by c24059454 on 2026-11-18 (feat: single-use token password reset api);
  *   session revocation instead of auto-login added 2026-11-29 (session-management fix).
  * @throws {400} Missing token/password, weak password, or token invalid/expired/used
- * @throws {409} Account is already signed in on another browser
  * @throws {500} Unexpected server error
  */
 router.post('/reset-password', requireDbReady, async (req, res) => {
@@ -439,7 +410,6 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
   if (strengthProblem) {
     throw httpError(400, strengthProblem);
   }
-  const browserId = requireBrowserIdIfOrigin(req);
 
   const now = new Date();
   const hashedToken = User.hashResetToken(token);
@@ -450,9 +420,6 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
   if (!user) {
     // One message for wrong, expired, or already-used tokens (no enumeration).
     throw httpError(400, 'That reset link is not valid or has expired.');
-  }
-  if (!canBrowserStartSession(user, browserId, { now })) {
-    throw httpError(409, OTHER_BROWSER_ERROR);
   }
 
   await user.setPassword(password);
@@ -467,13 +434,9 @@ router.post('/reset-password', requireDbReady, async (req, res) => {
         passwordHash: user.passwordHash,
         resetPasswordToken: null,
         resetPasswordExpires: null,
-        // Revoke any active browser session (including a remembered 30-day one) so the
+        // Revoke every sign-in (including remembered 30-day ones, on all browsers) so the
         // password reset cannot leave a stale token that auto-signs the user back in.
-        activeSessionId: null,
-        activeSessionBrowserHash: null,
-        activeSessionExpiresAt: null,
-        activeSessionBootId: null,
-        activeSessionRemembered: false,
+        sessions: [],
       },
     },
     { returnDocument: 'after' }
@@ -545,27 +508,14 @@ router.post('/oauth/exchange', requireDbReady, async (req, res) => {
     throw httpError(400, 'That sign-in link has expired. Please try again.');
   }
   const now = new Date();
-  if (!canBrowserStartSession(user, browserId, { now })) {
-    throw httpError(409, OTHER_BROWSER_ERROR);
-  }
-  const { token } = bindUserSession(user, { remember: true, browserId, now });
-  const browserHash = hashBrowserId(browserId);
+  const { session, token } = createUserSession(user, { remember: true, browserId, now });
   const updatedUser = await User.findOneAndUpdate(
-    { _id: user._id, ...sessionLockFilter(browserHash, now) },
-    {
-      $set: {
-        activeSessionId: user.activeSessionId,
-        activeSessionBrowserHash: user.activeSessionBrowserHash,
-        activeSessionExpiresAt: user.activeSessionExpiresAt,
-        activeSessionBootId: user.activeSessionBootId,
-        activeSessionRemembered: user.activeSessionRemembered,
-        lastLoginAt: now,
-      },
-    },
-    { returnDocument: 'after' }
+    { _id: user._id },
+    addSessionUpdate(session, { lastLoginAt: now }, { now }),
+    { returnDocument: 'after', updatePipeline: true }
   );
   if (!updatedUser) {
-    throw httpError(409, OTHER_BROWSER_ERROR);
+    throw httpError(400, 'That sign-in link has expired. Please try again.');
   }
   res.json({ ok: true, data: { user: updatedUser.toPublic(), token } });
 });
